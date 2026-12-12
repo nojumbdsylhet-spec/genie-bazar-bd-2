@@ -16,7 +16,9 @@ import type {
   PublicSettings,
 } from '../src/types.ts';
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+const DATA_DIR = process.env.VERCEL
+  ? path.resolve('/tmp', 'geniebazar-data')
+  : path.resolve(process.cwd(), 'data');
 export const UPLOADS_DIR = path.resolve(DATA_DIR, 'uploads');
 
 if (!fs.existsSync(DATA_DIR)) {
@@ -148,7 +150,7 @@ const DEFAULT_SETTINGS: Record<string, string> = {
   site_logo: '',
   announcement_enabled: 'true',
   announcement_text: 'বেশি অর্ডার করলে সারা বাংলাদেশে ফ্রি ডেলিভারি।',
-  whatsapp_number: '',
+  whatsapp_number: process.env.WHATSAPP_NUMBER?.trim() || '',
   contact_email: 'nozumuddin377@gmail.com',
   contact_phone: '+8801752621122',
   contact_address: 'Matargram, Post Office Ichamati 3191, Zakiganj, Sylhet, Bangladesh.',
