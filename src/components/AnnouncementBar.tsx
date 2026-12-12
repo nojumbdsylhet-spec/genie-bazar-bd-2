@@ -12,24 +12,9 @@ export function AnnouncementBar({ enabled, text }: AnnouncementBarProps) {
       role="region"
       aria-label="Store announcement"
     >
-      <div className="gb-marquee-wrapper py-2 whitespace-nowrap overflow-hidden">
+      <div className="gb-marquee-wrapper py-2 w-full whitespace-nowrap overflow-hidden">
         <div className="gb-marquee-track text-xs sm:text-sm font-medium tracking-wide">
-          <span className="inline-flex items-center gap-12 px-8">
-            <span className="text-[#FFD43B]">★</span>
-            <span>{text}</span>
-            <span className="text-[#FFD43B]">★</span>
-            <span>{text}</span>
-            <span className="text-[#FFD43B]">★</span>
-            <span>{text}</span>
-          </span>
-          <span className="inline-flex items-center gap-12 px-8" aria-hidden="true">
-            <span className="text-[#FFD43B]">★</span>
-            <span>{text}</span>
-            <span className="text-[#FFD43B]">★</span>
-            <span>{text}</span>
-            <span className="text-[#FFD43B]">★</span>
-            <span>{text}</span>
-          </span>
+          <span>{text}</span>
         </div>
       </div>
     </div>

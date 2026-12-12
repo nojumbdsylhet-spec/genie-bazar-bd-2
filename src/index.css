@@ -32,18 +32,18 @@
 
 @keyframes gb-marquee-rtl {
   0% {
-    transform: translateX(0%);
+    transform: translateX(100vw);
   }
   100% {
-    transform: translateX(-50%);
+    transform: translateX(-100%);
   }
 }
 
 .gb-marquee-track {
-  display: inline-flex;
-  width: max-content;
+  display: inline-block;
+  white-space: nowrap;
   will-change: transform;
-  animation: gb-marquee-rtl 26s linear infinite;
+  animation: gb-marquee-rtl 16s linear infinite;
 }
 
 .gb-marquee-wrapper:hover .gb-marquee-track {
@@ -53,5 +53,8 @@
 @media (prefers-reduced-motion: reduce) {
   .gb-marquee-track {
     animation: none;
+    display: block;
+    text-align: center;
+    transform: none;
   }
 }
