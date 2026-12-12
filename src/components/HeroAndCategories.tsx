@@ -1,0 +1,232 @@
+import { ArrowRight, ChevronLeft, ChevronRight, Grid3X3 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { isSafeHttpOrLocalUrl } from '../lib/format.ts';
+import type { Category, HeroSlide, Product } from '../types.ts';
+import { ResilientImage } from './ResilientImage.tsx';
+
+interface HeroAndCategoriesProps {
+  categories: Category[];
+  products: Product[];
+  selectedCategoryId: number | null;
+  onSelectCategory: (categoryId: number | null) => void;
+  heroSlides: HeroSlide[];
+  onSlideLink: (link: string) => void;
+}
+
+export function HeroAndCategories({
+  categories,
+  products,
+  selectedCategoryId,
+  onSelectCategory,
+  heroSlides,
+  onSlideLink,
+}: HeroAndCategoriesProps) {
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [isPaused, setIsPaused] = useState(false);
+
+  const slideCount = heroSlides.length;
+  const safeIndex = slideCount > 0 ? currentIndex % slideCount : 0;
+
+  useEffect(() => {
+    if (slideCount <= 1 || isPaused) return;
+    const timer = window.setInterval(() => {
+      setCurrentIndex((prev) => (prev + 1) % slideCount);
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [slideCount, isPaused]);
+
+  const countForCategory = (catId: number | null): number => {
+    if (catId === null) return products.length;
+    return products.filter((p) => p.category_id === catId).length;
+  };
+
+  return (
+    <section
+      aria-label="Categories and Featured Showcase"
+      className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-8"
+    >
+      <div className="grid grid-cols-1 lg:grid-cols-[260px_1fr] gap-6 items-stretch">
+        {/* Category Section / Sidebar */}
+        <aside
+          aria-label="Product categories"
+          className="bg-white border border-[#003B24]/12 rounded-xl p-4 flex flex-col justify-between"
+        >
+          <div>
+            <div className="flex items-center justify-between pb-3 mb-3 border-b border-[#003B24]/10">
+              <div className="flex items-center gap-2">
+                <Grid3X3 className="w-4 h-4 text-[#008A2E]" aria-hidden="true" />
+                <h2 className="font-display font-semibold text-base text-[#003B24]">
+                  Categories
+                </h2>
+              </div>
+              <span className="text-xs font-mono-num text-[#003B24]/60">
+                {categories.length}
+              </span>
+            </div>
+
+            <div className="flex lg:flex-col gap-1.5 overflow-x-auto lg:overflow-visible pb-1 lg:pb-0">
+              <button
+                type="button"
+                onClick={() => onSelectCategory(null)}
+                className={`flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  selectedCategoryId === null
+                    ? 'bg-[#008A2E] text-white'
+                    : 'text-[#003B24] hover:bg-[#EAF7E8]'
+                }`}
+              >
+                <span>All Products</span>
+                <span
+                  className={`text-xs font-mono-num ${
+                    selectedCategoryId === null ? 'text-white/90' : 'text-[#003B24]/55'
+                  }`}
+                >
+                  {countForCategory(null)}
+                </span>
+              </button>
+
+              {categories.map((cat) => {
+                const isSelected = selectedCategoryId === cat.id;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => onSelectCategory(cat.id)}
+                    className={`flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      isSelected
+                        ? 'bg-[#008A2E] text-white'
+                        : 'text-[#003B24] hover:bg-[#EAF7E8]'
+                    }`}
+                  >
+                    <span className="truncate">{cat.name}</span>
+                    <span
+                      className={`text-xs font-mono-num ${
+                        isSelected ? 'text-white/90' : 'text-[#003B24]/55'
+                      }`}
+                    >
+                      {countForCategory(cat.id)}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="hidden lg:block pt-4 mt-4 border-t border-[#003B24]/10 text-xs text-[#003B24]/70 leading-relaxed">
+            Direct doorstep delivery across Bangladesh with verified live order tracking.
+          </div>
+        </aside>
+
+        {/* Main Hero Slider */}
+        <div
+          className="relative rounded-xl overflow-hidden bg-[#003B24] min-h-[320px] sm:min-h-[400px] lg:min-h-[450px]"
+          onMouseEnter={() => setIsPaused(true)}
+          onMouseLeave={() => setIsPaused(false)}
+        >
+          {slideCount === 0 ? (
+            <div className="w-full h-full flex flex-col items-center justify-center p-10 text-center text-white">
+              <h1 className="font-display text-3xl sm:text-4xl font-bold mb-3">
+                Welcome to GENIE BAZAR
+              </h1>
+              <p className="text-white/80 max-w-lg text-sm sm:text-base">
+                Add hero slides from the Admin Dashboard to showcase featured collections here.
+              </p>
+            </div>
+          ) : (
+            <>
+              {heroSlides.map((slide, idx) => {
+                const isActive = idx === safeIndex;
+                return (
+                  <div
+                    key={slide.id}
+                    aria-hidden={!isActive}
+                    className={`absolute inset-0 transition-all duration-700 ease-out ${
+                      isActive
+                        ? 'opacity-100 translate-x-0 z-10 pointer-events-auto'
+                        : 'opacity-0 translate-x-4 z-0 pointer-events-none'
+                    }`}
+                  >
+                    <ResilientImage
+                      src={slide.image_url}
+                      alt={slide.title}
+                      className="w-full h-full object-cover"
+                      fallbackLabel={slide.title}
+                    />
+                    <div
+                      className="absolute inset-0 bg-gradient-to-r from-[#003B24]/90 via-[#003B24]/55 to-transparent"
+                      aria-hidden="true"
+                    />
+                    <div className="absolute inset-0 flex items-center p-6 sm:p-10 lg:p-14">
+                      <div className="max-w-xl text-white">
+                        <h1 className="font-display text-2xl sm:text-4xl lg:text-[44px] font-bold leading-[1.12] tracking-tight text-balance mb-3 sm:mb-4">
+                          {slide.title}
+                        </h1>
+                        {slide.description ? (
+                          <p className="text-sm sm:text-base text-white/90 leading-relaxed mb-6 max-w-lg">
+                            {slide.description}
+                          </p>
+                        ) : null}
+                        {slide.button_text &&
+                        slide.button_link &&
+                        isSafeHttpOrLocalUrl(slide.button_link) ? (
+                          <button
+                            type="button"
+                            onClick={() => onSlideLink(slide.button_link)}
+                            className="inline-flex items-center gap-2 px-6 py-3 rounded-lg bg-[#FFD43B] text-[#003B24] font-semibold text-sm hover:bg-[#ffe066] transition-colors cursor-pointer"
+                          >
+                            <span>{slide.button_text}</span>
+                            <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+
+              {slideCount > 1 ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCurrentIndex((prev) => (prev - 1 + slideCount) % slideCount)
+                    }
+                    className="absolute left-3 sm:left-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-white/90 text-[#003B24] hover:bg-[#FFD43B] flex items-center justify-center shadow-sm transition-colors cursor-pointer"
+                    aria-label="Previous slide"
+                  >
+                    <ChevronLeft className="w-5 h-5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCurrentIndex((prev) => (prev + 1) % slideCount)
+                    }
+                    className="absolute right-3 sm:right-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-white/90 text-[#003B24] hover:bg-[#FFD43B] flex items-center justify-center shadow-sm transition-colors cursor-pointer"
+                    aria-label="Next slide"
+                  >
+                    <ChevronRight className="w-5 h-5" />
+                  </button>
+
+                  <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2">
+                    {heroSlides.map((slide, idx) => (
+                      <button
+                        key={slide.id}
+                        type="button"
+                        onClick={() => setCurrentIndex(idx)}
+                        aria-label={`Go to slide ${idx + 1}`}
+                        className={`h-2.5 rounded-full transition-all cursor-pointer ${
+                          idx === safeIndex
+                            ? 'w-7 bg-[#FFD43B]'
+                            : 'w-2.5 bg-white/60 hover:bg-white'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                </>
+              ) : null}
+            </>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}

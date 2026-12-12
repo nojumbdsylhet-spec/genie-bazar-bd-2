@@ -1,0 +1,57 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --gb-primary: #008A2E;
+    --gb-dark: #003B24;
+    --gb-white: #FFFFFF;
+    --gb-light: #EAF7E8;
+    --gb-yellow: #FFD43B;
+  }
+
+  html {
+    scroll-behavior: smooth;
+    font-family: 'Plus Jakarta Sans', 'Noto Sans Bengali', -apple-system, BlinkMacSystemFont, sans-serif;
+    color: #003B24;
+    background-color: #FFFFFF;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: 'Outfit', 'Noto Sans Bengali', sans-serif;
+  }
+
+  .font-mono-num {
+    font-family: 'JetBrains Mono', monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@keyframes gb-marquee-rtl {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.gb-marquee-track {
+  display: inline-flex;
+  width: max-content;
+  will-change: transform;
+  animation: gb-marquee-rtl 26s linear infinite;
+}
+
+.gb-marquee-wrapper:hover .gb-marquee-track {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gb-marquee-track {
+    animation: none;
+  }
+}

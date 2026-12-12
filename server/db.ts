@@ -1,0 +1,720 @@
+import Database from 'better-sqlite3';
+import fs from 'fs';
+import path from 'path';
+import type {
+  AdminSettings,
+  AdminStats,
+  Category,
+  CustomerSummary,
+  HeroSlide,
+  OrderItemRecord,
+  OrderRecord,
+  OrderStatus,
+  OrderStatusHistoryEntry,
+  Product,
+  PromoSlide,
+  PublicSettings,
+} from '../src/types.ts';
+
+const DATA_DIR = path.resolve(process.cwd(), 'data');
+export const UPLOADS_DIR = path.resolve(DATA_DIR, 'uploads');
+
+if (!fs.existsSync(DATA_DIR)) {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+}
+if (!fs.existsSync(UPLOADS_DIR)) {
+  fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+}
+
+const DB_PATH = path.resolve(DATA_DIR, 'geniebazar.db');
+export const db = new Database(DB_PATH);
+
+db.pragma('journal_mode = WAL');
+db.pragma('foreign_keys = ON');
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS admins (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    email TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    recovery_key_hash TEXT NOT NULL,
+    token_version INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS password_resets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    admin_id INTEGER NOT NULL REFERENCES admins(id) ON DELETE CASCADE,
+    token_hash TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    used INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS categories (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    slug TEXT NOT NULL UNIQUE,
+    description TEXT NOT NULL DEFAULT '',
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    is_active INTEGER NOT NULL DEFAULT 1
+  );
+
+  CREATE TABLE IF NOT EXISTS hero_slides (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    image_url TEXT NOT NULL,
+    button_text TEXT NOT NULL DEFAULT '',
+    button_link TEXT NOT NULL DEFAULT '',
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    is_active INTEGER NOT NULL DEFAULT 1
+  );
+
+  CREATE TABLE IF NOT EXISTS promo_slides (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    subtitle TEXT NOT NULL DEFAULT '',
+    image_url TEXT NOT NULL,
+    link_url TEXT NOT NULL DEFAULT '',
+    link_text TEXT NOT NULL DEFAULT 'Explore Offer',
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    is_active INTEGER NOT NULL DEFAULT 1
+  );
+
+  CREATE TABLE IF NOT EXISTS products (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    slug TEXT NOT NULL UNIQUE,
+    category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
+    price REAL NOT NULL,
+    compare_at_price REAL,
+    description TEXT NOT NULL DEFAULT '',
+    details TEXT NOT NULL DEFAULT '[]',
+    images TEXT NOT NULL DEFAULT '[]',
+    stock INTEGER NOT NULL DEFAULT 0,
+    product_type TEXT NOT NULL DEFAULT 'direct' CHECK(product_type IN ('direct', 'external')),
+    external_url TEXT NOT NULL DEFAULT '',
+    is_featured INTEGER NOT NULL DEFAULT 1,
+    is_active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS orders (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_code TEXT NOT NULL UNIQUE,
+    customer_name TEXT NOT NULL,
+    customer_phone TEXT NOT NULL,
+    customer_phone_normalized TEXT NOT NULL,
+    delivery_address TEXT NOT NULL,
+    order_notes TEXT NOT NULL DEFAULT '',
+    subtotal REAL NOT NULL,
+    delivery_fee REAL NOT NULL,
+    total_amount REAL NOT NULL,
+    status TEXT NOT NULL DEFAULT 'Pending' CHECK(status IN ('Pending', 'Confirmed', 'Processing', 'Shipped', 'Delivered', 'Cancelled')),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS order_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    product_id INTEGER REFERENCES products(id) ON DELETE SET NULL,
+    product_name TEXT NOT NULL,
+    product_image TEXT NOT NULL DEFAULT '',
+    unit_price REAL NOT NULL,
+    quantity INTEGER NOT NULL,
+    line_total REAL NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS order_status_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    status TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    changed_at TEXT NOT NULL
+  );
+`);
+
+const DEFAULT_SETTINGS: Record<string, string> = {
+  site_name: 'GENIE BAZAR',
+  site_logo: '',
+  announcement_enabled: 'true',
+  announcement_text: 'বেশি অর্ডার করলে সারা বাংলাদেশে ফ্রি ডেলিভারি।',
+  whatsapp_number: '',
+  contact_email: 'nozumuddin377@gmail.com',
+  contact_phone: '+8801752621122',
+  contact_address: 'Matargram, Post Office Ichamati 3191, Zakiganj, Sylhet, Bangladesh.',
+  about_text:
+    'GENIE BAZAR delivers curated everyday essentials, personal tech, and handcrafted carry goods across Bangladesh with transparent order tracking and dedicated customer support.',
+  support_hours: 'Sat – Thu, 9:00 AM – 9:00 PM BST',
+  copyright_text: '© 2026 GENIE BAZAR. All rights reserved.',
+  currency_symbol: '৳',
+  delivery_fee: '80',
+  free_delivery_threshold: '2500',
+};
+
+function seedDefaults(): void {
+  const upsertSetting = db.prepare(
+    'INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)'
+  );
+  const seedTx = db.transaction(() => {
+    for (const [key, value] of Object.entries(DEFAULT_SETTINGS)) {
+      upsertSetting.run(key, value);
+    }
+
+    const catCount = (
+      db.prepare('SELECT COUNT(*) AS count FROM categories').get() as { count: number }
+    ).count;
+    const prodCount = (
+      db.prepare('SELECT COUNT(*) AS count FROM products').get() as { count: number }
+    ).count;
+    const heroCount = (
+      db.prepare('SELECT COUNT(*) AS count FROM hero_slides').get() as { count: number }
+    ).count;
+    const promoCount = (
+      db.prepare('SELECT COUNT(*) AS count FROM promo_slides').get() as { count: number }
+    ).count;
+
+    if (catCount === 0) {
+      const insertCat = db.prepare(
+        'INSERT INTO categories (name, slug, description, sort_order, is_active) VALUES (?, ?, ?, ?, 1)'
+      );
+      insertCat.run('Audio & Studio', 'audio-studio', 'Wireless headphones and acoustic gear', 1);
+      insertCat.run('Smart Wearables', 'smart-wearables', 'Minimalist watches and daily trackers', 2);
+      insertCat.run('Bags & Carry', 'bags-carry', 'Full-grain leather totes and work bags', 3);
+      insertCat.run('Home & Living', 'home-living', 'Modern kitchenware and countertop essentials', 4);
+    }
+
+    if (heroCount === 0) {
+      const insertHero = db.prepare(
+        'INSERT INTO hero_slides (title, description, image_url, button_text, button_link, sort_order, is_active) VALUES (?, ?, ?, ?, ?, ?, 1)'
+      );
+      insertHero.run(
+        'Curated Everyday Essentials, Delivered Nationwide',
+        'Thoughtfully crafted audio gear, leather carry goods, and architectural home objects built to last.',
+        '/src/assets/images/hero_genie_flagship_1797089953943.jpg',
+        'Explore Collection',
+        '#featured-products',
+        1
+      );
+      insertHero.run(
+        'Precision Tech & Modern Living',
+        'Upgrade your daily routine with minimalist smart wearables and warm countertop appliances.',
+        '/src/assets/images/hero_genie_electronics_1797089955358.jpg',
+        'Shop Smart Gear',
+        '#featured-products',
+        2
+      );
+    }
+
+    if (promoCount === 0) {
+      const insertPromo = db.prepare(
+        'INSERT INTO promo_slides (title, subtitle, image_url, link_url, link_text, sort_order, is_active) VALUES (?, ?, ?, ?, ?, ?, 1)'
+      );
+      insertPromo.run(
+        'Complimentary Nationwide Delivery Above ৳2,500',
+        'Every direct order ships securely across all 64 districts of Bangladesh with live order tracking.',
+        '/src/assets/images/promo_genie_festival_1797089955403.jpg',
+        '#featured-products',
+        'Browse Featured Items',
+        1
+      );
+      insertPromo.run(
+        'New Arrivals: Signature Leather & Acoustic Editions',
+        'Explore limited-batch studio headphones and structured commuter carry crafted for everyday durability.',
+        '/src/assets/images/hero_genie_flagship_1797089953943.jpg',
+        '#featured-products',
+        'View New Arrivals',
+        2
+      );
+    }
+
+    if (prodCount === 0) {
+      const now = new Date().toISOString();
+      const getCatId = (slug: string): number | null => {
+        const row = db
+          .prepare('SELECT id FROM categories WHERE slug = ?')
+          .get(slug) as { id: number } | undefined;
+        return row ? row.id : null;
+      };
+
+      const insertProduct = db.prepare(
+        `INSERT INTO products (
+          name, slug, category_id, price, compare_at_price, description, details,
+          images, stock, product_type, external_url, is_featured, is_active, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?)`
+      );
+
+      insertProduct.run(
+        'Forest Studio Wireless ANC Headphones',
+        'forest-studio-wireless-anc-headphones',
+        getCatId('audio-studio'),
+        4850,
+        5600,
+        'Matte forest-green and brushed aluminum over-ear headphones engineered for balanced studio clarity, 40-hour battery life, and adaptive active noise cancellation.',
+        JSON.stringify([
+          '40mm custom acoustic drivers with deep bass response',
+          'Up to 40 hours continuous playback via USB-C fast charge',
+          'Memory-foam lambskin ear cushions for all-day comfort',
+          'Dual-device Bluetooth 5.3 + braided 3.5mm audio cable included',
+        ]),
+        JSON.stringify([
+          '/src/assets/images/product_audio_headphones_1797089956221.jpg',
+          '/src/assets/images/hero_genie_flagship_1797089953943.jpg',
+        ]),
+        24,
+        'direct',
+        '',
+        now,
+        now
+      );
+
+      insertProduct.run(
+        'Apex Titanium Minimalist Smartwatch',
+        'apex-titanium-minimalist-smartwatch',
+        getCatId('smart-wearables'),
+        6200,
+        7100,
+        'Brushed titanium case paired with a breathable olive woven strap. Features sapphire glass, 10-day battery endurance, heart-rate monitoring, and crisp AMOLED always-on dial.',
+        JSON.stringify([
+          'Grade-5 brushed titanium chassis with 5ATM water resistance',
+          '1.43-inch high-brightness sapphire AMOLED display',
+          '10-day battery life with magnetic fast charging puck',
+          '22mm quick-release woven nylon comfort strap',
+        ]),
+        JSON.stringify([
+          '/src/assets/images/product_smart_watch_1797089954862.jpg',
+          '/src/assets/images/hero_genie_electronics_1797089955358.jpg',
+        ]),
+        18,
+        'direct',
+        '',
+        now,
+        now
+      );
+
+      insertProduct.run(
+        'Heritage Structured Leather Commuter Tote',
+        'heritage-structured-leather-commuter-tote',
+        getCatId('bags-carry'),
+        5400,
+        6200,
+        'Full-grain saddle tan and deep emerald leather tote crafted with solid brass hardware, padded 15-inch laptop sleeve, and detachable shoulder strap.',
+        JSON.stringify([
+          'Vegetable-tanned full-grain leather exterior',
+          'Fits up to 15-inch laptops in a dedicated padded divider',
+          'Solid brass rivets, YKK Excella top zipper, and reinforced base',
+          'Includes detachable adjustable crossbody leather strap',
+        ]),
+        JSON.stringify([
+          '/src/assets/images/product_leather_tote_1797089955253.jpg',
+          '/src/assets/images/hero_genie_flagship_1797089953943.jpg',
+        ]),
+        14,
+        'direct',
+        '',
+        now,
+        now
+      );
+
+      insertProduct.run(
+        'Nordic Precision Pour-Over Electric Kettle',
+        'nordic-precision-pour-over-electric-kettle',
+        getCatId('home-living'),
+        4100,
+        4600,
+        'Countertop matte ceramic-coated gooseneck kettle with solid oak handle and degree-by-degree PID temperature hold—available directly through our partner showroom.',
+        JSON.stringify([
+          '0.9L 304 stainless steel interior with matte warm finish',
+          'Precision gooseneck spout for controlled pour-over flow',
+          'Variable temperature control from 40°C to 100°C',
+          '1200W rapid boil base with 60-minute hold mode',
+        ]),
+        JSON.stringify([
+          '/src/assets/images/hero_genie_electronics_1797089955358.jpg',
+        ]),
+        12,
+        'external',
+        'https://example.com/nordic-kettle',
+        now,
+        now
+      );
+    }
+  });
+
+  seedTx();
+}
+
+seedDefaults();
+
+export function normalizePhone(phone: string): string {
+  const digits = phone.replace(/[^\d]/g, '');
+  if (digits.startsWith('880') && digits.length > 10) {
+    return digits.slice(3);
+  }
+  if (digits.startsWith('0') && digits.length === 11) {
+    return digits.slice(1);
+  }
+  return digits;
+}
+
+export function slugify(input: string): string {
+  return (
+    input
+      .toLowerCase()
+      .trim()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'item'
+  );
+}
+
+export function getRawSettingsMap(): Record<string, string> {
+  const rows = db.prepare('SELECT key, value FROM settings').all() as Array<{
+    key: string;
+    value: string;
+  }>;
+  const map: Record<string, string> = { ...DEFAULT_SETTINGS };
+  for (const r of rows) {
+    map[r.key] = r.value;
+  }
+  return map;
+}
+
+export function getPublicSettings(): PublicSettings {
+  const m = getRawSettingsMap();
+  return {
+    site_name: m.site_name || 'GENIE BAZAR',
+    site_logo: m.site_logo || '',
+    announcement_enabled: m.announcement_enabled !== 'false',
+    announcement_text: m.announcement_text || '',
+    contact_email: m.contact_email || '',
+    contact_phone: m.contact_phone || '',
+    contact_address: m.contact_address || '',
+    about_text: m.about_text || '',
+    support_hours: m.support_hours || '',
+    copyright_text: m.copyright_text || '',
+    currency_symbol: m.currency_symbol || '৳',
+    delivery_fee: Number(m.delivery_fee) || 0,
+    free_delivery_threshold: Number(m.free_delivery_threshold) || 0,
+  };
+}
+
+export function getAdminSettings(): AdminSettings {
+  const m = getRawSettingsMap();
+  return {
+    ...getPublicSettings(),
+    whatsapp_number: m.whatsapp_number || '',
+  };
+}
+
+export function getWhatsAppNumber(): string {
+  const row = db
+    .prepare("SELECT value FROM settings WHERE key = 'whatsapp_number'")
+    .get() as { value: string } | undefined;
+  return row ? row.value.trim() : '';
+}
+
+export function updateSettings(updates: Partial<AdminSettings>): AdminSettings {
+  const allowedKeys: Array<keyof AdminSettings> = [
+    'site_name',
+    'site_logo',
+    'announcement_enabled',
+    'announcement_text',
+    'whatsapp_number',
+    'contact_email',
+    'contact_phone',
+    'contact_address',
+    'about_text',
+    'support_hours',
+    'copyright_text',
+    'currency_symbol',
+    'delivery_fee',
+    'free_delivery_threshold',
+  ];
+
+  const stmt = db.prepare(
+    'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
+  );
+  const tx = db.transaction(() => {
+    for (const key of allowedKeys) {
+      if (updates[key] !== undefined) {
+        stmt.run(key, String(updates[key]));
+      }
+    }
+  });
+  tx();
+  return getAdminSettings();
+}
+
+function mapCategory(row: Record<string, unknown>): Category {
+  return {
+    id: Number(row.id),
+    name: String(row.name),
+    slug: String(row.slug),
+    description: String(row.description || ''),
+    sort_order: Number(row.sort_order || 0),
+    is_active: Boolean(row.is_active),
+  };
+}
+
+function mapHeroSlide(row: Record<string, unknown>): HeroSlide {
+  return {
+    id: Number(row.id),
+    title: String(row.title),
+    description: String(row.description || ''),
+    image_url: String(row.image_url),
+    button_text: String(row.button_text || ''),
+    button_link: String(row.button_link || ''),
+    sort_order: Number(row.sort_order || 0),
+    is_active: Boolean(row.is_active),
+  };
+}
+
+function mapPromoSlide(row: Record<string, unknown>): PromoSlide {
+  return {
+    id: Number(row.id),
+    title: String(row.title),
+    subtitle: String(row.subtitle || ''),
+    image_url: String(row.image_url),
+    link_url: String(row.link_url || ''),
+    link_text: String(row.link_text || 'Explore Offer'),
+    sort_order: Number(row.sort_order || 0),
+    is_active: Boolean(row.is_active),
+  };
+}
+
+function parseJsonStringArray(raw: unknown): string[] {
+  if (typeof raw !== 'string') return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.map(String) : [];
+  } catch {
+    return [];
+  }
+}
+
+function mapProduct(row: Record<string, unknown>): Product {
+  return {
+    id: Number(row.id),
+    name: String(row.name),
+    slug: String(row.slug),
+    category_id: row.category_id === null ? null : Number(row.category_id),
+    category_name: row.category_name ? String(row.category_name) : undefined,
+    price: Number(row.price),
+    compare_at_price:
+      row.compare_at_price === null || row.compare_at_price === undefined
+        ? null
+        : Number(row.compare_at_price),
+    description: String(row.description || ''),
+    details: parseJsonStringArray(row.details),
+    images: parseJsonStringArray(row.images),
+    stock: Number(row.stock || 0),
+    product_type: row.product_type === 'external' ? 'external' : 'direct',
+    external_url: String(row.external_url || ''),
+    is_featured: Boolean(row.is_featured),
+    is_active: Boolean(row.is_active),
+    created_at: String(row.created_at),
+    updated_at: String(row.updated_at),
+  };
+}
+
+export function listCategories(onlyActive = false): Category[] {
+  const sql = onlyActive
+    ? 'SELECT * FROM categories WHERE is_active = 1 ORDER BY sort_order ASC, id ASC'
+    : 'SELECT * FROM categories ORDER BY sort_order ASC, id ASC';
+  return (db.prepare(sql).all() as Array<Record<string, unknown>>).map(mapCategory);
+}
+
+export function listHeroSlides(onlyActive = false): HeroSlide[] {
+  const sql = onlyActive
+    ? 'SELECT * FROM hero_slides WHERE is_active = 1 ORDER BY sort_order ASC, id ASC'
+    : 'SELECT * FROM hero_slides ORDER BY sort_order ASC, id ASC';
+  return (db.prepare(sql).all() as Array<Record<string, unknown>>).map(mapHeroSlide);
+}
+
+export function listPromoSlides(onlyActive = false): PromoSlide[] {
+  const sql = onlyActive
+    ? 'SELECT * FROM promo_slides WHERE is_active = 1 ORDER BY sort_order ASC, id ASC'
+    : 'SELECT * FROM promo_slides ORDER BY sort_order ASC, id ASC';
+  return (db.prepare(sql).all() as Array<Record<string, unknown>>).map(mapPromoSlide);
+}
+
+export function listProducts(onlyActive = false): Product[] {
+  const sql = onlyActive
+    ? `SELECT p.*, c.name AS category_name FROM products p
+       LEFT JOIN categories c ON p.category_id = c.id
+       WHERE p.is_active = 1
+       ORDER BY p.is_featured DESC, p.id DESC`
+    : `SELECT p.*, c.name AS category_name FROM products p
+       LEFT JOIN categories c ON p.category_id = c.id
+       ORDER BY p.id DESC`;
+  return (db.prepare(sql).all() as Array<Record<string, unknown>>).map(mapProduct);
+}
+
+export function getProductById(id: number): Product | null {
+  const row = db
+    .prepare(
+      `SELECT p.*, c.name AS category_name FROM products p
+       LEFT JOIN categories c ON p.category_id = c.id
+       WHERE p.id = ?`
+    )
+    .get(id) as Record<string, unknown> | undefined;
+  return row ? mapProduct(row) : null;
+}
+
+export function getOrderRecord(orderId: number): OrderRecord | null {
+  const orderRow = db
+    .prepare('SELECT * FROM orders WHERE id = ?')
+    .get(orderId) as Record<string, unknown> | undefined;
+  if (!orderRow) return null;
+
+  const items = db
+    .prepare('SELECT * FROM order_items WHERE order_id = ? ORDER BY id ASC')
+    .all(orderId) as Array<Record<string, unknown>>;
+
+  const history = db
+    .prepare('SELECT * FROM order_status_history WHERE order_id = ? ORDER BY id ASC')
+    .all(orderId) as Array<Record<string, unknown>>;
+
+  return {
+    id: Number(orderRow.id),
+    order_code: String(orderRow.order_code),
+    customer_name: String(orderRow.customer_name),
+    customer_phone: String(orderRow.customer_phone),
+    delivery_address: String(orderRow.delivery_address),
+    order_notes: String(orderRow.order_notes || ''),
+    subtotal: Number(orderRow.subtotal),
+    delivery_fee: Number(orderRow.delivery_fee),
+    total_amount: Number(orderRow.total_amount),
+    status: String(orderRow.status) as OrderStatus,
+    created_at: String(orderRow.created_at),
+    updated_at: String(orderRow.updated_at),
+    items: items.map(
+      (i): OrderItemRecord => ({
+        id: Number(i.id),
+        order_id: Number(i.order_id),
+        product_id: i.product_id === null ? null : Number(i.product_id),
+        product_name: String(i.product_name),
+        product_image: String(i.product_image || ''),
+        unit_price: Number(i.unit_price),
+        quantity: Number(i.quantity),
+        line_total: Number(i.line_total),
+      })
+    ),
+    history: history.map(
+      (h): OrderStatusHistoryEntry => ({
+        id: Number(h.id),
+        order_id: Number(h.order_id),
+        status: String(h.status) as OrderStatus,
+        note: String(h.note || ''),
+        changed_at: String(h.changed_at),
+      })
+    ),
+  };
+}
+
+export function trackOrderVerified(orderCode: string, phone: string): OrderRecord | null {
+  const cleanCode = orderCode.trim().toUpperCase();
+  const cleanPhone = normalizePhone(phone);
+  if (!cleanCode || !cleanPhone) return null;
+
+  const row = db
+    .prepare(
+      'SELECT id FROM orders WHERE UPPER(order_code) = ? AND customer_phone_normalized = ?'
+    )
+    .get(cleanCode, cleanPhone) as { id: number } | undefined;
+
+  if (!row) return null;
+  return getOrderRecord(row.id);
+}
+
+export function listAllOrders(search = '', statusFilter = ''): OrderRecord[] {
+  let sql = 'SELECT id FROM orders WHERE 1=1';
+  const params: unknown[] = [];
+
+  if (statusFilter && statusFilter !== 'All') {
+    sql += ' AND status = ?';
+    params.push(statusFilter);
+  }
+
+  if (search.trim()) {
+    const q = `%${search.trim()}%`;
+    sql +=
+      ' AND (order_code LIKE ? OR customer_name LIKE ? OR customer_phone LIKE ? OR delivery_address LIKE ?)';
+    params.push(q, q, q, q);
+  }
+
+  sql += ' ORDER BY id DESC';
+  const rows = db.prepare(sql).all(...params) as Array<{ id: number }>;
+  return rows
+    .map((r) => getOrderRecord(r.id))
+    .filter((o): o is OrderRecord => o !== null);
+}
+
+export function listCustomers(): CustomerSummary[] {
+  const rows = db
+    .prepare(
+      `SELECT
+         customer_phone_normalized,
+         MAX(customer_phone) AS customer_phone,
+         MAX(customer_name) AS customer_name,
+         MAX(delivery_address) AS delivery_address,
+         COUNT(*) AS order_count,
+         SUM(CASE WHEN status != 'Cancelled' THEN total_amount ELSE 0 END) AS total_spent,
+         MAX(created_at) AS last_order_at
+       FROM orders
+       GROUP BY customer_phone_normalized
+       ORDER BY last_order_at DESC`
+    )
+    .all() as Array<Record<string, unknown>>;
+
+  return rows.map((r) => ({
+    customer_phone: String(r.customer_phone),
+    customer_name: String(r.customer_name),
+    delivery_address: String(r.delivery_address),
+    order_count: Number(r.order_count),
+    total_spent: Number(r.total_spent || 0),
+    last_order_at: String(r.last_order_at),
+  }));
+}
+
+export function getAdminStats(): AdminStats {
+  const orderStats = db
+    .prepare(
+      `SELECT
+         COUNT(*) AS total_orders,
+         SUM(CASE WHEN status = 'Pending' THEN 1 ELSE 0 END) AS pending_orders,
+         SUM(CASE WHEN status = 'Delivered' THEN 1 ELSE 0 END) AS delivered_orders,
+         SUM(CASE WHEN status != 'Cancelled' THEN total_amount ELSE 0 END) AS total_revenue,
+         COUNT(DISTINCT customer_phone_normalized) AS total_customers
+       FROM orders`
+    )
+    .get() as Record<string, unknown>;
+
+  const prodStats = db
+    .prepare(
+      `SELECT
+         COUNT(*) AS total_products,
+         SUM(CASE WHEN product_type = 'direct' AND stock <= 5 THEN 1 ELSE 0 END) AS low_stock_products
+       FROM products`
+    )
+    .get() as Record<string, unknown>;
+
+  return {
+    total_orders: Number(orderStats.total_orders || 0),
+    pending_orders: Number(orderStats.pending_orders || 0),
+    delivered_orders: Number(orderStats.delivered_orders || 0),
+    total_revenue: Number(orderStats.total_revenue || 0),
+    total_products: Number(prodStats.total_products || 0),
+    low_stock_products: Number(prodStats.low_stock_products || 0),
+    total_customers: Number(orderStats.total_customers || 0),
+  };
+}

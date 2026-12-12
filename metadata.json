@@ -1,0 +1,6 @@
+{
+  "name": "GENIE BAZAR",
+  "description": "GENIE BAZAR — Curated modern e-commerce storefront with seamless checkout, live order tracking, and full-featured admin management.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
