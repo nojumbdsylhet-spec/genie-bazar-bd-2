@@ -613,7 +613,12 @@ function getAdminStats() {
 // server/auth.ts
 var RUNTIME_SESSION_SECRET = crypto.randomBytes(32).toString("hex");
 function getSessionSecret() {
-  return process.env.SESSION_SECRET?.trim() || RUNTIME_SESSION_SECRET;
+  const envSecret = process.env.SESSION_SECRET?.trim();
+  if (envSecret) return envSecret;
+  if (isEnvAdminConfigured()) {
+    return crypto.createHmac("sha256", "genie-bazar-env-session").update(`${process.env.ADMIN_EMAIL.trim()}:${process.env.ADMIN_PASSWORD.trim()}`).digest("hex");
+  }
+  return RUNTIME_SESSION_SECRET;
 }
 function hashSecret(secret) {
   const salt = crypto.randomBytes(16).toString("hex");

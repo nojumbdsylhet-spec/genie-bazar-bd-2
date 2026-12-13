@@ -4,11 +4,15 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
-      "source": "/uploads/(.*)",
-      "destination": "/api/uploads/$1"
+      "source": "/api/(.*)",
+      "destination": "/api"
     },
     {
-      "source": "/((?!api/).*)",
+      "source": "/uploads/(.*)",
+      "destination": "/api"
+    },
+    {
+      "source": "/((?!api/|uploads/).*)",
       "destination": "/index.html"
     }
   ]

@@ -42,7 +42,12 @@ export function AdminAuthView({
   useEffect(() => {
     let active = true;
     fetch('/api/admin/auth/status')
-      .then((r) => r.json())
+      .then(async (r) => {
+        if (!r.ok) {
+          throw new Error(`HTTP ${r.status}`);
+        }
+        return r.json();
+      })
       .then((data) => {
         if (!active) return;
         setEnvConfigured(Boolean(data.envConfigured));
@@ -53,7 +58,10 @@ export function AdminAuthView({
         }
       })
       .catch(() => {
-        if (active) setScreen('login');
+        if (active) {
+          setScreen('login');
+          setError('Unable to reach the admin authentication API. Please verify your server deployment.');
+        }
       })
       .finally(() => {
         if (active) setCheckingStatus(false);
@@ -104,6 +112,11 @@ export function AdminAuthView({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password }),
       });
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        setError(`Server returned an unexpected response (${res.status}).`);
+        return;
+      }
       const data = await res.json();
       if (!res.ok) {
         setError(data.error || 'Invalid credentials.');

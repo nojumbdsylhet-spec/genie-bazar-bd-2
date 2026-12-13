@@ -1,4 +1,4 @@
-import { Clock, Mail, MapPin, Phone } from 'lucide-react';
+import { Clock, Globe, Mail, MapPin, Phone } from 'lucide-react';
 import type { PublicSettings } from '../types.ts';
 import type { ActiveView } from './Header.tsx';
 import { ResilientImage } from './ResilientImage.tsx';
@@ -113,6 +113,17 @@ export function Footer({ settings, onLogoClick, onNavigate }: FooterProps) {
                   <span>{settings.contact_address}</span>
                 </li>
               ) : null}
+              <li className="flex items-start gap-2.5">
+                <Globe className="w-4 h-4 text-[#FFD43B] shrink-0 mt-0.5" aria-hidden="true" />
+                <a
+                  href="https://genie-bazar-bd.vercel.app/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hover:text-[#FFD43B] transition-colors break-all"
+                >
+                  https://genie-bazar-bd.vercel.app/
+                </a>
+              </li>
             </ul>
           </div>
 
