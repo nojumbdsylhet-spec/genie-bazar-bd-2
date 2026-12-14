@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowUp,
   Box,
@@ -33,6 +34,7 @@ import {
   type OrderStatus,
   type Product,
   type PromoSlide,
+  type StorefrontPayload,
 } from '../../types.ts';
 import { ResilientImage } from '../ResilientImage.tsx';
 import { ImageUploadField } from './ImageUploadField.tsx';
@@ -44,6 +46,7 @@ interface AdminDashboardProps {
   onTokenRotated: (token: string) => void;
   onBackToStore: () => void;
   onRefreshStorefront: () => void;
+  onPatchStorefront?: (patch: Partial<StorefrontPayload>) => void;
 }
 
 type AdminTab =
@@ -64,7 +67,8 @@ export function AdminDashboard({
   onLogout,
   onTokenRotated,
   onBackToStore,
-  onRefreshStorefront,
+  onRefreshStorefront: _onRefreshStorefront,
+  onPatchStorefront,
 }: AdminDashboardProps) {
   const [tab, setTab] = useState<AdminTab>('overview');
   const [loading, setLoading] = useState(true);
@@ -72,6 +76,9 @@ export function AdminDashboard({
     null
   );
 
+  const [persistenceMode, setPersistenceMode] = useState<'persistent' | 'ephemeral'>(
+    'persistent'
+  );
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [settings, setSettings] = useState<AdminSettings | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -149,6 +156,9 @@ export function AdminDashboard({
       setProducts(data.products);
       setOrders(data.orders);
       setCustomers(data.customers);
+      if (data.persistenceMode === 'ephemeral' || data.persistenceMode === 'persistent') {
+        setPersistenceMode(data.persistenceMode);
+      }
     } catch (err) {
       showMsg('err', err instanceof Error ? err.message : 'Failed to load dashboard.');
     } finally {
@@ -239,9 +249,11 @@ export function AdminDashboard({
         }
       );
       setProducts(data.products);
+      if (data.stats) setStats(data.stats);
       setEditingProduct(null);
-      onRefreshStorefront();
-      loadOverview();
+      onPatchStorefront?.({
+        products: (data.products as Product[]).filter((p) => p.is_active),
+      });
       showMsg('ok', isEdit ? 'Product updated.' : 'Product created.');
     } catch (err) {
       showMsg('err', err instanceof Error ? err.message : 'Failed to save product.');
@@ -256,8 +268,10 @@ export function AdminDashboard({
         method: 'DELETE',
       });
       setProducts(data.products);
-      onRefreshStorefront();
-      loadOverview();
+      if (data.stats) setStats(data.stats);
+      onPatchStorefront?.({
+        products: (data.products as Product[]).filter((p) => p.is_active),
+      });
       showMsg('ok', 'Product deleted.');
     } catch (err) {
       showMsg('err', err instanceof Error ? err.message : 'Failed to delete product.');
@@ -271,7 +285,10 @@ export function AdminDashboard({
         body: JSON.stringify({ stock }),
       });
       setProducts(data.products);
-      onRefreshStorefront();
+      if (data.stats) setStats(data.stats);
+      onPatchStorefront?.({
+        products: (data.products as Product[]).filter((p) => p.is_active),
+      });
       showMsg('ok', 'Stock updated.');
     } catch (err) {
       showMsg('err', err instanceof Error ? err.message : 'Failed to update stock.');
@@ -295,7 +312,9 @@ export function AdminDashboard({
       );
       setCategories(data.categories);
       setEditingCategory(null);
-      onRefreshStorefront();
+      onPatchStorefront?.({
+        categories: (data.categories as Category[]).filter((c) => c.is_active),
+      });
       showMsg('ok', 'Category saved.');
     } catch (err) {
       showMsg('err', err instanceof Error ? err.message : 'Failed to save category.');
@@ -308,7 +327,9 @@ export function AdminDashboard({
         method: 'DELETE',
       });
       setCategories(data.categories);
-      onRefreshStorefront();
+      onPatchStorefront?.({
+        categories: (data.categories as Category[]).filter((c) => c.is_active),
+      });
       showMsg('ok', 'Category removed.');
     } catch (err) {
       showMsg('err', err instanceof Error ? err.message : 'Failed to remove category.');
@@ -332,7 +353,9 @@ export function AdminDashboard({
       );
       setHeroSlides(data.heroSlides);
       setEditingHero(null);
-      onRefreshStorefront();
+      onPatchStorefront?.({
+        heroSlides: (data.heroSlides as HeroSlide[]).filter((s) => s.is_active),
+      });
       showMsg('ok', 'Hero slide saved.');
     } catch (err) {
       showMsg('err', err instanceof Error ? err.message : 'Failed to save slide.');
@@ -352,7 +375,9 @@ export function AdminDashboard({
         body: JSON.stringify({ ids: copy.map((s) => s.id) }),
       });
       setHeroSlides(data.heroSlides);
-      onRefreshStorefront();
+      onPatchStorefront?.({
+        heroSlides: (data.heroSlides as HeroSlide[]).filter((s) => s.is_active),
+      });
     } catch (err) {
       showMsg('err', err instanceof Error ? err.message : 'Reorder failed.');
     }
@@ -365,7 +390,9 @@ export function AdminDashboard({
         body: JSON.stringify({ ...slide, is_active: !slide.is_active }),
       });
       setHeroSlides(data.heroSlides);
-      onRefreshStorefront();
+      onPatchStorefront?.({
+        heroSlides: (data.heroSlides as HeroSlide[]).filter((s) => s.is_active),
+      });
     } catch (err) {
       showMsg('err', err instanceof Error ? err.message : 'Failed to update slide.');
     }
@@ -377,7 +404,9 @@ export function AdminDashboard({
         method: 'DELETE',
       });
       setHeroSlides(data.heroSlides);
-      onRefreshStorefront();
+      onPatchStorefront?.({
+        heroSlides: (data.heroSlides as HeroSlide[]).filter((s) => s.is_active),
+      });
       showMsg('ok', 'Hero slide deleted.');
     } catch (err) {
       showMsg('err', err instanceof Error ? err.message : 'Failed to delete slide.');
@@ -401,7 +430,9 @@ export function AdminDashboard({
       );
       setPromoSlides(data.promoSlides);
       setEditingPromo(null);
-      onRefreshStorefront();
+      onPatchStorefront?.({
+        promoSlides: (data.promoSlides as PromoSlide[]).filter((s) => s.is_active),
+      });
       showMsg('ok', 'Promotional slide saved.');
     } catch (err) {
       showMsg('err', err instanceof Error ? err.message : 'Failed to save promo slide.');
@@ -421,7 +452,9 @@ export function AdminDashboard({
         body: JSON.stringify({ ids: copy.map((s) => s.id) }),
       });
       setPromoSlides(data.promoSlides);
-      onRefreshStorefront();
+      onPatchStorefront?.({
+        promoSlides: (data.promoSlides as PromoSlide[]).filter((s) => s.is_active),
+      });
     } catch (err) {
       showMsg('err', err instanceof Error ? err.message : 'Reorder failed.');
     }
@@ -434,7 +467,9 @@ export function AdminDashboard({
         body: JSON.stringify({ ...slide, is_active: !slide.is_active }),
       });
       setPromoSlides(data.promoSlides);
-      onRefreshStorefront();
+      onPatchStorefront?.({
+        promoSlides: (data.promoSlides as PromoSlide[]).filter((s) => s.is_active),
+      });
     } catch (err) {
       showMsg('err', err instanceof Error ? err.message : 'Failed to update promo.');
     }
@@ -446,7 +481,9 @@ export function AdminDashboard({
         method: 'DELETE',
       });
       setPromoSlides(data.promoSlides);
-      onRefreshStorefront();
+      onPatchStorefront?.({
+        promoSlides: (data.promoSlides as PromoSlide[]).filter((s) => s.is_active),
+      });
       showMsg('ok', 'Promotional slide deleted.');
     } catch (err) {
       showMsg('err', err instanceof Error ? err.message : 'Failed to delete promo.');
@@ -463,7 +500,9 @@ export function AdminDashboard({
         body: JSON.stringify(settings),
       });
       setSettings(data.settings);
-      onRefreshStorefront();
+      if (data.publicSettings) {
+        onPatchStorefront?.({ settings: data.publicSettings });
+      }
       showMsg('ok', 'Website & WhatsApp settings saved.');
     } catch (err) {
       showMsg('err', err instanceof Error ? err.message : 'Failed to save settings.');
@@ -576,6 +615,20 @@ export function AdminDashboard({
 
         {/* Main Workspace */}
         <main className="space-y-6 min-w-0">
+          {!loading && persistenceMode === 'ephemeral' ? (
+            <div className="p-4 rounded-xl border border-[#FFD43B] bg-[#FFD43B]/15 text-[#003B24] flex items-start gap-3">
+              <AlertTriangle className="w-5 h-5 text-[#008A2E] shrink-0 mt-0.5" aria-hidden="true" />
+              <div className="text-xs leading-relaxed space-y-1">
+                <p className="font-semibold text-sm">
+                  Permanent Cloud Storage Not Connected Yet (Vercel Temporary Mode)
+                </p>
+                <p>
+                  To make deleted products, uploaded images, and store edits stay saved permanently across page reloads and visitors on Vercel, connect an <strong>Upstash Redis</strong> database from your Vercel project&apos;s <strong>Storage</strong> tab (which automatically sets <code className="font-mono-num">KV_REST_API_URL</code> and <code className="font-mono-num">KV_REST_API_TOKEN</code>), and set <code className="font-mono-num">ADMIN_EMAIL</code>, <code className="font-mono-num">ADMIN_PASSWORD</code>, and <code className="font-mono-num">WHATSAPP_NUMBER</code> in Vercel Environment Variables.
+                </p>
+              </div>
+            </div>
+          ) : null}
+
           {feedback ? (
             <div
               role="status"
@@ -827,55 +880,71 @@ export function AdminDashboard({
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {products.map((p) => (
-                  <div
-                    key={p.id}
-                    className="border border-[#003B24]/12 rounded-xl p-4 flex gap-4 items-start"
+              {products.length === 0 ? (
+                <div className="py-12 text-center border border-dashed border-[#003B24]/20 rounded-xl">
+                  <p className="text-sm text-[#003B24]/70 mb-3">
+                    No products in your store yet.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => openProductEditor()}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#008A2E] text-white text-xs font-semibold hover:bg-[#003B24] cursor-pointer"
                   >
-                    <div className="w-24 h-20 rounded-lg overflow-hidden bg-[#EAF7E8]/40 shrink-0">
-                      <ResilientImage
-                        src={p.images[0] || ''}
-                        alt={p.name}
-                        className="w-full h-full object-cover"
-                      />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="text-xs text-[#003B24]/60">
-                        {p.category_name || 'Uncategorized'} ·{' '}
-                        {p.product_type === 'external'
-                          ? 'External (Shop Now)'
-                          : `Direct (Stock: ${p.stock})`}
-                        {!p.is_active ? ' · Hidden' : ''}
+                    <Plus className="w-4 h-4" aria-hidden="true" />
+                    <span>Add First Product</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {products.map((p) => (
+                    <div
+                      key={p.id}
+                      className="border border-[#003B24]/12 rounded-xl p-4 flex gap-4 items-start"
+                    >
+                      <div className="w-24 h-20 rounded-lg overflow-hidden bg-[#EAF7E8]/40 shrink-0">
+                        <ResilientImage
+                          src={p.images[0] || ''}
+                          alt={p.name}
+                          className="w-full h-full object-cover"
+                        />
                       </div>
-                      <h3 className="font-display font-semibold text-sm text-[#003B24] truncate mt-0.5">
-                        {p.name}
-                      </h3>
-                      <p className="font-mono-num text-sm font-bold text-[#008A2E] mt-1">
-                        {formatPrice(p.price, currency)}
-                      </p>
-                      <div className="flex items-center gap-2 mt-3">
-                        <button
-                          type="button"
-                          onClick={() => openProductEditor(p)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#EAF7E8] text-[#003B24] text-xs font-semibold hover:bg-[#d5efd1] cursor-pointer"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                          <span>Edit</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteProduct(p.id)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-red-50 text-red-700 text-xs font-semibold hover:bg-red-100 cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          <span>Delete</span>
-                        </button>
+                      <div className="flex-1 min-w-0">
+                        <div className="text-xs text-[#003B24]/60">
+                          {p.category_name || 'Uncategorized'} ·{' '}
+                          {p.product_type === 'external'
+                            ? 'External (Shop Now)'
+                            : `Direct (Stock: ${p.stock})`}
+                          {!p.is_active ? ' · Hidden' : ''}
+                        </div>
+                        <h3 className="font-display font-semibold text-sm text-[#003B24] truncate mt-0.5">
+                          {p.name}
+                        </h3>
+                        <p className="font-mono-num text-sm font-bold text-[#008A2E] mt-1">
+                          {formatPrice(p.price, currency)}
+                        </p>
+                        <div className="flex items-center gap-2 mt-3">
+                          <button
+                            type="button"
+                            onClick={() => openProductEditor(p)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#EAF7E8] text-[#003B24] text-xs font-semibold hover:bg-[#d5efd1] cursor-pointer"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                            <span>Edit</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteProduct(p.id)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-red-50 text-red-700 text-xs font-semibold hover:bg-red-100 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Delete</span>
+                          </button>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </div>
           ) : null}
 
@@ -1895,17 +1964,19 @@ export function AdminDashboard({
                     <span className="text-[11px] text-[#003B24]/60">
                       Image {idx + 1}
                     </span>
-                    {productImages.length > 1 ? (
+                    {productImages.length > 1 || imgUrl ? (
                       <button
                         type="button"
                         onClick={() =>
                           setProductImages((prev) =>
-                            prev.filter((_, i) => i !== idx)
+                            prev.length > 1
+                              ? prev.filter((_, i) => i !== idx)
+                              : ['']
                           )
                         }
-                        className="text-[11px] text-red-600 cursor-pointer"
+                        className="text-[11px] font-semibold text-red-600 hover:underline cursor-pointer"
                       >
-                        Remove
+                        {productImages.length > 1 ? 'Remove Image' : 'Clear Image'}
                       </button>
                     ) : null}
                   </div>

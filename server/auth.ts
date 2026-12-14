@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import type { NextFunction, Request, Response } from 'express';
-import { db } from './db.ts';
+import { getDb } from './db.ts';
 
 const RUNTIME_SESSION_SECRET = crypto.randomBytes(32).toString('hex');
 
@@ -60,7 +60,7 @@ export function isEnvAdminConfigured(): boolean {
 }
 
 export function hasDbAdmin(): boolean {
-  const row = db.prepare('SELECT COUNT(*) AS count FROM admins').get() as { count: number };
+  const row = getDb().prepare('SELECT COUNT(*) AS count FROM admins').get() as { count: number };
   return row.count > 0;
 }
 
@@ -123,7 +123,7 @@ export function bootstrapFirstAdmin(email: string, password: string): {
   const recoveryKey = generateRecoveryKey();
   const now = new Date().toISOString();
 
-  const insert = db.prepare(
+  const insert = getDb().prepare(
     `INSERT INTO admins (email, password_hash, recovery_key_hash, token_version, created_at, updated_at)
      VALUES (?, ?, ?, 1, ?, ?)`
   );
@@ -172,7 +172,7 @@ export function authenticateAdmin(email: string, password: string): {
     return null;
   }
 
-  const admin = db
+  const admin = getDb()
     .prepare('SELECT * FROM admins WHERE LOWER(email) = ?')
     .get(normalizedEmail) as AdminRow | undefined;
 
@@ -192,7 +192,7 @@ export function authenticateAdmin(email: string, password: string): {
 export function startPasswordReset(email: string, recoveryKey: string): string | null {
   const normalizedEmail = email.trim().toLowerCase();
   const cleanKey = recoveryKey.trim();
-  const admin = db
+  const admin = getDb()
     .prepare('SELECT * FROM admins WHERE LOWER(email) = ?')
     .get(normalizedEmail) as AdminRow | undefined;
 
@@ -212,7 +212,7 @@ export function startPasswordReset(email: string, recoveryKey: string): string |
   const now = new Date();
   const expires = new Date(now.getTime() + 15 * 60 * 1000);
 
-  db.prepare(
+  getDb().prepare(
     'INSERT INTO password_resets (admin_id, token_hash, expires_at, used, created_at) VALUES (?, ?, ?, 0, ?)'
   ).run(admin.id, tokenHash, expires.toISOString(), now.toISOString());
 
@@ -225,14 +225,15 @@ export function completePasswordReset(
   newPassword: string
 ): boolean {
   const normalizedEmail = email.trim().toLowerCase();
-  const admin = db
+  const database = getDb();
+  const admin = database
     .prepare('SELECT * FROM admins WHERE LOWER(email) = ?')
     .get(normalizedEmail) as AdminRow | undefined;
 
   if (!admin) return false;
 
   const tokenHash = crypto.createHash('sha256').update(resetToken.trim()).digest('hex');
-  const resetRow = db
+  const resetRow = database
     .prepare(
       `SELECT * FROM password_resets
        WHERE admin_id = ? AND token_hash = ? AND used = 0
@@ -246,11 +247,11 @@ export function completePasswordReset(
   if (new Date(resetRow.expires_at).getTime() < Date.now()) return false;
 
   const now = new Date().toISOString();
-  const tx = db.transaction(() => {
-    db.prepare(
+  const tx = database.transaction(() => {
+    database.prepare(
       'UPDATE admins SET password_hash = ?, token_version = token_version + 1, updated_at = ? WHERE id = ?'
     ).run(hashSecret(newPassword), now, admin.id);
-    db.prepare('UPDATE password_resets SET used = 1 WHERE id = ?').run(resetRow.id);
+    database.prepare('UPDATE password_resets SET used = 1 WHERE id = ?').run(resetRow.id);
   });
   tx();
   return true;
@@ -261,27 +262,29 @@ export function changeAdminPassword(
   currentPassword: string,
   newPassword: string
 ): boolean {
-  const admin = db.prepare('SELECT * FROM admins WHERE id = ?').get(adminId) as
+  const database = getDb();
+  const admin = database.prepare('SELECT * FROM admins WHERE id = ?').get(adminId) as
     | AdminRow
     | undefined;
   if (!admin) return false;
   if (!verifySecret(currentPassword, admin.password_hash)) return false;
 
   const now = new Date().toISOString();
-  db.prepare(
+  database.prepare(
     'UPDATE admins SET password_hash = ?, token_version = token_version + 1, updated_at = ? WHERE id = ?'
   ).run(hashSecret(newPassword), now, admin.id);
   return true;
 }
 
 export function rotateRecoveryKey(adminId: number): string | null {
-  const admin = db.prepare('SELECT * FROM admins WHERE id = ?').get(adminId) as
+  const database = getDb();
+  const admin = database.prepare('SELECT * FROM admins WHERE id = ?').get(adminId) as
     | AdminRow
     | undefined;
   if (!admin) return null;
 
   const nextKey = generateRecoveryKey();
-  db.prepare('UPDATE admins SET recovery_key_hash = ?, updated_at = ? WHERE id = ?').run(
+  database.prepare('UPDATE admins SET recovery_key_hash = ?, updated_at = ? WHERE id = ?').run(
     hashSecret(nextKey),
     new Date().toISOString(),
     admin.id
@@ -330,7 +333,7 @@ export function requireAdmin(
     return;
   }
 
-  const admin = db
+  const admin = getDb()
     .prepare('SELECT id, email, token_version FROM admins WHERE id = ?')
     .get(payload.sub) as { id: number; email: string; token_version: number } | undefined;
 

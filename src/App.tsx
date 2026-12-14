@@ -284,10 +284,12 @@ export default function App() {
         }}
         onTokenRotated={(nextToken) => setAdminToken(nextToken)}
         onBackToStore={() => {
-          fetchStorefront();
           handleNavigate('home');
         }}
         onRefreshStorefront={fetchStorefront}
+        onPatchStorefront={(patch) =>
+          setStorefront((prev) => (prev ? { ...prev, ...patch } : prev))
+        }
       />
     );
   }

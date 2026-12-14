@@ -1,5 +1,5 @@
 import { Package } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { isSafeHttpOrLocalUrl } from '../lib/format.ts';
 
 interface ResilientImageProps {
@@ -16,6 +16,11 @@ export function ResilientImage({
   fallbackLabel,
 }: ResilientImageProps) {
   const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+
   const validSrc = src && isSafeHttpOrLocalUrl(src) ? src : '';
 
   if (!validSrc || failed) {

@@ -1,6 +1,7 @@
 import Database from 'better-sqlite3';
 import fs from 'fs';
 import path from 'path';
+import zlib from 'zlib';
 import type {
   AdminSettings,
   AdminStats,
@@ -29,121 +30,136 @@ if (!fs.existsSync(UPLOADS_DIR)) {
 }
 
 const DB_PATH = path.resolve(DATA_DIR, 'geniebazar.db');
-export const db = new Database(DB_PATH);
 
-db.pragma('journal_mode = WAL');
-db.pragma('foreign_keys = ON');
+function initSchema(database: Database.Database): void {
+  database.pragma('journal_mode = WAL');
+  database.pragma('foreign_keys = ON');
 
-db.exec(`
-  CREATE TABLE IF NOT EXISTS settings (
-    key TEXT PRIMARY KEY,
-    value TEXT NOT NULL
-  );
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
 
-  CREATE TABLE IF NOT EXISTS admins (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    email TEXT NOT NULL UNIQUE,
-    password_hash TEXT NOT NULL,
-    recovery_key_hash TEXT NOT NULL,
-    token_version INTEGER NOT NULL DEFAULT 1,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-  );
+    CREATE TABLE IF NOT EXISTS admins (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      email TEXT NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL,
+      recovery_key_hash TEXT NOT NULL,
+      token_version INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
 
-  CREATE TABLE IF NOT EXISTS password_resets (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    admin_id INTEGER NOT NULL REFERENCES admins(id) ON DELETE CASCADE,
-    token_hash TEXT NOT NULL,
-    expires_at TEXT NOT NULL,
-    used INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL
-  );
+    CREATE TABLE IF NOT EXISTS password_resets (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      admin_id INTEGER NOT NULL REFERENCES admins(id) ON DELETE CASCADE,
+      token_hash TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      used INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
 
-  CREATE TABLE IF NOT EXISTS categories (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL,
-    slug TEXT NOT NULL UNIQUE,
-    description TEXT NOT NULL DEFAULT '',
-    sort_order INTEGER NOT NULL DEFAULT 0,
-    is_active INTEGER NOT NULL DEFAULT 1
-  );
+    CREATE TABLE IF NOT EXISTS categories (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      slug TEXT NOT NULL UNIQUE,
+      description TEXT NOT NULL DEFAULT '',
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      is_active INTEGER NOT NULL DEFAULT 1
+    );
 
-  CREATE TABLE IF NOT EXISTS hero_slides (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    title TEXT NOT NULL,
-    description TEXT NOT NULL DEFAULT '',
-    image_url TEXT NOT NULL,
-    button_text TEXT NOT NULL DEFAULT '',
-    button_link TEXT NOT NULL DEFAULT '',
-    sort_order INTEGER NOT NULL DEFAULT 0,
-    is_active INTEGER NOT NULL DEFAULT 1
-  );
+    CREATE TABLE IF NOT EXISTS hero_slides (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      image_url TEXT NOT NULL,
+      button_text TEXT NOT NULL DEFAULT '',
+      button_link TEXT NOT NULL DEFAULT '',
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      is_active INTEGER NOT NULL DEFAULT 1
+    );
 
-  CREATE TABLE IF NOT EXISTS promo_slides (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    title TEXT NOT NULL,
-    subtitle TEXT NOT NULL DEFAULT '',
-    image_url TEXT NOT NULL,
-    link_url TEXT NOT NULL DEFAULT '',
-    link_text TEXT NOT NULL DEFAULT 'Explore Offer',
-    sort_order INTEGER NOT NULL DEFAULT 0,
-    is_active INTEGER NOT NULL DEFAULT 1
-  );
+    CREATE TABLE IF NOT EXISTS promo_slides (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      title TEXT NOT NULL,
+      subtitle TEXT NOT NULL DEFAULT '',
+      image_url TEXT NOT NULL,
+      link_url TEXT NOT NULL DEFAULT '',
+      link_text TEXT NOT NULL DEFAULT 'Explore Offer',
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      is_active INTEGER NOT NULL DEFAULT 1
+    );
 
-  CREATE TABLE IF NOT EXISTS products (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL,
-    slug TEXT NOT NULL UNIQUE,
-    category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
-    price REAL NOT NULL,
-    compare_at_price REAL,
-    description TEXT NOT NULL DEFAULT '',
-    details TEXT NOT NULL DEFAULT '[]',
-    images TEXT NOT NULL DEFAULT '[]',
-    stock INTEGER NOT NULL DEFAULT 0,
-    product_type TEXT NOT NULL DEFAULT 'direct' CHECK(product_type IN ('direct', 'external')),
-    external_url TEXT NOT NULL DEFAULT '',
-    is_featured INTEGER NOT NULL DEFAULT 1,
-    is_active INTEGER NOT NULL DEFAULT 1,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-  );
+    CREATE TABLE IF NOT EXISTS products (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      slug TEXT NOT NULL UNIQUE,
+      category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
+      price REAL NOT NULL,
+      compare_at_price REAL,
+      description TEXT NOT NULL DEFAULT '',
+      details TEXT NOT NULL DEFAULT '[]',
+      images TEXT NOT NULL DEFAULT '[]',
+      stock INTEGER NOT NULL DEFAULT 0,
+      product_type TEXT NOT NULL DEFAULT 'direct' CHECK(product_type IN ('direct', 'external')),
+      external_url TEXT NOT NULL DEFAULT '',
+      is_featured INTEGER NOT NULL DEFAULT 1,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
 
-  CREATE TABLE IF NOT EXISTS orders (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    order_code TEXT NOT NULL UNIQUE,
-    customer_name TEXT NOT NULL,
-    customer_phone TEXT NOT NULL,
-    customer_phone_normalized TEXT NOT NULL,
-    delivery_address TEXT NOT NULL,
-    order_notes TEXT NOT NULL DEFAULT '',
-    subtotal REAL NOT NULL,
-    delivery_fee REAL NOT NULL,
-    total_amount REAL NOT NULL,
-    status TEXT NOT NULL DEFAULT 'Pending' CHECK(status IN ('Pending', 'Confirmed', 'Processing', 'Shipped', 'Delivered', 'Cancelled')),
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-  );
+    CREATE TABLE IF NOT EXISTS orders (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      order_code TEXT NOT NULL UNIQUE,
+      customer_name TEXT NOT NULL,
+      customer_phone TEXT NOT NULL,
+      customer_phone_normalized TEXT NOT NULL,
+      delivery_address TEXT NOT NULL,
+      order_notes TEXT NOT NULL DEFAULT '',
+      subtotal REAL NOT NULL,
+      delivery_fee REAL NOT NULL,
+      total_amount REAL NOT NULL,
+      status TEXT NOT NULL DEFAULT 'Pending' CHECK(status IN ('Pending', 'Confirmed', 'Processing', 'Shipped', 'Delivered', 'Cancelled')),
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
 
-  CREATE TABLE IF NOT EXISTS order_items (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
-    product_id INTEGER REFERENCES products(id) ON DELETE SET NULL,
-    product_name TEXT NOT NULL,
-    product_image TEXT NOT NULL DEFAULT '',
-    unit_price REAL NOT NULL,
-    quantity INTEGER NOT NULL,
-    line_total REAL NOT NULL
-  );
+    CREATE TABLE IF NOT EXISTS order_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+      product_id INTEGER REFERENCES products(id) ON DELETE SET NULL,
+      product_name TEXT NOT NULL,
+      product_image TEXT NOT NULL DEFAULT '',
+      unit_price REAL NOT NULL,
+      quantity INTEGER NOT NULL,
+      line_total REAL NOT NULL
+    );
 
-  CREATE TABLE IF NOT EXISTS order_status_history (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
-    status TEXT NOT NULL,
-    note TEXT NOT NULL DEFAULT '',
-    changed_at TEXT NOT NULL
-  );
-`);
+    CREATE TABLE IF NOT EXISTS order_status_history (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+      status TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      changed_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS media (
+      id TEXT PRIMARY KEY,
+      mime_type TEXT NOT NULL,
+      data BLOB NOT NULL,
+      created_at TEXT NOT NULL
+    );
+  `);
+}
+
+export let db = new Database(DB_PATH);
+initSchema(db);
+
+export function getDb(): Database.Database {
+  return db;
+}
 
 const DEFAULT_SETTINGS: Record<string, string> = {
   site_name: 'GENIE BAZAR',
@@ -163,199 +179,364 @@ const DEFAULT_SETTINGS: Record<string, string> = {
   free_delivery_threshold: '2500',
 };
 
-function seedDefaults(): void {
-  const upsertSetting = db.prepare(
+function seedDefaults(database: Database.Database = db): void {
+  const upsertSetting = database.prepare(
     'INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)'
   );
-  const seedTx = db.transaction(() => {
+  const seedTx = database.transaction(() => {
     for (const [key, value] of Object.entries(DEFAULT_SETTINGS)) {
       upsertSetting.run(key, value);
     }
 
+    const seedFlag = database
+      .prepare("SELECT value FROM settings WHERE key = '_initial_seed_done'")
+      .get() as { value: string } | undefined;
+
+    if (seedFlag?.value === 'true') {
+      return;
+    }
+
     const catCount = (
-      db.prepare('SELECT COUNT(*) AS count FROM categories').get() as { count: number }
+      database.prepare('SELECT COUNT(*) AS count FROM categories').get() as {
+        count: number;
+      }
     ).count;
     const prodCount = (
-      db.prepare('SELECT COUNT(*) AS count FROM products').get() as { count: number }
+      database.prepare('SELECT COUNT(*) AS count FROM products').get() as {
+        count: number;
+      }
     ).count;
     const heroCount = (
-      db.prepare('SELECT COUNT(*) AS count FROM hero_slides').get() as { count: number }
+      database.prepare('SELECT COUNT(*) AS count FROM hero_slides').get() as {
+        count: number;
+      }
     ).count;
     const promoCount = (
-      db.prepare('SELECT COUNT(*) AS count FROM promo_slides').get() as { count: number }
+      database.prepare('SELECT COUNT(*) AS count FROM promo_slides').get() as {
+        count: number;
+      }
     ).count;
 
-    if (catCount === 0) {
-      const insertCat = db.prepare(
-        'INSERT INTO categories (name, slug, description, sort_order, is_active) VALUES (?, ?, ?, ?, 1)'
-      );
-      insertCat.run('Audio & Studio', 'audio-studio', 'Wireless headphones and acoustic gear', 1);
-      insertCat.run('Smart Wearables', 'smart-wearables', 'Minimalist watches and daily trackers', 2);
-      insertCat.run('Bags & Carry', 'bags-carry', 'Full-grain leather totes and work bags', 3);
-      insertCat.run('Home & Living', 'home-living', 'Modern kitchenware and countertop essentials', 4);
+    // If database already had user-managed items from before this flag existed, mark seeded and exit
+    if (catCount > 0 || prodCount > 0 || heroCount > 0 || promoCount > 0) {
+      upsertSetting.run('_initial_seed_done', 'true');
+      return;
     }
 
-    if (heroCount === 0) {
-      const insertHero = db.prepare(
-        'INSERT INTO hero_slides (title, description, image_url, button_text, button_link, sort_order, is_active) VALUES (?, ?, ?, ?, ?, ?, 1)'
-      );
-      insertHero.run(
-        'Curated Everyday Essentials, Delivered Nationwide',
-        'Thoughtfully crafted audio gear, leather carry goods, and architectural home objects built to last.',
+    const insertCat = database.prepare(
+      'INSERT INTO categories (name, slug, description, sort_order, is_active) VALUES (?, ?, ?, ?, 1)'
+    );
+    insertCat.run('Audio & Studio', 'audio-studio', 'Wireless headphones and acoustic gear', 1);
+    insertCat.run('Smart Wearables', 'smart-wearables', 'Minimalist watches and daily trackers', 2);
+    insertCat.run('Bags & Carry', 'bags-carry', 'Full-grain leather totes and work bags', 3);
+    insertCat.run('Home & Living', 'home-living', 'Modern kitchenware and countertop essentials', 4);
+
+    const insertHero = database.prepare(
+      'INSERT INTO hero_slides (title, description, image_url, button_text, button_link, sort_order, is_active) VALUES (?, ?, ?, ?, ?, ?, 1)'
+    );
+    insertHero.run(
+      'Curated Everyday Essentials, Delivered Nationwide',
+      'Thoughtfully crafted audio gear, leather carry goods, and architectural home objects built to last.',
+      '/src/assets/images/hero_genie_flagship_1797089953943.jpg',
+      'Explore Collection',
+      '#featured-products',
+      1
+    );
+    insertHero.run(
+      'Precision Tech & Modern Living',
+      'Upgrade your daily routine with minimalist smart wearables and warm countertop appliances.',
+      '/src/assets/images/hero_genie_electronics_1797089955358.jpg',
+      'Shop Smart Gear',
+      '#featured-products',
+      2
+    );
+
+    const insertPromo = database.prepare(
+      'INSERT INTO promo_slides (title, subtitle, image_url, link_url, link_text, sort_order, is_active) VALUES (?, ?, ?, ?, ?, ?, 1)'
+    );
+    insertPromo.run(
+      'Complimentary Nationwide Delivery Above ৳2,500',
+      'Every direct order ships securely across all 64 districts of Bangladesh with live order tracking.',
+      '/src/assets/images/promo_genie_festival_1797089955403.jpg',
+      '#featured-products',
+      'Browse Featured Items',
+      1
+    );
+    insertPromo.run(
+      'New Arrivals: Signature Leather & Acoustic Editions',
+      'Explore limited-batch studio headphones and structured commuter carry crafted for everyday durability.',
+      '/src/assets/images/hero_genie_flagship_1797089953943.jpg',
+      '#featured-products',
+      'View New Arrivals',
+      2
+    );
+
+    const now = new Date().toISOString();
+    const getCatId = (slug: string): number | null => {
+      const row = database
+        .prepare('SELECT id FROM categories WHERE slug = ?')
+        .get(slug) as { id: number } | undefined;
+      return row ? row.id : null;
+    };
+
+    const insertProduct = database.prepare(
+      `INSERT INTO products (
+        name, slug, category_id, price, compare_at_price, description, details,
+        images, stock, product_type, external_url, is_featured, is_active, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?)`
+    );
+
+    insertProduct.run(
+      'Forest Studio Wireless ANC Headphones',
+      'forest-studio-wireless-anc-headphones',
+      getCatId('audio-studio'),
+      4850,
+      5600,
+      'Matte forest-green and brushed aluminum over-ear headphones engineered for balanced studio clarity, 40-hour battery life, and adaptive active noise cancellation.',
+      JSON.stringify([
+        '40mm custom acoustic drivers with deep bass response',
+        'Up to 40 hours continuous playback via USB-C fast charge',
+        'Memory-foam lambskin ear cushions for all-day comfort',
+        'Dual-device Bluetooth 5.3 + braided 3.5mm audio cable included',
+      ]),
+      JSON.stringify([
+        '/src/assets/images/product_audio_headphones_1797089956221.jpg',
         '/src/assets/images/hero_genie_flagship_1797089953943.jpg',
-        'Explore Collection',
-        '#featured-products',
-        1
-      );
-      insertHero.run(
-        'Precision Tech & Modern Living',
-        'Upgrade your daily routine with minimalist smart wearables and warm countertop appliances.',
+      ]),
+      24,
+      'direct',
+      '',
+      now,
+      now
+    );
+
+    insertProduct.run(
+      'Apex Titanium Minimalist Smartwatch',
+      'apex-titanium-minimalist-smartwatch',
+      getCatId('smart-wearables'),
+      6200,
+      7100,
+      'Brushed titanium case paired with a breathable olive woven strap. Features sapphire glass, 10-day battery endurance, heart-rate monitoring, and crisp AMOLED always-on dial.',
+      JSON.stringify([
+        'Grade-5 brushed titanium chassis with 5ATM water resistance',
+        '1.43-inch high-brightness sapphire AMOLED display',
+        '10-day battery life with magnetic fast charging puck',
+        '22mm quick-release woven nylon comfort strap',
+      ]),
+      JSON.stringify([
+        '/src/assets/images/product_smart_watch_1797089954862.jpg',
         '/src/assets/images/hero_genie_electronics_1797089955358.jpg',
-        'Shop Smart Gear',
-        '#featured-products',
-        2
-      );
-    }
+      ]),
+      18,
+      'direct',
+      '',
+      now,
+      now
+    );
 
-    if (promoCount === 0) {
-      const insertPromo = db.prepare(
-        'INSERT INTO promo_slides (title, subtitle, image_url, link_url, link_text, sort_order, is_active) VALUES (?, ?, ?, ?, ?, ?, 1)'
-      );
-      insertPromo.run(
-        'Complimentary Nationwide Delivery Above ৳2,500',
-        'Every direct order ships securely across all 64 districts of Bangladesh with live order tracking.',
-        '/src/assets/images/promo_genie_festival_1797089955403.jpg',
-        '#featured-products',
-        'Browse Featured Items',
-        1
-      );
-      insertPromo.run(
-        'New Arrivals: Signature Leather & Acoustic Editions',
-        'Explore limited-batch studio headphones and structured commuter carry crafted for everyday durability.',
+    insertProduct.run(
+      'Heritage Structured Leather Commuter Tote',
+      'heritage-structured-leather-commuter-tote',
+      getCatId('bags-carry'),
+      5400,
+      6200,
+      'Full-grain saddle tan and deep emerald leather tote crafted with solid brass hardware, padded 15-inch laptop sleeve, and detachable shoulder strap.',
+      JSON.stringify([
+        'Vegetable-tanned full-grain leather exterior',
+        'Fits up to 15-inch laptops in a dedicated padded divider',
+        'Solid brass rivets, YKK Excella top zipper, and reinforced base',
+        'Includes detachable adjustable crossbody leather strap',
+      ]),
+      JSON.stringify([
+        '/src/assets/images/product_leather_tote_1797089955253.jpg',
         '/src/assets/images/hero_genie_flagship_1797089953943.jpg',
-        '#featured-products',
-        'View New Arrivals',
-        2
-      );
-    }
+      ]),
+      14,
+      'direct',
+      '',
+      now,
+      now
+    );
 
-    if (prodCount === 0) {
-      const now = new Date().toISOString();
-      const getCatId = (slug: string): number | null => {
-        const row = db
-          .prepare('SELECT id FROM categories WHERE slug = ?')
-          .get(slug) as { id: number } | undefined;
-        return row ? row.id : null;
-      };
+    insertProduct.run(
+      'Nordic Precision Pour-Over Electric Kettle',
+      'nordic-precision-pour-over-electric-kettle',
+      getCatId('home-living'),
+      4100,
+      4600,
+      'Countertop matte ceramic-coated gooseneck kettle with solid oak handle and degree-by-degree PID temperature hold—available directly through our partner showroom.',
+      JSON.stringify([
+        '0.9L 304 stainless steel interior with matte warm finish',
+        'Precision gooseneck spout for controlled pour-over flow',
+        'Variable temperature control from 40°C to 100°C',
+        '1200W rapid boil base with 60-minute hold mode',
+      ]),
+      JSON.stringify([
+        '/src/assets/images/hero_genie_electronics_1797089955358.jpg',
+      ]),
+      12,
+      'external',
+      'https://example.com/nordic-kettle',
+      now,
+      now
+    );
 
-      const insertProduct = db.prepare(
-        `INSERT INTO products (
-          name, slug, category_id, price, compare_at_price, description, details,
-          images, stock, product_type, external_url, is_featured, is_active, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?)`
-      );
-
-      insertProduct.run(
-        'Forest Studio Wireless ANC Headphones',
-        'forest-studio-wireless-anc-headphones',
-        getCatId('audio-studio'),
-        4850,
-        5600,
-        'Matte forest-green and brushed aluminum over-ear headphones engineered for balanced studio clarity, 40-hour battery life, and adaptive active noise cancellation.',
-        JSON.stringify([
-          '40mm custom acoustic drivers with deep bass response',
-          'Up to 40 hours continuous playback via USB-C fast charge',
-          'Memory-foam lambskin ear cushions for all-day comfort',
-          'Dual-device Bluetooth 5.3 + braided 3.5mm audio cable included',
-        ]),
-        JSON.stringify([
-          '/src/assets/images/product_audio_headphones_1797089956221.jpg',
-          '/src/assets/images/hero_genie_flagship_1797089953943.jpg',
-        ]),
-        24,
-        'direct',
-        '',
-        now,
-        now
-      );
-
-      insertProduct.run(
-        'Apex Titanium Minimalist Smartwatch',
-        'apex-titanium-minimalist-smartwatch',
-        getCatId('smart-wearables'),
-        6200,
-        7100,
-        'Brushed titanium case paired with a breathable olive woven strap. Features sapphire glass, 10-day battery endurance, heart-rate monitoring, and crisp AMOLED always-on dial.',
-        JSON.stringify([
-          'Grade-5 brushed titanium chassis with 5ATM water resistance',
-          '1.43-inch high-brightness sapphire AMOLED display',
-          '10-day battery life with magnetic fast charging puck',
-          '22mm quick-release woven nylon comfort strap',
-        ]),
-        JSON.stringify([
-          '/src/assets/images/product_smart_watch_1797089954862.jpg',
-          '/src/assets/images/hero_genie_electronics_1797089955358.jpg',
-        ]),
-        18,
-        'direct',
-        '',
-        now,
-        now
-      );
-
-      insertProduct.run(
-        'Heritage Structured Leather Commuter Tote',
-        'heritage-structured-leather-commuter-tote',
-        getCatId('bags-carry'),
-        5400,
-        6200,
-        'Full-grain saddle tan and deep emerald leather tote crafted with solid brass hardware, padded 15-inch laptop sleeve, and detachable shoulder strap.',
-        JSON.stringify([
-          'Vegetable-tanned full-grain leather exterior',
-          'Fits up to 15-inch laptops in a dedicated padded divider',
-          'Solid brass rivets, YKK Excella top zipper, and reinforced base',
-          'Includes detachable adjustable crossbody leather strap',
-        ]),
-        JSON.stringify([
-          '/src/assets/images/product_leather_tote_1797089955253.jpg',
-          '/src/assets/images/hero_genie_flagship_1797089953943.jpg',
-        ]),
-        14,
-        'direct',
-        '',
-        now,
-        now
-      );
-
-      insertProduct.run(
-        'Nordic Precision Pour-Over Electric Kettle',
-        'nordic-precision-pour-over-electric-kettle',
-        getCatId('home-living'),
-        4100,
-        4600,
-        'Countertop matte ceramic-coated gooseneck kettle with solid oak handle and degree-by-degree PID temperature hold—available directly through our partner showroom.',
-        JSON.stringify([
-          '0.9L 304 stainless steel interior with matte warm finish',
-          'Precision gooseneck spout for controlled pour-over flow',
-          'Variable temperature control from 40°C to 100°C',
-          '1200W rapid boil base with 60-minute hold mode',
-        ]),
-        JSON.stringify([
-          '/src/assets/images/hero_genie_electronics_1797089955358.jpg',
-        ]),
-        12,
-        'external',
-        'https://example.com/nordic-kettle',
-        now,
-        now
-      );
-    }
+    upsertSetting.run('_initial_seed_done', 'true');
   });
 
   seedTx();
 }
 
-seedDefaults();
+seedDefaults(db);
+
+// ================= OPTIONAL VERCEL KV / UPSTASH REDIS SYNC =================
+
+function getKvConfig(): { url: string; token: string } | null {
+  const url =
+    process.env.KV_REST_API_URL?.trim() ||
+    process.env.UPSTASH_REDIS_REST_URL?.trim();
+  const token =
+    process.env.KV_REST_API_TOKEN?.trim() ||
+    process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
+  if (!url || !token) return null;
+  return { url: url.replace(/\/+$/, ''), token };
+}
+
+export function isEphemeralVercelMode(): boolean {
+  return Boolean(process.env.VERCEL && !getKvConfig());
+}
+
+let loadedKvVersion = '';
+
+async function kvCommand(commands: Array<Array<string>>): Promise<Array<{ result: unknown }>> {
+  const cfg = getKvConfig();
+  if (!cfg) return [];
+  const res = await fetch(`${cfg.url}/pipeline`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${cfg.token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(commands),
+  });
+  if (!res.ok) {
+    throw new Error(`KV sync error (${res.status})`);
+  }
+  return (await res.json()) as Array<{ result: unknown }>;
+}
+
+export async function syncDbBeforeRead(): Promise<void> {
+  const cfg = getKvConfig();
+  if (!cfg) return;
+
+  try {
+    const verResp = await kvCommand([['GET', 'geniebazar:sqlite_ver']]);
+    const remoteVer = verResp[0]?.result ? String(verResp[0].result) : '';
+
+    if (!remoteVer) {
+      // First boot with KV attached: push current seeded DB to KV
+      await persistDbAfterWrite();
+      return;
+    }
+
+    if (remoteVer === loadedKvVersion) {
+      return;
+    }
+
+    const snapResp = await kvCommand([['GET', 'geniebazar:sqlite_v1']]);
+    const b64 = snapResp[0]?.result ? String(snapResp[0].result) : '';
+    if (!b64) return;
+
+    const rawBytes = zlib.gunzipSync(Buffer.from(b64, 'base64'));
+    try {
+      db.close();
+    } catch {
+      // ignore close errors
+    }
+    fs.writeFileSync(DB_PATH, rawBytes);
+    db = new Database(DB_PATH);
+    initSchema(db);
+    loadedKvVersion = remoteVer;
+  } catch (err) {
+    console.error('KV read sync warning:', err);
+  }
+}
+
+export async function persistDbAfterWrite(): Promise<void> {
+  const cfg = getKvConfig();
+  if (!cfg) return;
+
+  try {
+    // Flush WAL and exclude media binary blobs from the core DB snapshot so snapshot stays tiny (<30KB)
+    db.pragma('wal_checkpoint(TRUNCATE)');
+    const serialized = db.serialize();
+    const tempDb = new Database(serialized);
+    tempDb.exec('DELETE FROM media');
+    const slimBytes = tempDb.serialize();
+    tempDb.close();
+
+    const gzBase64 = zlib.gzipSync(slimBytes).toString('base64');
+    const nextVer = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    await kvCommand([
+      ['SET', 'geniebazar:sqlite_v1', gzBase64],
+      ['SET', 'geniebazar:sqlite_ver', nextVer],
+    ]);
+    loadedKvVersion = nextVer;
+  } catch (err) {
+    console.error('KV write sync warning:', err);
+  }
+}
+
+export async function saveMediaAsset(
+  id: string,
+  mimeType: string,
+  buffer: Buffer
+): Promise<void> {
+  const now = new Date().toISOString();
+  db.prepare(
+    'INSERT OR REPLACE INTO media (id, mime_type, data, created_at) VALUES (?, ?, ?, ?)'
+  ).run(id, mimeType, buffer, now);
+
+  const cfg = getKvConfig();
+  if (cfg) {
+    const payload = JSON.stringify({
+      mimeType,
+      b64: buffer.toString('base64'),
+    });
+    await kvCommand([['SET', `geniebazar:media:${id}`, payload]]);
+  }
+}
+
+export async function getMediaAsset(
+  id: string
+): Promise<{ mimeType: string; data: Buffer } | null> {
+  const row = db
+    .prepare('SELECT mime_type, data FROM media WHERE id = ?')
+    .get(id) as { mime_type: string; data: Buffer } | undefined;
+
+  if (row) {
+    return { mimeType: row.mime_type, data: row.data };
+  }
+
+  const cfg = getKvConfig();
+  if (!cfg) return null;
+
+  try {
+    const resp = await kvCommand([['GET', `geniebazar:media:${id}`]]);
+    const raw = resp[0]?.result ? String(resp[0].result) : '';
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { mimeType: string; b64: string };
+    const data = Buffer.from(parsed.b64, 'base64');
+    db.prepare(
+      'INSERT OR REPLACE INTO media (id, mime_type, data, created_at) VALUES (?, ?, ?, ?)'
+    ).run(id, parsed.mimeType, data, new Date().toISOString());
+    return { mimeType: parsed.mimeType, data };
+  } catch {
+    return null;
+  }
+}
+
+// ================= HELPERS & QUERIES =================
 
 export function normalizePhone(phone: string): string {
   const digits = phone.replace(/[^\d]/g, '');

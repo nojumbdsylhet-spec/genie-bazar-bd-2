@@ -14,14 +14,18 @@ import {
   startPasswordReset,
   type AuthenticatedRequest,
 } from './auth.ts';
+import path from 'path';
+import fs from 'fs';
 import {
-  db,
   getAdminSettings,
   getAdminStats,
+  getDb,
+  getMediaAsset,
   getOrderRecord,
   getProductById,
   getPublicSettings,
   getWhatsAppNumber,
+  isEphemeralVercelMode,
   listAllOrders,
   listCategories,
   listCustomers,
@@ -29,7 +33,10 @@ import {
   listProducts,
   listPromoSlides,
   normalizePhone,
+  persistDbAfterWrite,
+  saveMediaAsset,
   slugify,
+  syncDbBeforeRead,
   trackOrderVerified,
   updateSettings,
   UPLOADS_DIR,
@@ -62,14 +69,8 @@ const MIME_TO_EXT: Record<string, string> = {
 };
 
 const upload = multer({
-  storage: multer.diskStorage({
-    destination: (_req, _file, cb) => cb(null, UPLOADS_DIR),
-    filename: (_req, file, cb) => {
-      const ext = MIME_TO_EXT[file.mimetype.toLowerCase()] || '.jpg';
-      cb(null, `${crypto.randomUUID()}${ext}`);
-    },
-  }),
-  limits: { fileSize: 5 * 1024 * 1024 },
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 4 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
     if (MIME_TO_EXT[file.mimetype.toLowerCase()]) {
       cb(null, true);
@@ -99,6 +100,35 @@ export function createApp(): express.Express {
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true });
+  });
+
+  app.get('/api/media/:id', async (req, res) => {
+    const id = String(req.params.id || '').trim();
+    if (!/^[a-zA-Z0-9._-]{1,120}$/.test(id)) {
+      res.status(400).json({ error: 'Invalid media ID' });
+      return;
+    }
+    const asset = await getMediaAsset(id);
+    if (!asset) {
+      res.status(404).json({ error: 'Image not found' });
+      return;
+    }
+    res.setHeader('Content-Type', asset.mimeType);
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.send(asset.data);
+  });
+
+  app.use('/api', async (req, _res, next) => {
+    if (req.path === '/health' || req.path.startsWith('/media/')) {
+      next();
+      return;
+    }
+    try {
+      await syncDbBeforeRead();
+      next();
+    } catch (err) {
+      next(err);
+    }
   });
 
   // Public Storefront Payload (explicitly excludes private whatsapp_number)
@@ -135,7 +165,7 @@ export function createApp(): express.Express {
   });
 
   // Create Order (Checkout) -> Returns Order + WhatsApp ordering link ONLY after successful creation
-  app.post('/api/orders', (req, res) => {
+  app.post('/api/orders', async (req, res) => {
     const body = req.body || {};
     const customerName =
       typeof body.customer_name === 'string' ? body.customer_name.trim() : '';
@@ -183,9 +213,10 @@ export function createApp(): express.Express {
     }
 
     const settings = getPublicSettings();
+    const database = getDb();
 
     try {
-      const createdOrderId = db.transaction(() => {
+      const createdOrderId = database.transaction(() => {
         let subtotal = 0;
         const lineItems: Array<{
           product_id: number;
@@ -223,7 +254,7 @@ export function createApp(): express.Express {
             line_total: lineTotal,
           });
 
-          db.prepare(
+          database.prepare(
             'UPDATE products SET stock = stock - ?, updated_at = ? WHERE id = ?'
           ).run(reqItem.quantity, new Date().toISOString(), product.id);
         }
@@ -236,13 +267,13 @@ export function createApp(): express.Express {
 
         let orderCode = generateOrderCode();
         while (
-          db.prepare('SELECT id FROM orders WHERE order_code = ?').get(orderCode)
+          database.prepare('SELECT id FROM orders WHERE order_code = ?').get(orderCode)
         ) {
           orderCode = generateOrderCode();
         }
 
         const now = new Date().toISOString();
-        const insertOrder = db
+        const insertOrder = database
           .prepare(
             `INSERT INTO orders (
               order_code, customer_name, customer_phone, customer_phone_normalized,
@@ -265,7 +296,7 @@ export function createApp(): express.Express {
           );
 
         const orderId = Number(insertOrder.lastInsertRowid);
-        const insertItem = db.prepare(
+        const insertItem = database.prepare(
           `INSERT INTO order_items (
             order_id, product_id, product_name, product_image, unit_price, quantity, line_total
           ) VALUES (?, ?, ?, ?, ?, ?, ?)`
@@ -282,13 +313,15 @@ export function createApp(): express.Express {
           );
         }
 
-        db.prepare(
+        database.prepare(
           `INSERT INTO order_status_history (order_id, status, note, changed_at)
            VALUES (?, 'Pending', 'Order placed on website checkout', ?)`
         ).run(orderId, now);
 
         return orderId;
       })();
+
+      await persistDbAfterWrite();
 
       const order = getOrderRecord(createdOrderId)!;
       const whatsappRaw = getWhatsAppNumber();
@@ -363,7 +396,7 @@ export function createApp(): express.Express {
     });
   });
 
-  app.post('/api/admin/bootstrap', (req, res) => {
+  app.post('/api/admin/bootstrap', async (req, res) => {
     if (!needsAdminBootstrap()) {
       res.status(403).json({ error: 'Admin account is already initialized.' });
       return;
@@ -385,6 +418,7 @@ export function createApp(): express.Express {
 
     try {
       const result = bootstrapFirstAdmin(email, password);
+      await persistDbAfterWrite();
       res.status(201).json(result);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Bootstrap failed.';
@@ -411,7 +445,7 @@ export function createApp(): express.Express {
     res.json(session);
   });
 
-  app.post('/api/admin/forgot-password', (req, res) => {
+  app.post('/api/admin/forgot-password', async (req, res) => {
     if (isEnvAdminConfigured()) {
       res.status(400).json({
         error:
@@ -436,10 +470,11 @@ export function createApp(): express.Express {
       return;
     }
 
+    await persistDbAfterWrite();
     res.json({ resetToken });
   });
 
-  app.post('/api/admin/reset-password', (req, res) => {
+  app.post('/api/admin/reset-password', async (req, res) => {
     if (isEnvAdminConfigured()) {
       res.status(400).json({ error: 'Managed by environment secrets.' });
       return;
@@ -463,6 +498,7 @@ export function createApp(): express.Express {
       return;
     }
 
+    await persistDbAfterWrite();
     res.json({ ok: true });
   });
 
@@ -475,7 +511,7 @@ export function createApp(): express.Express {
   app.post(
     '/api/admin/change-password',
     requireAdmin,
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       if (req.admin?.mode === 'env') {
         res.status(400).json({
           error: 'Credentials managed by server Secrets cannot be changed from UI.',
@@ -501,6 +537,7 @@ export function createApp(): express.Express {
         res.status(401).json({ error: 'Current password is incorrect.' });
         return;
       }
+      await persistDbAfterWrite();
       const reAuth = authenticateAdmin(req.admin!.email, newPassword);
       res.json({ ok: true, token: reAuth?.token || '' });
     }
@@ -509,7 +546,7 @@ export function createApp(): express.Express {
   app.post(
     '/api/admin/rotate-recovery-key',
     requireAdmin,
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       if (req.admin?.mode === 'env') {
         res
           .status(400)
@@ -521,12 +558,13 @@ export function createApp(): express.Express {
         res.status(404).json({ error: 'Admin account not found.' });
         return;
       }
+      await persistDbAfterWrite();
       res.json({ recoveryKey });
     }
   );
 
   app.post('/api/admin/upload', requireAdmin, (req, res) => {
-    upload.single('image')(req, res, (err) => {
+    upload.single('image')(req, res, async (err) => {
       if (err) {
         res.status(400).json({ error: err.message || 'Image upload failed.' });
         return;
@@ -535,7 +573,20 @@ export function createApp(): express.Express {
         res.status(400).json({ error: 'No image file provided.' });
         return;
       }
-      res.json({ url: `/uploads/${req.file.filename}` });
+      try {
+        const ext = MIME_TO_EXT[req.file.mimetype.toLowerCase()] || '.jpg';
+        const mediaId = `${crypto.randomUUID()}${ext}`;
+        await saveMediaAsset(mediaId, req.file.mimetype, req.file.buffer);
+        if (!process.env.VERCEL) {
+          fs.writeFileSync(path.resolve(UPLOADS_DIR, mediaId), req.file.buffer);
+        }
+        res.json({ url: `/api/media/${mediaId}` });
+      } catch (saveErr) {
+        res.status(500).json({
+          error:
+            saveErr instanceof Error ? saveErr.message : 'Unable to save image.',
+        });
+      }
     });
   });
 
@@ -549,6 +600,7 @@ export function createApp(): express.Express {
       products: listProducts(false),
       orders: listAllOrders(),
       customers: listCustomers(),
+      persistenceMode: isEphemeralVercelMode() ? 'ephemeral' : 'persistent',
     });
   });
 
@@ -556,7 +608,7 @@ export function createApp(): express.Express {
     res.json({ settings: getAdminSettings() });
   });
 
-  app.put('/api/admin/settings', requireAdmin, (req, res) => {
+  app.put('/api/admin/settings', requireAdmin, async (req, res) => {
     const b = req.body || {};
     const next = updateSettings({
       site_name:
@@ -614,11 +666,13 @@ export function createApp(): express.Express {
           ? Math.max(0, Number(b.free_delivery_threshold) || 0)
           : undefined,
     });
-    res.json({ settings: next });
+    await persistDbAfterWrite();
+    res.json({ settings: next, publicSettings: getPublicSettings() });
   });
 
   // Categories CRUD
-  app.post('/api/admin/categories', requireAdmin, (req, res) => {
+  app.post('/api/admin/categories', requireAdmin, async (req, res) => {
+    const database = getDb();
     const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
     const description =
       typeof req.body?.description === 'string' ? req.body.description.trim() : '';
@@ -628,21 +682,22 @@ export function createApp(): express.Express {
       return;
     }
     let slug = slugify(name);
-    if (db.prepare('SELECT id FROM categories WHERE slug = ?').get(slug)) {
+    if (database.prepare('SELECT id FROM categories WHERE slug = ?').get(slug)) {
       slug = `${slug}-${Date.now().toString(36)}`;
     }
     const maxOrder = (
-      db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM categories').get() as {
+      database.prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM categories').get() as {
         m: number;
       }
     ).m;
-    db.prepare(
+    database.prepare(
       'INSERT INTO categories (name, slug, description, sort_order, is_active) VALUES (?, ?, ?, ?, ?)'
     ).run(name, slug, description, maxOrder + 1, isActive);
+    await persistDbAfterWrite();
     res.status(201).json({ categories: listCategories(false) });
   });
 
-  app.put('/api/admin/categories/:id', requireAdmin, (req, res) => {
+  app.put('/api/admin/categories/:id', requireAdmin, async (req, res) => {
     const id = Number(req.params.id);
     const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
     const description =
@@ -652,20 +707,23 @@ export function createApp(): express.Express {
       res.status(400).json({ error: 'Valid category ID and name are required.' });
       return;
     }
-    db.prepare(
+    getDb().prepare(
       'UPDATE categories SET name = ?, description = ?, is_active = ? WHERE id = ?'
     ).run(name, description, isActive, id);
+    await persistDbAfterWrite();
     res.json({ categories: listCategories(false) });
   });
 
-  app.delete('/api/admin/categories/:id', requireAdmin, (req, res) => {
+  app.delete('/api/admin/categories/:id', requireAdmin, async (req, res) => {
     const id = Number(req.params.id);
-    db.prepare('DELETE FROM categories WHERE id = ?').run(id);
+    getDb().prepare('DELETE FROM categories WHERE id = ?').run(id);
+    await persistDbAfterWrite();
     res.json({ categories: listCategories(false) });
   });
 
   // Hero Slides CRUD + Reorder
-  app.post('/api/admin/hero-slides', requireAdmin, (req, res) => {
+  app.post('/api/admin/hero-slides', requireAdmin, async (req, res) => {
+    const database = getDb();
     const b = req.body || {};
     const title = typeof b.title === 'string' ? b.title.trim() : '';
     const description =
@@ -682,12 +740,12 @@ export function createApp(): express.Express {
     }
 
     const maxOrder = (
-      db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM hero_slides').get() as {
+      database.prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM hero_slides').get() as {
         m: number;
       }
     ).m;
 
-    db.prepare(
+    database.prepare(
       `INSERT INTO hero_slides (title, description, image_url, button_text, button_link, sort_order, is_active)
        VALUES (?, ?, ?, ?, ?, ?, ?)`
     ).run(
@@ -700,10 +758,11 @@ export function createApp(): express.Express {
       isActive
     );
 
+    await persistDbAfterWrite();
     res.status(201).json({ heroSlides: listHeroSlides(false) });
   });
 
-  app.put('/api/admin/hero-slides/:id', requireAdmin, (req, res) => {
+  app.put('/api/admin/hero-slides/:id', requireAdmin, async (req, res) => {
     const id = Number(req.params.id);
     const b = req.body || {};
     const title = typeof b.title === 'string' ? b.title.trim() : '';
@@ -722,33 +781,38 @@ export function createApp(): express.Express {
       return;
     }
 
-    db.prepare(
+    getDb().prepare(
       `UPDATE hero_slides
        SET title = ?, description = ?, image_url = ?, button_text = ?, button_link = ?, is_active = ?
        WHERE id = ?`
     ).run(title, description, imageUrl, buttonText, buttonLink, isActive, id);
 
+    await persistDbAfterWrite();
     res.json({ heroSlides: listHeroSlides(false) });
   });
 
-  app.delete('/api/admin/hero-slides/:id', requireAdmin, (req, res) => {
-    db.prepare('DELETE FROM hero_slides WHERE id = ?').run(Number(req.params.id));
+  app.delete('/api/admin/hero-slides/:id', requireAdmin, async (req, res) => {
+    getDb().prepare('DELETE FROM hero_slides WHERE id = ?').run(Number(req.params.id));
+    await persistDbAfterWrite();
     res.json({ heroSlides: listHeroSlides(false) });
   });
 
-  app.post('/api/admin/hero-slides/reorder', requireAdmin, (req, res) => {
+  app.post('/api/admin/hero-slides/reorder', requireAdmin, async (req, res) => {
+    const database = getDb();
     const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(Number) : [];
-    const stmt = db.prepare('UPDATE hero_slides SET sort_order = ? WHERE id = ?');
-    db.transaction(() => {
+    const stmt = database.prepare('UPDATE hero_slides SET sort_order = ? WHERE id = ?');
+    database.transaction(() => {
       ids.forEach((id: number, idx: number) => {
         if (Number.isInteger(id)) stmt.run(idx + 1, id);
       });
     })();
+    await persistDbAfterWrite();
     res.json({ heroSlides: listHeroSlides(false) });
   });
 
   // Promo Slides CRUD + Reorder
-  app.post('/api/admin/promo-slides', requireAdmin, (req, res) => {
+  app.post('/api/admin/promo-slides', requireAdmin, async (req, res) => {
+    const database = getDb();
     const b = req.body || {};
     const title = typeof b.title === 'string' ? b.title.trim() : '';
     const subtitle = typeof b.subtitle === 'string' ? b.subtitle.trim() : '';
@@ -763,20 +827,21 @@ export function createApp(): express.Express {
     }
 
     const maxOrder = (
-      db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM promo_slides').get() as {
+      database.prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM promo_slides').get() as {
         m: number;
       }
     ).m;
 
-    db.prepare(
+    database.prepare(
       `INSERT INTO promo_slides (title, subtitle, image_url, link_url, link_text, sort_order, is_active)
        VALUES (?, ?, ?, ?, ?, ?, ?)`
     ).run(title, subtitle, imageUrl, linkUrl, linkText, maxOrder + 1, isActive);
 
+    await persistDbAfterWrite();
     res.status(201).json({ promoSlides: listPromoSlides(false) });
   });
 
-  app.put('/api/admin/promo-slides/:id', requireAdmin, (req, res) => {
+  app.put('/api/admin/promo-slides/:id', requireAdmin, async (req, res) => {
     const id = Number(req.params.id);
     const b = req.body || {};
     const title = typeof b.title === 'string' ? b.title.trim() : '';
@@ -793,33 +858,38 @@ export function createApp(): express.Express {
       return;
     }
 
-    db.prepare(
+    getDb().prepare(
       `UPDATE promo_slides
        SET title = ?, subtitle = ?, image_url = ?, link_url = ?, link_text = ?, is_active = ?
        WHERE id = ?`
     ).run(title, subtitle, imageUrl, linkUrl, linkText, isActive, id);
 
+    await persistDbAfterWrite();
     res.json({ promoSlides: listPromoSlides(false) });
   });
 
-  app.delete('/api/admin/promo-slides/:id', requireAdmin, (req, res) => {
-    db.prepare('DELETE FROM promo_slides WHERE id = ?').run(Number(req.params.id));
+  app.delete('/api/admin/promo-slides/:id', requireAdmin, async (req, res) => {
+    getDb().prepare('DELETE FROM promo_slides WHERE id = ?').run(Number(req.params.id));
+    await persistDbAfterWrite();
     res.json({ promoSlides: listPromoSlides(false) });
   });
 
-  app.post('/api/admin/promo-slides/reorder', requireAdmin, (req, res) => {
+  app.post('/api/admin/promo-slides/reorder', requireAdmin, async (req, res) => {
+    const database = getDb();
     const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(Number) : [];
-    const stmt = db.prepare('UPDATE promo_slides SET sort_order = ? WHERE id = ?');
-    db.transaction(() => {
+    const stmt = database.prepare('UPDATE promo_slides SET sort_order = ? WHERE id = ?');
+    database.transaction(() => {
       ids.forEach((id: number, idx: number) => {
         if (Number.isInteger(id)) stmt.run(idx + 1, id);
       });
     })();
+    await persistDbAfterWrite();
     res.json({ promoSlides: listPromoSlides(false) });
   });
 
   // Products CRUD
-  app.post('/api/admin/products', requireAdmin, (req, res) => {
+  app.post('/api/admin/products', requireAdmin, async (req, res) => {
+    const database = getDb();
     const b = req.body || {};
     const name = typeof b.name === 'string' ? b.name.trim() : '';
     const categoryId = b.category_id ? Number(b.category_id) : null;
@@ -859,12 +929,12 @@ export function createApp(): express.Express {
     }
 
     let slug = slugify(name);
-    if (db.prepare('SELECT id FROM products WHERE slug = ?').get(slug)) {
+    if (database.prepare('SELECT id FROM products WHERE slug = ?').get(slug)) {
       slug = `${slug}-${Date.now().toString(36)}`;
     }
 
     const now = new Date().toISOString();
-    db.prepare(
+    database.prepare(
       `INSERT INTO products (
         name, slug, category_id, price, compare_at_price, description, details,
         images, stock, product_type, external_url, is_featured, is_active, created_at, updated_at
@@ -887,10 +957,11 @@ export function createApp(): express.Express {
       now
     );
 
-    res.status(201).json({ products: listProducts(false) });
+    await persistDbAfterWrite();
+    res.status(201).json({ products: listProducts(false), stats: getAdminStats() });
   });
 
-  app.put('/api/admin/products/:id', requireAdmin, (req, res) => {
+  app.put('/api/admin/products/:id', requireAdmin, async (req, res) => {
     const id = Number(req.params.id);
     const b = req.body || {};
     const existing = getProductById(id);
@@ -960,7 +1031,7 @@ export function createApp(): express.Express {
       return;
     }
 
-    db.prepare(
+    getDb().prepare(
       `UPDATE products
        SET name = ?, category_id = ?, price = ?, compare_at_price = ?, description = ?,
            details = ?, images = ?, stock = ?, product_type = ?, external_url = ?,
@@ -983,23 +1054,26 @@ export function createApp(): express.Express {
       id
     );
 
-    res.json({ products: listProducts(false) });
+    await persistDbAfterWrite();
+    res.json({ products: listProducts(false), stats: getAdminStats() });
   });
 
-  app.patch('/api/admin/products/:id/stock', requireAdmin, (req, res) => {
+  app.patch('/api/admin/products/:id/stock', requireAdmin, async (req, res) => {
     const id = Number(req.params.id);
     const stock = Math.max(0, Math.floor(Number(req.body?.stock) || 0));
-    db.prepare('UPDATE products SET stock = ?, updated_at = ? WHERE id = ?').run(
+    getDb().prepare('UPDATE products SET stock = ?, updated_at = ? WHERE id = ?').run(
       stock,
       new Date().toISOString(),
       id
     );
-    res.json({ products: listProducts(false) });
+    await persistDbAfterWrite();
+    res.json({ products: listProducts(false), stats: getAdminStats() });
   });
 
-  app.delete('/api/admin/products/:id', requireAdmin, (req, res) => {
-    db.prepare('DELETE FROM products WHERE id = ?').run(Number(req.params.id));
-    res.json({ products: listProducts(false) });
+  app.delete('/api/admin/products/:id', requireAdmin, async (req, res) => {
+    getDb().prepare('DELETE FROM products WHERE id = ?').run(Number(req.params.id));
+    await persistDbAfterWrite();
+    res.json({ products: listProducts(false), stats: getAdminStats() });
   });
 
   // Orders Management
@@ -1009,7 +1083,7 @@ export function createApp(): express.Express {
     res.json({ orders: listAllOrders(search, status) });
   });
 
-  app.patch('/api/admin/orders/:id/status', requireAdmin, (req, res) => {
+  app.patch('/api/admin/orders/:id/status', requireAdmin, async (req, res) => {
     const id = Number(req.params.id);
     const status =
       typeof req.body?.status === 'string' ? (req.body.status as OrderStatus) : null;
@@ -1026,18 +1100,20 @@ export function createApp(): express.Express {
       return;
     }
 
+    const database = getDb();
     const now = new Date().toISOString();
-    db.transaction(() => {
-      db.prepare('UPDATE orders SET status = ?, updated_at = ? WHERE id = ?').run(
+    database.transaction(() => {
+      database.prepare('UPDATE orders SET status = ?, updated_at = ? WHERE id = ?').run(
         status,
         now,
         id
       );
-      db.prepare(
+      database.prepare(
         'INSERT INTO order_status_history (order_id, status, note, changed_at) VALUES (?, ?, ?, ?)'
       ).run(id, status, note || `Status updated to ${status}`, now);
     })();
 
+    await persistDbAfterWrite();
     res.json({
       order: getOrderRecord(id),
       orders: listAllOrders(),

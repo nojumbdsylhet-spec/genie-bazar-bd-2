@@ -11,6 +11,7 @@ import crypto from "crypto";
 import Database from "better-sqlite3";
 import fs from "fs";
 import path from "path";
+import zlib from "zlib";
 var DATA_DIR = process.env.VERCEL ? path.resolve("/tmp", "geniebazar-data") : path.resolve(process.cwd(), "data");
 var UPLOADS_DIR = path.resolve(DATA_DIR, "uploads");
 if (!fs.existsSync(DATA_DIR)) {
@@ -20,119 +21,132 @@ if (!fs.existsSync(UPLOADS_DIR)) {
   fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 }
 var DB_PATH = path.resolve(DATA_DIR, "geniebazar.db");
+function initSchema(database) {
+  database.pragma("journal_mode = WAL");
+  database.pragma("foreign_keys = ON");
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS admins (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      email TEXT NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL,
+      recovery_key_hash TEXT NOT NULL,
+      token_version INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS password_resets (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      admin_id INTEGER NOT NULL REFERENCES admins(id) ON DELETE CASCADE,
+      token_hash TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      used INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS categories (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      slug TEXT NOT NULL UNIQUE,
+      description TEXT NOT NULL DEFAULT '',
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      is_active INTEGER NOT NULL DEFAULT 1
+    );
+
+    CREATE TABLE IF NOT EXISTS hero_slides (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      image_url TEXT NOT NULL,
+      button_text TEXT NOT NULL DEFAULT '',
+      button_link TEXT NOT NULL DEFAULT '',
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      is_active INTEGER NOT NULL DEFAULT 1
+    );
+
+    CREATE TABLE IF NOT EXISTS promo_slides (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      title TEXT NOT NULL,
+      subtitle TEXT NOT NULL DEFAULT '',
+      image_url TEXT NOT NULL,
+      link_url TEXT NOT NULL DEFAULT '',
+      link_text TEXT NOT NULL DEFAULT 'Explore Offer',
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      is_active INTEGER NOT NULL DEFAULT 1
+    );
+
+    CREATE TABLE IF NOT EXISTS products (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      slug TEXT NOT NULL UNIQUE,
+      category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
+      price REAL NOT NULL,
+      compare_at_price REAL,
+      description TEXT NOT NULL DEFAULT '',
+      details TEXT NOT NULL DEFAULT '[]',
+      images TEXT NOT NULL DEFAULT '[]',
+      stock INTEGER NOT NULL DEFAULT 0,
+      product_type TEXT NOT NULL DEFAULT 'direct' CHECK(product_type IN ('direct', 'external')),
+      external_url TEXT NOT NULL DEFAULT '',
+      is_featured INTEGER NOT NULL DEFAULT 1,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS orders (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      order_code TEXT NOT NULL UNIQUE,
+      customer_name TEXT NOT NULL,
+      customer_phone TEXT NOT NULL,
+      customer_phone_normalized TEXT NOT NULL,
+      delivery_address TEXT NOT NULL,
+      order_notes TEXT NOT NULL DEFAULT '',
+      subtotal REAL NOT NULL,
+      delivery_fee REAL NOT NULL,
+      total_amount REAL NOT NULL,
+      status TEXT NOT NULL DEFAULT 'Pending' CHECK(status IN ('Pending', 'Confirmed', 'Processing', 'Shipped', 'Delivered', 'Cancelled')),
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS order_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+      product_id INTEGER REFERENCES products(id) ON DELETE SET NULL,
+      product_name TEXT NOT NULL,
+      product_image TEXT NOT NULL DEFAULT '',
+      unit_price REAL NOT NULL,
+      quantity INTEGER NOT NULL,
+      line_total REAL NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS order_status_history (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+      status TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      changed_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS media (
+      id TEXT PRIMARY KEY,
+      mime_type TEXT NOT NULL,
+      data BLOB NOT NULL,
+      created_at TEXT NOT NULL
+    );
+  `);
+}
 var db = new Database(DB_PATH);
-db.pragma("journal_mode = WAL");
-db.pragma("foreign_keys = ON");
-db.exec(`
-  CREATE TABLE IF NOT EXISTS settings (
-    key TEXT PRIMARY KEY,
-    value TEXT NOT NULL
-  );
-
-  CREATE TABLE IF NOT EXISTS admins (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    email TEXT NOT NULL UNIQUE,
-    password_hash TEXT NOT NULL,
-    recovery_key_hash TEXT NOT NULL,
-    token_version INTEGER NOT NULL DEFAULT 1,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-  );
-
-  CREATE TABLE IF NOT EXISTS password_resets (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    admin_id INTEGER NOT NULL REFERENCES admins(id) ON DELETE CASCADE,
-    token_hash TEXT NOT NULL,
-    expires_at TEXT NOT NULL,
-    used INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL
-  );
-
-  CREATE TABLE IF NOT EXISTS categories (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL,
-    slug TEXT NOT NULL UNIQUE,
-    description TEXT NOT NULL DEFAULT '',
-    sort_order INTEGER NOT NULL DEFAULT 0,
-    is_active INTEGER NOT NULL DEFAULT 1
-  );
-
-  CREATE TABLE IF NOT EXISTS hero_slides (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    title TEXT NOT NULL,
-    description TEXT NOT NULL DEFAULT '',
-    image_url TEXT NOT NULL,
-    button_text TEXT NOT NULL DEFAULT '',
-    button_link TEXT NOT NULL DEFAULT '',
-    sort_order INTEGER NOT NULL DEFAULT 0,
-    is_active INTEGER NOT NULL DEFAULT 1
-  );
-
-  CREATE TABLE IF NOT EXISTS promo_slides (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    title TEXT NOT NULL,
-    subtitle TEXT NOT NULL DEFAULT '',
-    image_url TEXT NOT NULL,
-    link_url TEXT NOT NULL DEFAULT '',
-    link_text TEXT NOT NULL DEFAULT 'Explore Offer',
-    sort_order INTEGER NOT NULL DEFAULT 0,
-    is_active INTEGER NOT NULL DEFAULT 1
-  );
-
-  CREATE TABLE IF NOT EXISTS products (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL,
-    slug TEXT NOT NULL UNIQUE,
-    category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
-    price REAL NOT NULL,
-    compare_at_price REAL,
-    description TEXT NOT NULL DEFAULT '',
-    details TEXT NOT NULL DEFAULT '[]',
-    images TEXT NOT NULL DEFAULT '[]',
-    stock INTEGER NOT NULL DEFAULT 0,
-    product_type TEXT NOT NULL DEFAULT 'direct' CHECK(product_type IN ('direct', 'external')),
-    external_url TEXT NOT NULL DEFAULT '',
-    is_featured INTEGER NOT NULL DEFAULT 1,
-    is_active INTEGER NOT NULL DEFAULT 1,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-  );
-
-  CREATE TABLE IF NOT EXISTS orders (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    order_code TEXT NOT NULL UNIQUE,
-    customer_name TEXT NOT NULL,
-    customer_phone TEXT NOT NULL,
-    customer_phone_normalized TEXT NOT NULL,
-    delivery_address TEXT NOT NULL,
-    order_notes TEXT NOT NULL DEFAULT '',
-    subtotal REAL NOT NULL,
-    delivery_fee REAL NOT NULL,
-    total_amount REAL NOT NULL,
-    status TEXT NOT NULL DEFAULT 'Pending' CHECK(status IN ('Pending', 'Confirmed', 'Processing', 'Shipped', 'Delivered', 'Cancelled')),
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-  );
-
-  CREATE TABLE IF NOT EXISTS order_items (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
-    product_id INTEGER REFERENCES products(id) ON DELETE SET NULL,
-    product_name TEXT NOT NULL,
-    product_image TEXT NOT NULL DEFAULT '',
-    unit_price REAL NOT NULL,
-    quantity INTEGER NOT NULL,
-    line_total REAL NOT NULL
-  );
-
-  CREATE TABLE IF NOT EXISTS order_status_history (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
-    status TEXT NOT NULL,
-    note TEXT NOT NULL DEFAULT '',
-    changed_at TEXT NOT NULL
-  );
-`);
+initSchema(db);
+function getDb() {
+  return db;
+}
 var DEFAULT_SETTINGS = {
   site_name: "GENIE BAZAR",
   site_logo: "",
@@ -149,177 +163,289 @@ var DEFAULT_SETTINGS = {
   delivery_fee: "80",
   free_delivery_threshold: "2500"
 };
-function seedDefaults() {
-  const upsertSetting = db.prepare(
+function seedDefaults(database = db) {
+  const upsertSetting = database.prepare(
     "INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)"
   );
-  const seedTx = db.transaction(() => {
+  const seedTx = database.transaction(() => {
     for (const [key, value] of Object.entries(DEFAULT_SETTINGS)) {
       upsertSetting.run(key, value);
     }
-    const catCount = db.prepare("SELECT COUNT(*) AS count FROM categories").get().count;
-    const prodCount = db.prepare("SELECT COUNT(*) AS count FROM products").get().count;
-    const heroCount = db.prepare("SELECT COUNT(*) AS count FROM hero_slides").get().count;
-    const promoCount = db.prepare("SELECT COUNT(*) AS count FROM promo_slides").get().count;
-    if (catCount === 0) {
-      const insertCat = db.prepare(
-        "INSERT INTO categories (name, slug, description, sort_order, is_active) VALUES (?, ?, ?, ?, 1)"
-      );
-      insertCat.run("Audio & Studio", "audio-studio", "Wireless headphones and acoustic gear", 1);
-      insertCat.run("Smart Wearables", "smart-wearables", "Minimalist watches and daily trackers", 2);
-      insertCat.run("Bags & Carry", "bags-carry", "Full-grain leather totes and work bags", 3);
-      insertCat.run("Home & Living", "home-living", "Modern kitchenware and countertop essentials", 4);
+    const seedFlag = database.prepare("SELECT value FROM settings WHERE key = '_initial_seed_done'").get();
+    if (seedFlag?.value === "true") {
+      return;
     }
-    if (heroCount === 0) {
-      const insertHero = db.prepare(
-        "INSERT INTO hero_slides (title, description, image_url, button_text, button_link, sort_order, is_active) VALUES (?, ?, ?, ?, ?, ?, 1)"
-      );
-      insertHero.run(
-        "Curated Everyday Essentials, Delivered Nationwide",
-        "Thoughtfully crafted audio gear, leather carry goods, and architectural home objects built to last.",
-        "/src/assets/images/hero_genie_flagship_1797089953943.jpg",
-        "Explore Collection",
-        "#featured-products",
-        1
-      );
-      insertHero.run(
-        "Precision Tech & Modern Living",
-        "Upgrade your daily routine with minimalist smart wearables and warm countertop appliances.",
-        "/src/assets/images/hero_genie_electronics_1797089955358.jpg",
-        "Shop Smart Gear",
-        "#featured-products",
-        2
-      );
+    const catCount = database.prepare("SELECT COUNT(*) AS count FROM categories").get().count;
+    const prodCount = database.prepare("SELECT COUNT(*) AS count FROM products").get().count;
+    const heroCount = database.prepare("SELECT COUNT(*) AS count FROM hero_slides").get().count;
+    const promoCount = database.prepare("SELECT COUNT(*) AS count FROM promo_slides").get().count;
+    if (catCount > 0 || prodCount > 0 || heroCount > 0 || promoCount > 0) {
+      upsertSetting.run("_initial_seed_done", "true");
+      return;
     }
-    if (promoCount === 0) {
-      const insertPromo = db.prepare(
-        "INSERT INTO promo_slides (title, subtitle, image_url, link_url, link_text, sort_order, is_active) VALUES (?, ?, ?, ?, ?, ?, 1)"
-      );
-      insertPromo.run(
-        "Complimentary Nationwide Delivery Above \u09F32,500",
-        "Every direct order ships securely across all 64 districts of Bangladesh with live order tracking.",
-        "/src/assets/images/promo_genie_festival_1797089955403.jpg",
-        "#featured-products",
-        "Browse Featured Items",
-        1
-      );
-      insertPromo.run(
-        "New Arrivals: Signature Leather & Acoustic Editions",
-        "Explore limited-batch studio headphones and structured commuter carry crafted for everyday durability.",
-        "/src/assets/images/hero_genie_flagship_1797089953943.jpg",
-        "#featured-products",
-        "View New Arrivals",
-        2
-      );
-    }
-    if (prodCount === 0) {
-      const now = (/* @__PURE__ */ new Date()).toISOString();
-      const getCatId = (slug) => {
-        const row = db.prepare("SELECT id FROM categories WHERE slug = ?").get(slug);
-        return row ? row.id : null;
-      };
-      const insertProduct = db.prepare(
-        `INSERT INTO products (
-          name, slug, category_id, price, compare_at_price, description, details,
-          images, stock, product_type, external_url, is_featured, is_active, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?)`
-      );
-      insertProduct.run(
-        "Forest Studio Wireless ANC Headphones",
-        "forest-studio-wireless-anc-headphones",
-        getCatId("audio-studio"),
-        4850,
-        5600,
-        "Matte forest-green and brushed aluminum over-ear headphones engineered for balanced studio clarity, 40-hour battery life, and adaptive active noise cancellation.",
-        JSON.stringify([
-          "40mm custom acoustic drivers with deep bass response",
-          "Up to 40 hours continuous playback via USB-C fast charge",
-          "Memory-foam lambskin ear cushions for all-day comfort",
-          "Dual-device Bluetooth 5.3 + braided 3.5mm audio cable included"
-        ]),
-        JSON.stringify([
-          "/src/assets/images/product_audio_headphones_1797089956221.jpg",
-          "/src/assets/images/hero_genie_flagship_1797089953943.jpg"
-        ]),
-        24,
-        "direct",
-        "",
-        now,
-        now
-      );
-      insertProduct.run(
-        "Apex Titanium Minimalist Smartwatch",
-        "apex-titanium-minimalist-smartwatch",
-        getCatId("smart-wearables"),
-        6200,
-        7100,
-        "Brushed titanium case paired with a breathable olive woven strap. Features sapphire glass, 10-day battery endurance, heart-rate monitoring, and crisp AMOLED always-on dial.",
-        JSON.stringify([
-          "Grade-5 brushed titanium chassis with 5ATM water resistance",
-          "1.43-inch high-brightness sapphire AMOLED display",
-          "10-day battery life with magnetic fast charging puck",
-          "22mm quick-release woven nylon comfort strap"
-        ]),
-        JSON.stringify([
-          "/src/assets/images/product_smart_watch_1797089954862.jpg",
-          "/src/assets/images/hero_genie_electronics_1797089955358.jpg"
-        ]),
-        18,
-        "direct",
-        "",
-        now,
-        now
-      );
-      insertProduct.run(
-        "Heritage Structured Leather Commuter Tote",
-        "heritage-structured-leather-commuter-tote",
-        getCatId("bags-carry"),
-        5400,
-        6200,
-        "Full-grain saddle tan and deep emerald leather tote crafted with solid brass hardware, padded 15-inch laptop sleeve, and detachable shoulder strap.",
-        JSON.stringify([
-          "Vegetable-tanned full-grain leather exterior",
-          "Fits up to 15-inch laptops in a dedicated padded divider",
-          "Solid brass rivets, YKK Excella top zipper, and reinforced base",
-          "Includes detachable adjustable crossbody leather strap"
-        ]),
-        JSON.stringify([
-          "/src/assets/images/product_leather_tote_1797089955253.jpg",
-          "/src/assets/images/hero_genie_flagship_1797089953943.jpg"
-        ]),
-        14,
-        "direct",
-        "",
-        now,
-        now
-      );
-      insertProduct.run(
-        "Nordic Precision Pour-Over Electric Kettle",
-        "nordic-precision-pour-over-electric-kettle",
-        getCatId("home-living"),
-        4100,
-        4600,
-        "Countertop matte ceramic-coated gooseneck kettle with solid oak handle and degree-by-degree PID temperature hold\u2014available directly through our partner showroom.",
-        JSON.stringify([
-          "0.9L 304 stainless steel interior with matte warm finish",
-          "Precision gooseneck spout for controlled pour-over flow",
-          "Variable temperature control from 40\xB0C to 100\xB0C",
-          "1200W rapid boil base with 60-minute hold mode"
-        ]),
-        JSON.stringify([
-          "/src/assets/images/hero_genie_electronics_1797089955358.jpg"
-        ]),
-        12,
-        "external",
-        "https://example.com/nordic-kettle",
-        now,
-        now
-      );
-    }
+    const insertCat = database.prepare(
+      "INSERT INTO categories (name, slug, description, sort_order, is_active) VALUES (?, ?, ?, ?, 1)"
+    );
+    insertCat.run("Audio & Studio", "audio-studio", "Wireless headphones and acoustic gear", 1);
+    insertCat.run("Smart Wearables", "smart-wearables", "Minimalist watches and daily trackers", 2);
+    insertCat.run("Bags & Carry", "bags-carry", "Full-grain leather totes and work bags", 3);
+    insertCat.run("Home & Living", "home-living", "Modern kitchenware and countertop essentials", 4);
+    const insertHero = database.prepare(
+      "INSERT INTO hero_slides (title, description, image_url, button_text, button_link, sort_order, is_active) VALUES (?, ?, ?, ?, ?, ?, 1)"
+    );
+    insertHero.run(
+      "Curated Everyday Essentials, Delivered Nationwide",
+      "Thoughtfully crafted audio gear, leather carry goods, and architectural home objects built to last.",
+      "/src/assets/images/hero_genie_flagship_1797089953943.jpg",
+      "Explore Collection",
+      "#featured-products",
+      1
+    );
+    insertHero.run(
+      "Precision Tech & Modern Living",
+      "Upgrade your daily routine with minimalist smart wearables and warm countertop appliances.",
+      "/src/assets/images/hero_genie_electronics_1797089955358.jpg",
+      "Shop Smart Gear",
+      "#featured-products",
+      2
+    );
+    const insertPromo = database.prepare(
+      "INSERT INTO promo_slides (title, subtitle, image_url, link_url, link_text, sort_order, is_active) VALUES (?, ?, ?, ?, ?, ?, 1)"
+    );
+    insertPromo.run(
+      "Complimentary Nationwide Delivery Above \u09F32,500",
+      "Every direct order ships securely across all 64 districts of Bangladesh with live order tracking.",
+      "/src/assets/images/promo_genie_festival_1797089955403.jpg",
+      "#featured-products",
+      "Browse Featured Items",
+      1
+    );
+    insertPromo.run(
+      "New Arrivals: Signature Leather & Acoustic Editions",
+      "Explore limited-batch studio headphones and structured commuter carry crafted for everyday durability.",
+      "/src/assets/images/hero_genie_flagship_1797089953943.jpg",
+      "#featured-products",
+      "View New Arrivals",
+      2
+    );
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const getCatId = (slug) => {
+      const row = database.prepare("SELECT id FROM categories WHERE slug = ?").get(slug);
+      return row ? row.id : null;
+    };
+    const insertProduct = database.prepare(
+      `INSERT INTO products (
+        name, slug, category_id, price, compare_at_price, description, details,
+        images, stock, product_type, external_url, is_featured, is_active, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?)`
+    );
+    insertProduct.run(
+      "Forest Studio Wireless ANC Headphones",
+      "forest-studio-wireless-anc-headphones",
+      getCatId("audio-studio"),
+      4850,
+      5600,
+      "Matte forest-green and brushed aluminum over-ear headphones engineered for balanced studio clarity, 40-hour battery life, and adaptive active noise cancellation.",
+      JSON.stringify([
+        "40mm custom acoustic drivers with deep bass response",
+        "Up to 40 hours continuous playback via USB-C fast charge",
+        "Memory-foam lambskin ear cushions for all-day comfort",
+        "Dual-device Bluetooth 5.3 + braided 3.5mm audio cable included"
+      ]),
+      JSON.stringify([
+        "/src/assets/images/product_audio_headphones_1797089956221.jpg",
+        "/src/assets/images/hero_genie_flagship_1797089953943.jpg"
+      ]),
+      24,
+      "direct",
+      "",
+      now,
+      now
+    );
+    insertProduct.run(
+      "Apex Titanium Minimalist Smartwatch",
+      "apex-titanium-minimalist-smartwatch",
+      getCatId("smart-wearables"),
+      6200,
+      7100,
+      "Brushed titanium case paired with a breathable olive woven strap. Features sapphire glass, 10-day battery endurance, heart-rate monitoring, and crisp AMOLED always-on dial.",
+      JSON.stringify([
+        "Grade-5 brushed titanium chassis with 5ATM water resistance",
+        "1.43-inch high-brightness sapphire AMOLED display",
+        "10-day battery life with magnetic fast charging puck",
+        "22mm quick-release woven nylon comfort strap"
+      ]),
+      JSON.stringify([
+        "/src/assets/images/product_smart_watch_1797089954862.jpg",
+        "/src/assets/images/hero_genie_electronics_1797089955358.jpg"
+      ]),
+      18,
+      "direct",
+      "",
+      now,
+      now
+    );
+    insertProduct.run(
+      "Heritage Structured Leather Commuter Tote",
+      "heritage-structured-leather-commuter-tote",
+      getCatId("bags-carry"),
+      5400,
+      6200,
+      "Full-grain saddle tan and deep emerald leather tote crafted with solid brass hardware, padded 15-inch laptop sleeve, and detachable shoulder strap.",
+      JSON.stringify([
+        "Vegetable-tanned full-grain leather exterior",
+        "Fits up to 15-inch laptops in a dedicated padded divider",
+        "Solid brass rivets, YKK Excella top zipper, and reinforced base",
+        "Includes detachable adjustable crossbody leather strap"
+      ]),
+      JSON.stringify([
+        "/src/assets/images/product_leather_tote_1797089955253.jpg",
+        "/src/assets/images/hero_genie_flagship_1797089953943.jpg"
+      ]),
+      14,
+      "direct",
+      "",
+      now,
+      now
+    );
+    insertProduct.run(
+      "Nordic Precision Pour-Over Electric Kettle",
+      "nordic-precision-pour-over-electric-kettle",
+      getCatId("home-living"),
+      4100,
+      4600,
+      "Countertop matte ceramic-coated gooseneck kettle with solid oak handle and degree-by-degree PID temperature hold\u2014available directly through our partner showroom.",
+      JSON.stringify([
+        "0.9L 304 stainless steel interior with matte warm finish",
+        "Precision gooseneck spout for controlled pour-over flow",
+        "Variable temperature control from 40\xB0C to 100\xB0C",
+        "1200W rapid boil base with 60-minute hold mode"
+      ]),
+      JSON.stringify([
+        "/src/assets/images/hero_genie_electronics_1797089955358.jpg"
+      ]),
+      12,
+      "external",
+      "https://example.com/nordic-kettle",
+      now,
+      now
+    );
+    upsertSetting.run("_initial_seed_done", "true");
   });
   seedTx();
 }
-seedDefaults();
+seedDefaults(db);
+function getKvConfig() {
+  const url = process.env.KV_REST_API_URL?.trim() || process.env.UPSTASH_REDIS_REST_URL?.trim();
+  const token = process.env.KV_REST_API_TOKEN?.trim() || process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
+  if (!url || !token) return null;
+  return { url: url.replace(/\/+$/, ""), token };
+}
+function isEphemeralVercelMode() {
+  return Boolean(process.env.VERCEL && !getKvConfig());
+}
+var loadedKvVersion = "";
+async function kvCommand(commands) {
+  const cfg = getKvConfig();
+  if (!cfg) return [];
+  const res = await fetch(`${cfg.url}/pipeline`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${cfg.token}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify(commands)
+  });
+  if (!res.ok) {
+    throw new Error(`KV sync error (${res.status})`);
+  }
+  return await res.json();
+}
+async function syncDbBeforeRead() {
+  const cfg = getKvConfig();
+  if (!cfg) return;
+  try {
+    const verResp = await kvCommand([["GET", "geniebazar:sqlite_ver"]]);
+    const remoteVer = verResp[0]?.result ? String(verResp[0].result) : "";
+    if (!remoteVer) {
+      await persistDbAfterWrite();
+      return;
+    }
+    if (remoteVer === loadedKvVersion) {
+      return;
+    }
+    const snapResp = await kvCommand([["GET", "geniebazar:sqlite_v1"]]);
+    const b64 = snapResp[0]?.result ? String(snapResp[0].result) : "";
+    if (!b64) return;
+    const rawBytes = zlib.gunzipSync(Buffer.from(b64, "base64"));
+    try {
+      db.close();
+    } catch {
+    }
+    fs.writeFileSync(DB_PATH, rawBytes);
+    db = new Database(DB_PATH);
+    initSchema(db);
+    loadedKvVersion = remoteVer;
+  } catch (err) {
+    console.error("KV read sync warning:", err);
+  }
+}
+async function persistDbAfterWrite() {
+  const cfg = getKvConfig();
+  if (!cfg) return;
+  try {
+    db.pragma("wal_checkpoint(TRUNCATE)");
+    const serialized = db.serialize();
+    const tempDb = new Database(serialized);
+    tempDb.exec("DELETE FROM media");
+    const slimBytes = tempDb.serialize();
+    tempDb.close();
+    const gzBase64 = zlib.gzipSync(slimBytes).toString("base64");
+    const nextVer = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    await kvCommand([
+      ["SET", "geniebazar:sqlite_v1", gzBase64],
+      ["SET", "geniebazar:sqlite_ver", nextVer]
+    ]);
+    loadedKvVersion = nextVer;
+  } catch (err) {
+    console.error("KV write sync warning:", err);
+  }
+}
+async function saveMediaAsset(id, mimeType, buffer) {
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  db.prepare(
+    "INSERT OR REPLACE INTO media (id, mime_type, data, created_at) VALUES (?, ?, ?, ?)"
+  ).run(id, mimeType, buffer, now);
+  const cfg = getKvConfig();
+  if (cfg) {
+    const payload = JSON.stringify({
+      mimeType,
+      b64: buffer.toString("base64")
+    });
+    await kvCommand([["SET", `geniebazar:media:${id}`, payload]]);
+  }
+}
+async function getMediaAsset(id) {
+  const row = db.prepare("SELECT mime_type, data FROM media WHERE id = ?").get(id);
+  if (row) {
+    return { mimeType: row.mime_type, data: row.data };
+  }
+  const cfg = getKvConfig();
+  if (!cfg) return null;
+  try {
+    const resp = await kvCommand([["GET", `geniebazar:media:${id}`]]);
+    const raw = resp[0]?.result ? String(resp[0].result) : "";
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    const data = Buffer.from(parsed.b64, "base64");
+    db.prepare(
+      "INSERT OR REPLACE INTO media (id, mime_type, data, created_at) VALUES (?, ?, ?, ?)"
+    ).run(id, parsed.mimeType, data, (/* @__PURE__ */ new Date()).toISOString());
+    return { mimeType: parsed.mimeType, data };
+  } catch {
+    return null;
+  }
+}
 function normalizePhone(phone) {
   const digits = phone.replace(/[^\d]/g, "");
   if (digits.startsWith("880") && digits.length > 10) {
@@ -644,7 +770,7 @@ function isEnvAdminConfigured() {
   return Boolean(process.env.ADMIN_EMAIL?.trim() && process.env.ADMIN_PASSWORD?.trim());
 }
 function hasDbAdmin() {
-  const row = db.prepare("SELECT COUNT(*) AS count FROM admins").get();
+  const row = getDb().prepare("SELECT COUNT(*) AS count FROM admins").get();
   return row.count > 0;
 }
 function needsAdminBootstrap() {
@@ -683,7 +809,7 @@ function bootstrapFirstAdmin(email, password) {
   const normalizedEmail = email.trim().toLowerCase();
   const recoveryKey = generateRecoveryKey();
   const now = (/* @__PURE__ */ new Date()).toISOString();
-  const insert = db.prepare(
+  const insert = getDb().prepare(
     `INSERT INTO admins (email, password_hash, recovery_key_hash, token_version, created_at, updated_at)
      VALUES (?, ?, ?, 1, ?, ?)`
   );
@@ -720,7 +846,7 @@ function authenticateAdmin(email, password) {
     }
     return null;
   }
-  const admin = db.prepare("SELECT * FROM admins WHERE LOWER(email) = ?").get(normalizedEmail);
+  const admin = getDb().prepare("SELECT * FROM admins WHERE LOWER(email) = ?").get(normalizedEmail);
   if (!admin) return null;
   if (!verifySecret(password, admin.password_hash)) return null;
   const token = signSessionToken({
@@ -735,7 +861,7 @@ function authenticateAdmin(email, password) {
 function startPasswordReset(email, recoveryKey) {
   const normalizedEmail = email.trim().toLowerCase();
   const cleanKey = recoveryKey.trim();
-  const admin = db.prepare("SELECT * FROM admins WHERE LOWER(email) = ?").get(normalizedEmail);
+  const admin = getDb().prepare("SELECT * FROM admins WHERE LOWER(email) = ?").get(normalizedEmail);
   if (!admin) return null;
   const envResetKey = process.env.ADMIN_RESET_KEY?.trim();
   const envResetMatches = envResetKey ? timingSafeTextEqual(cleanKey, envResetKey) : false;
@@ -747,17 +873,18 @@ function startPasswordReset(email, recoveryKey) {
   const tokenHash = crypto.createHash("sha256").update(rawResetToken).digest("hex");
   const now = /* @__PURE__ */ new Date();
   const expires = new Date(now.getTime() + 15 * 60 * 1e3);
-  db.prepare(
+  getDb().prepare(
     "INSERT INTO password_resets (admin_id, token_hash, expires_at, used, created_at) VALUES (?, ?, ?, 0, ?)"
   ).run(admin.id, tokenHash, expires.toISOString(), now.toISOString());
   return rawResetToken;
 }
 function completePasswordReset(email, resetToken, newPassword) {
   const normalizedEmail = email.trim().toLowerCase();
-  const admin = db.prepare("SELECT * FROM admins WHERE LOWER(email) = ?").get(normalizedEmail);
+  const database = getDb();
+  const admin = database.prepare("SELECT * FROM admins WHERE LOWER(email) = ?").get(normalizedEmail);
   if (!admin) return false;
   const tokenHash = crypto.createHash("sha256").update(resetToken.trim()).digest("hex");
-  const resetRow = db.prepare(
+  const resetRow = database.prepare(
     `SELECT * FROM password_resets
        WHERE admin_id = ? AND token_hash = ? AND used = 0
        ORDER BY id DESC LIMIT 1`
@@ -765,30 +892,32 @@ function completePasswordReset(email, resetToken, newPassword) {
   if (!resetRow) return false;
   if (new Date(resetRow.expires_at).getTime() < Date.now()) return false;
   const now = (/* @__PURE__ */ new Date()).toISOString();
-  const tx = db.transaction(() => {
-    db.prepare(
+  const tx = database.transaction(() => {
+    database.prepare(
       "UPDATE admins SET password_hash = ?, token_version = token_version + 1, updated_at = ? WHERE id = ?"
     ).run(hashSecret(newPassword), now, admin.id);
-    db.prepare("UPDATE password_resets SET used = 1 WHERE id = ?").run(resetRow.id);
+    database.prepare("UPDATE password_resets SET used = 1 WHERE id = ?").run(resetRow.id);
   });
   tx();
   return true;
 }
 function changeAdminPassword(adminId, currentPassword, newPassword) {
-  const admin = db.prepare("SELECT * FROM admins WHERE id = ?").get(adminId);
+  const database = getDb();
+  const admin = database.prepare("SELECT * FROM admins WHERE id = ?").get(adminId);
   if (!admin) return false;
   if (!verifySecret(currentPassword, admin.password_hash)) return false;
   const now = (/* @__PURE__ */ new Date()).toISOString();
-  db.prepare(
+  database.prepare(
     "UPDATE admins SET password_hash = ?, token_version = token_version + 1, updated_at = ? WHERE id = ?"
   ).run(hashSecret(newPassword), now, admin.id);
   return true;
 }
 function rotateRecoveryKey(adminId) {
-  const admin = db.prepare("SELECT * FROM admins WHERE id = ?").get(adminId);
+  const database = getDb();
+  const admin = database.prepare("SELECT * FROM admins WHERE id = ?").get(adminId);
   if (!admin) return null;
   const nextKey = generateRecoveryKey();
-  db.prepare("UPDATE admins SET recovery_key_hash = ?, updated_at = ? WHERE id = ?").run(
+  database.prepare("UPDATE admins SET recovery_key_hash = ?, updated_at = ? WHERE id = ?").run(
     hashSecret(nextKey),
     (/* @__PURE__ */ new Date()).toISOString(),
     admin.id
@@ -821,7 +950,7 @@ function requireAdmin(req, res, next) {
     next();
     return;
   }
-  const admin = db.prepare("SELECT id, email, token_version FROM admins WHERE id = ?").get(payload.sub);
+  const admin = getDb().prepare("SELECT id, email, token_version FROM admins WHERE id = ?").get(payload.sub);
   if (!admin || admin.token_version !== payload.v) {
     res.status(401).json({ error: "Session expired" });
     return;
@@ -829,6 +958,10 @@ function requireAdmin(req, res, next) {
   req.admin = { id: admin.id, email: admin.email, mode: "db" };
   next();
 }
+
+// server/app.ts
+import path2 from "path";
+import fs2 from "fs";
 
 // src/types.ts
 var ORDER_STATUSES = [
@@ -865,14 +998,8 @@ var MIME_TO_EXT = {
   "image/gif": ".gif"
 };
 var upload = multer({
-  storage: multer.diskStorage({
-    destination: (_req, _file, cb) => cb(null, UPLOADS_DIR),
-    filename: (_req, file, cb) => {
-      const ext = MIME_TO_EXT[file.mimetype.toLowerCase()] || ".jpg";
-      cb(null, `${crypto2.randomUUID()}${ext}`);
-    }
-  }),
-  limits: { fileSize: 5 * 1024 * 1024 },
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 4 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
     if (MIME_TO_EXT[file.mimetype.toLowerCase()]) {
       cb(null, true);
@@ -897,6 +1024,33 @@ function createApp() {
   app2.use("/api/uploads", express.static(UPLOADS_DIR, { maxAge: "7d" }));
   app2.get("/api/health", (_req, res) => {
     res.json({ ok: true });
+  });
+  app2.get("/api/media/:id", async (req, res) => {
+    const id = String(req.params.id || "").trim();
+    if (!/^[a-zA-Z0-9._-]{1,120}$/.test(id)) {
+      res.status(400).json({ error: "Invalid media ID" });
+      return;
+    }
+    const asset = await getMediaAsset(id);
+    if (!asset) {
+      res.status(404).json({ error: "Image not found" });
+      return;
+    }
+    res.setHeader("Content-Type", asset.mimeType);
+    res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    res.send(asset.data);
+  });
+  app2.use("/api", async (req, _res, next) => {
+    if (req.path === "/health" || req.path.startsWith("/media/")) {
+      next();
+      return;
+    }
+    try {
+      await syncDbBeforeRead();
+      next();
+    } catch (err) {
+      next(err);
+    }
   });
   app2.get("/api/storefront", (_req, res) => {
     res.json({
@@ -925,7 +1079,7 @@ function createApp() {
     }).slice(0, 4);
     res.json({ product, related });
   });
-  app2.post("/api/orders", (req, res) => {
+  app2.post("/api/orders", async (req, res) => {
     const body = req.body || {};
     const customerName = typeof body.customer_name === "string" ? body.customer_name.trim() : "";
     const customerPhone = typeof body.customer_phone === "string" ? body.customer_phone.trim() : "";
@@ -960,8 +1114,9 @@ function createApp() {
       parsedItems.push({ product_id: pid, quantity: qty });
     }
     const settings = getPublicSettings();
+    const database = getDb();
     try {
-      const createdOrderId = db.transaction(() => {
+      const createdOrderId = database.transaction(() => {
         let subtotal = 0;
         const lineItems = [];
         for (const reqItem of parsedItems) {
@@ -989,7 +1144,7 @@ function createApp() {
             quantity: reqItem.quantity,
             line_total: lineTotal
           });
-          db.prepare(
+          database.prepare(
             "UPDATE products SET stock = stock - ?, updated_at = ? WHERE id = ?"
           ).run(reqItem.quantity, (/* @__PURE__ */ new Date()).toISOString(), product.id);
         }
@@ -997,11 +1152,11 @@ function createApp() {
         const deliveryFee = qualifiesFreeDelivery ? 0 : settings.delivery_fee;
         const totalAmount = Number((subtotal + deliveryFee).toFixed(2));
         let orderCode = generateOrderCode();
-        while (db.prepare("SELECT id FROM orders WHERE order_code = ?").get(orderCode)) {
+        while (database.prepare("SELECT id FROM orders WHERE order_code = ?").get(orderCode)) {
           orderCode = generateOrderCode();
         }
         const now = (/* @__PURE__ */ new Date()).toISOString();
-        const insertOrder = db.prepare(
+        const insertOrder = database.prepare(
           `INSERT INTO orders (
               order_code, customer_name, customer_phone, customer_phone_normalized,
               delivery_address, order_notes, subtotal, delivery_fee, total_amount,
@@ -1021,7 +1176,7 @@ function createApp() {
           now
         );
         const orderId = Number(insertOrder.lastInsertRowid);
-        const insertItem = db.prepare(
+        const insertItem = database.prepare(
           `INSERT INTO order_items (
             order_id, product_id, product_name, product_image, unit_price, quantity, line_total
           ) VALUES (?, ?, ?, ?, ?, ?, ?)`
@@ -1037,12 +1192,13 @@ function createApp() {
             li.line_total
           );
         }
-        db.prepare(
+        database.prepare(
           `INSERT INTO order_status_history (order_id, status, note, changed_at)
            VALUES (?, 'Pending', 'Order placed on website checkout', ?)`
         ).run(orderId, now);
         return orderId;
       })();
+      await persistDbAfterWrite();
       const order = getOrderRecord(createdOrderId);
       const whatsappRaw = getWhatsAppNumber();
       const whatsappDigits = whatsappRaw.replace(/[^\d]/g, "");
@@ -1099,7 +1255,7 @@ ${itemLines}`,
       envConfigured: isEnvAdminConfigured()
     });
   });
-  app2.post("/api/admin/bootstrap", (req, res) => {
+  app2.post("/api/admin/bootstrap", async (req, res) => {
     if (!needsAdminBootstrap()) {
       res.status(403).json({ error: "Admin account is already initialized." });
       return;
@@ -1116,6 +1272,7 @@ ${itemLines}`,
     }
     try {
       const result = bootstrapFirstAdmin(email, password);
+      await persistDbAfterWrite();
       res.status(201).json(result);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Bootstrap failed.";
@@ -1136,7 +1293,7 @@ ${itemLines}`,
     }
     res.json(session);
   });
-  app2.post("/api/admin/forgot-password", (req, res) => {
+  app2.post("/api/admin/forgot-password", async (req, res) => {
     if (isEnvAdminConfigured()) {
       res.status(400).json({
         error: "Admin credentials are managed via server environment Secrets. Update ADMIN_PASSWORD in your environment settings."
@@ -1154,9 +1311,10 @@ ${itemLines}`,
       res.status(401).json({ error: "Invalid email or Master Recovery Key." });
       return;
     }
+    await persistDbAfterWrite();
     res.json({ resetToken });
   });
-  app2.post("/api/admin/reset-password", (req, res) => {
+  app2.post("/api/admin/reset-password", async (req, res) => {
     if (isEnvAdminConfigured()) {
       res.status(400).json({ error: "Managed by environment secrets." });
       return;
@@ -1173,6 +1331,7 @@ ${itemLines}`,
       res.status(400).json({ error: "Reset token is invalid or has expired." });
       return;
     }
+    await persistDbAfterWrite();
     res.json({ ok: true });
   });
   app2.get("/api/admin/me", requireAdmin, (req, res) => {
@@ -1181,7 +1340,7 @@ ${itemLines}`,
   app2.post(
     "/api/admin/change-password",
     requireAdmin,
-    (req, res) => {
+    async (req, res) => {
       if (req.admin?.mode === "env") {
         res.status(400).json({
           error: "Credentials managed by server Secrets cannot be changed from UI."
@@ -1199,6 +1358,7 @@ ${itemLines}`,
         res.status(401).json({ error: "Current password is incorrect." });
         return;
       }
+      await persistDbAfterWrite();
       const reAuth = authenticateAdmin(req.admin.email, newPassword);
       res.json({ ok: true, token: reAuth?.token || "" });
     }
@@ -1206,7 +1366,7 @@ ${itemLines}`,
   app2.post(
     "/api/admin/rotate-recovery-key",
     requireAdmin,
-    (req, res) => {
+    async (req, res) => {
       if (req.admin?.mode === "env") {
         res.status(400).json({ error: "Not available in environment-managed mode." });
         return;
@@ -1216,11 +1376,12 @@ ${itemLines}`,
         res.status(404).json({ error: "Admin account not found." });
         return;
       }
+      await persistDbAfterWrite();
       res.json({ recoveryKey });
     }
   );
   app2.post("/api/admin/upload", requireAdmin, (req, res) => {
-    upload.single("image")(req, res, (err) => {
+    upload.single("image")(req, res, async (err) => {
       if (err) {
         res.status(400).json({ error: err.message || "Image upload failed." });
         return;
@@ -1229,7 +1390,19 @@ ${itemLines}`,
         res.status(400).json({ error: "No image file provided." });
         return;
       }
-      res.json({ url: `/uploads/${req.file.filename}` });
+      try {
+        const ext = MIME_TO_EXT[req.file.mimetype.toLowerCase()] || ".jpg";
+        const mediaId = `${crypto2.randomUUID()}${ext}`;
+        await saveMediaAsset(mediaId, req.file.mimetype, req.file.buffer);
+        if (!process.env.VERCEL) {
+          fs2.writeFileSync(path2.resolve(UPLOADS_DIR, mediaId), req.file.buffer);
+        }
+        res.json({ url: `/api/media/${mediaId}` });
+      } catch (saveErr) {
+        res.status(500).json({
+          error: saveErr instanceof Error ? saveErr.message : "Unable to save image."
+        });
+      }
     });
   });
   app2.get("/api/admin/overview", requireAdmin, (_req, res) => {
@@ -1241,13 +1414,14 @@ ${itemLines}`,
       promoSlides: listPromoSlides(false),
       products: listProducts(false),
       orders: listAllOrders(),
-      customers: listCustomers()
+      customers: listCustomers(),
+      persistenceMode: isEphemeralVercelMode() ? "ephemeral" : "persistent"
     });
   });
   app2.get("/api/admin/settings", requireAdmin, (_req, res) => {
     res.json({ settings: getAdminSettings() });
   });
-  app2.put("/api/admin/settings", requireAdmin, (req, res) => {
+  app2.put("/api/admin/settings", requireAdmin, async (req, res) => {
     const b = req.body || {};
     const next = updateSettings({
       site_name: typeof b.site_name === "string" ? b.site_name.trim() || "GENIE BAZAR" : void 0,
@@ -1265,9 +1439,11 @@ ${itemLines}`,
       delivery_fee: b.delivery_fee !== void 0 ? Math.max(0, Number(b.delivery_fee) || 0) : void 0,
       free_delivery_threshold: b.free_delivery_threshold !== void 0 ? Math.max(0, Number(b.free_delivery_threshold) || 0) : void 0
     });
-    res.json({ settings: next });
+    await persistDbAfterWrite();
+    res.json({ settings: next, publicSettings: getPublicSettings() });
   });
-  app2.post("/api/admin/categories", requireAdmin, (req, res) => {
+  app2.post("/api/admin/categories", requireAdmin, async (req, res) => {
+    const database = getDb();
     const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
     const description = typeof req.body?.description === "string" ? req.body.description.trim() : "";
     const isActive = req.body?.is_active !== false ? 1 : 0;
@@ -1276,16 +1452,17 @@ ${itemLines}`,
       return;
     }
     let slug = slugify(name);
-    if (db.prepare("SELECT id FROM categories WHERE slug = ?").get(slug)) {
+    if (database.prepare("SELECT id FROM categories WHERE slug = ?").get(slug)) {
       slug = `${slug}-${Date.now().toString(36)}`;
     }
-    const maxOrder = db.prepare("SELECT COALESCE(MAX(sort_order), 0) AS m FROM categories").get().m;
-    db.prepare(
+    const maxOrder = database.prepare("SELECT COALESCE(MAX(sort_order), 0) AS m FROM categories").get().m;
+    database.prepare(
       "INSERT INTO categories (name, slug, description, sort_order, is_active) VALUES (?, ?, ?, ?, ?)"
     ).run(name, slug, description, maxOrder + 1, isActive);
+    await persistDbAfterWrite();
     res.status(201).json({ categories: listCategories(false) });
   });
-  app2.put("/api/admin/categories/:id", requireAdmin, (req, res) => {
+  app2.put("/api/admin/categories/:id", requireAdmin, async (req, res) => {
     const id = Number(req.params.id);
     const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
     const description = typeof req.body?.description === "string" ? req.body.description.trim() : "";
@@ -1294,17 +1471,20 @@ ${itemLines}`,
       res.status(400).json({ error: "Valid category ID and name are required." });
       return;
     }
-    db.prepare(
+    getDb().prepare(
       "UPDATE categories SET name = ?, description = ?, is_active = ? WHERE id = ?"
     ).run(name, description, isActive, id);
+    await persistDbAfterWrite();
     res.json({ categories: listCategories(false) });
   });
-  app2.delete("/api/admin/categories/:id", requireAdmin, (req, res) => {
+  app2.delete("/api/admin/categories/:id", requireAdmin, async (req, res) => {
     const id = Number(req.params.id);
-    db.prepare("DELETE FROM categories WHERE id = ?").run(id);
+    getDb().prepare("DELETE FROM categories WHERE id = ?").run(id);
+    await persistDbAfterWrite();
     res.json({ categories: listCategories(false) });
   });
-  app2.post("/api/admin/hero-slides", requireAdmin, (req, res) => {
+  app2.post("/api/admin/hero-slides", requireAdmin, async (req, res) => {
+    const database = getDb();
     const b = req.body || {};
     const title = typeof b.title === "string" ? b.title.trim() : "";
     const description = typeof b.description === "string" ? b.description.trim() : "";
@@ -1316,8 +1496,8 @@ ${itemLines}`,
       res.status(400).json({ error: "Slide heading and image are required." });
       return;
     }
-    const maxOrder = db.prepare("SELECT COALESCE(MAX(sort_order), 0) AS m FROM hero_slides").get().m;
-    db.prepare(
+    const maxOrder = database.prepare("SELECT COALESCE(MAX(sort_order), 0) AS m FROM hero_slides").get().m;
+    database.prepare(
       `INSERT INTO hero_slides (title, description, image_url, button_text, button_link, sort_order, is_active)
        VALUES (?, ?, ?, ?, ?, ?, ?)`
     ).run(
@@ -1329,9 +1509,10 @@ ${itemLines}`,
       maxOrder + 1,
       isActive
     );
+    await persistDbAfterWrite();
     res.status(201).json({ heroSlides: listHeroSlides(false) });
   });
-  app2.put("/api/admin/hero-slides/:id", requireAdmin, (req, res) => {
+  app2.put("/api/admin/hero-slides/:id", requireAdmin, async (req, res) => {
     const id = Number(req.params.id);
     const b = req.body || {};
     const title = typeof b.title === "string" ? b.title.trim() : "";
@@ -1344,28 +1525,33 @@ ${itemLines}`,
       res.status(400).json({ error: "Valid slide ID, heading, and image are required." });
       return;
     }
-    db.prepare(
+    getDb().prepare(
       `UPDATE hero_slides
        SET title = ?, description = ?, image_url = ?, button_text = ?, button_link = ?, is_active = ?
        WHERE id = ?`
     ).run(title, description, imageUrl, buttonText, buttonLink, isActive, id);
+    await persistDbAfterWrite();
     res.json({ heroSlides: listHeroSlides(false) });
   });
-  app2.delete("/api/admin/hero-slides/:id", requireAdmin, (req, res) => {
-    db.prepare("DELETE FROM hero_slides WHERE id = ?").run(Number(req.params.id));
+  app2.delete("/api/admin/hero-slides/:id", requireAdmin, async (req, res) => {
+    getDb().prepare("DELETE FROM hero_slides WHERE id = ?").run(Number(req.params.id));
+    await persistDbAfterWrite();
     res.json({ heroSlides: listHeroSlides(false) });
   });
-  app2.post("/api/admin/hero-slides/reorder", requireAdmin, (req, res) => {
+  app2.post("/api/admin/hero-slides/reorder", requireAdmin, async (req, res) => {
+    const database = getDb();
     const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(Number) : [];
-    const stmt = db.prepare("UPDATE hero_slides SET sort_order = ? WHERE id = ?");
-    db.transaction(() => {
+    const stmt = database.prepare("UPDATE hero_slides SET sort_order = ? WHERE id = ?");
+    database.transaction(() => {
       ids.forEach((id, idx) => {
         if (Number.isInteger(id)) stmt.run(idx + 1, id);
       });
     })();
+    await persistDbAfterWrite();
     res.json({ heroSlides: listHeroSlides(false) });
   });
-  app2.post("/api/admin/promo-slides", requireAdmin, (req, res) => {
+  app2.post("/api/admin/promo-slides", requireAdmin, async (req, res) => {
+    const database = getDb();
     const b = req.body || {};
     const title = typeof b.title === "string" ? b.title.trim() : "";
     const subtitle = typeof b.subtitle === "string" ? b.subtitle.trim() : "";
@@ -1377,14 +1563,15 @@ ${itemLines}`,
       res.status(400).json({ error: "Promo title and image are required." });
       return;
     }
-    const maxOrder = db.prepare("SELECT COALESCE(MAX(sort_order), 0) AS m FROM promo_slides").get().m;
-    db.prepare(
+    const maxOrder = database.prepare("SELECT COALESCE(MAX(sort_order), 0) AS m FROM promo_slides").get().m;
+    database.prepare(
       `INSERT INTO promo_slides (title, subtitle, image_url, link_url, link_text, sort_order, is_active)
        VALUES (?, ?, ?, ?, ?, ?, ?)`
     ).run(title, subtitle, imageUrl, linkUrl, linkText, maxOrder + 1, isActive);
+    await persistDbAfterWrite();
     res.status(201).json({ promoSlides: listPromoSlides(false) });
   });
-  app2.put("/api/admin/promo-slides/:id", requireAdmin, (req, res) => {
+  app2.put("/api/admin/promo-slides/:id", requireAdmin, async (req, res) => {
     const id = Number(req.params.id);
     const b = req.body || {};
     const title = typeof b.title === "string" ? b.title.trim() : "";
@@ -1397,28 +1584,33 @@ ${itemLines}`,
       res.status(400).json({ error: "Valid promo ID, title, and image are required." });
       return;
     }
-    db.prepare(
+    getDb().prepare(
       `UPDATE promo_slides
        SET title = ?, subtitle = ?, image_url = ?, link_url = ?, link_text = ?, is_active = ?
        WHERE id = ?`
     ).run(title, subtitle, imageUrl, linkUrl, linkText, isActive, id);
+    await persistDbAfterWrite();
     res.json({ promoSlides: listPromoSlides(false) });
   });
-  app2.delete("/api/admin/promo-slides/:id", requireAdmin, (req, res) => {
-    db.prepare("DELETE FROM promo_slides WHERE id = ?").run(Number(req.params.id));
+  app2.delete("/api/admin/promo-slides/:id", requireAdmin, async (req, res) => {
+    getDb().prepare("DELETE FROM promo_slides WHERE id = ?").run(Number(req.params.id));
+    await persistDbAfterWrite();
     res.json({ promoSlides: listPromoSlides(false) });
   });
-  app2.post("/api/admin/promo-slides/reorder", requireAdmin, (req, res) => {
+  app2.post("/api/admin/promo-slides/reorder", requireAdmin, async (req, res) => {
+    const database = getDb();
     const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(Number) : [];
-    const stmt = db.prepare("UPDATE promo_slides SET sort_order = ? WHERE id = ?");
-    db.transaction(() => {
+    const stmt = database.prepare("UPDATE promo_slides SET sort_order = ? WHERE id = ?");
+    database.transaction(() => {
       ids.forEach((id, idx) => {
         if (Number.isInteger(id)) stmt.run(idx + 1, id);
       });
     })();
+    await persistDbAfterWrite();
     res.json({ promoSlides: listPromoSlides(false) });
   });
-  app2.post("/api/admin/products", requireAdmin, (req, res) => {
+  app2.post("/api/admin/products", requireAdmin, async (req, res) => {
+    const database = getDb();
     const b = req.body || {};
     const name = typeof b.name === "string" ? b.name.trim() : "";
     const categoryId = b.category_id ? Number(b.category_id) : null;
@@ -1443,11 +1635,11 @@ ${itemLines}`,
       return;
     }
     let slug = slugify(name);
-    if (db.prepare("SELECT id FROM products WHERE slug = ?").get(slug)) {
+    if (database.prepare("SELECT id FROM products WHERE slug = ?").get(slug)) {
       slug = `${slug}-${Date.now().toString(36)}`;
     }
     const now = (/* @__PURE__ */ new Date()).toISOString();
-    db.prepare(
+    database.prepare(
       `INSERT INTO products (
         name, slug, category_id, price, compare_at_price, description, details,
         images, stock, product_type, external_url, is_featured, is_active, created_at, updated_at
@@ -1469,9 +1661,10 @@ ${itemLines}`,
       now,
       now
     );
-    res.status(201).json({ products: listProducts(false) });
+    await persistDbAfterWrite();
+    res.status(201).json({ products: listProducts(false), stats: getAdminStats() });
   });
-  app2.put("/api/admin/products/:id", requireAdmin, (req, res) => {
+  app2.put("/api/admin/products/:id", requireAdmin, async (req, res) => {
     const id = Number(req.params.id);
     const b = req.body || {};
     const existing = getProductById(id);
@@ -1499,7 +1692,7 @@ ${itemLines}`,
       res.status(400).json({ error: "External products require a valid http/https URL." });
       return;
     }
-    db.prepare(
+    getDb().prepare(
       `UPDATE products
        SET name = ?, category_id = ?, price = ?, compare_at_price = ?, description = ?,
            details = ?, images = ?, stock = ?, product_type = ?, external_url = ?,
@@ -1521,28 +1714,31 @@ ${itemLines}`,
       (/* @__PURE__ */ new Date()).toISOString(),
       id
     );
-    res.json({ products: listProducts(false) });
+    await persistDbAfterWrite();
+    res.json({ products: listProducts(false), stats: getAdminStats() });
   });
-  app2.patch("/api/admin/products/:id/stock", requireAdmin, (req, res) => {
+  app2.patch("/api/admin/products/:id/stock", requireAdmin, async (req, res) => {
     const id = Number(req.params.id);
     const stock = Math.max(0, Math.floor(Number(req.body?.stock) || 0));
-    db.prepare("UPDATE products SET stock = ?, updated_at = ? WHERE id = ?").run(
+    getDb().prepare("UPDATE products SET stock = ?, updated_at = ? WHERE id = ?").run(
       stock,
       (/* @__PURE__ */ new Date()).toISOString(),
       id
     );
-    res.json({ products: listProducts(false) });
+    await persistDbAfterWrite();
+    res.json({ products: listProducts(false), stats: getAdminStats() });
   });
-  app2.delete("/api/admin/products/:id", requireAdmin, (req, res) => {
-    db.prepare("DELETE FROM products WHERE id = ?").run(Number(req.params.id));
-    res.json({ products: listProducts(false) });
+  app2.delete("/api/admin/products/:id", requireAdmin, async (req, res) => {
+    getDb().prepare("DELETE FROM products WHERE id = ?").run(Number(req.params.id));
+    await persistDbAfterWrite();
+    res.json({ products: listProducts(false), stats: getAdminStats() });
   });
   app2.get("/api/admin/orders", requireAdmin, (req, res) => {
     const search = typeof req.query.search === "string" ? req.query.search : "";
     const status = typeof req.query.status === "string" ? req.query.status : "";
     res.json({ orders: listAllOrders(search, status) });
   });
-  app2.patch("/api/admin/orders/:id/status", requireAdmin, (req, res) => {
+  app2.patch("/api/admin/orders/:id/status", requireAdmin, async (req, res) => {
     const id = Number(req.params.id);
     const status = typeof req.body?.status === "string" ? req.body.status : null;
     const note = typeof req.body?.note === "string" ? req.body.note.trim() : "";
@@ -1555,17 +1751,19 @@ ${itemLines}`,
       res.status(404).json({ error: "Order not found." });
       return;
     }
+    const database = getDb();
     const now = (/* @__PURE__ */ new Date()).toISOString();
-    db.transaction(() => {
-      db.prepare("UPDATE orders SET status = ?, updated_at = ? WHERE id = ?").run(
+    database.transaction(() => {
+      database.prepare("UPDATE orders SET status = ?, updated_at = ? WHERE id = ?").run(
         status,
         now,
         id
       );
-      db.prepare(
+      database.prepare(
         "INSERT INTO order_status_history (order_id, status, note, changed_at) VALUES (?, ?, ?, ?)"
       ).run(id, status, note || `Status updated to ${status}`, now);
     })();
+    await persistDbAfterWrite();
     res.json({
       order: getOrderRecord(id),
       orders: listAllOrders(),
