@@ -1,0 +1,90 @@
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+
+let cachedAdminClient: SupabaseClient | null = null;
+let cachedAnonClient: SupabaseClient | null = null;
+
+export function getSupabaseEnv(): {
+  url: string;
+  anonKey: string;
+  serviceRoleKey: string;
+} {
+  const url = (
+    process.env.SUPABASE_URL ||
+    process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    process.env.VITE_SUPABASE_URL ||
+    ''
+  )
+    .trim()
+    .replace(/\/+$/, '');
+
+  const anonKey = (
+    process.env.SUPABASE_ANON_KEY ||
+    process.env.SUPABASE_PUBLISHABLE_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+    process.env.VITE_SUPABASE_ANON_KEY ||
+    ''
+  ).trim();
+
+  const serviceRoleKey = (
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.SUPABASE_SECRET_KEY ||
+    ''
+  ).trim();
+
+  return { url, anonKey, serviceRoleKey };
+}
+
+export function isSupabaseConfigured(): boolean {
+  const { url, anonKey, serviceRoleKey } = getSupabaseEnv();
+  return Boolean(url && (serviceRoleKey || anonKey));
+}
+
+export function hasSupabaseServiceRole(): boolean {
+  const { url, serviceRoleKey } = getSupabaseEnv();
+  return Boolean(url && serviceRoleKey);
+}
+
+export function getSupabaseAnon(): SupabaseClient | null {
+  const { url, anonKey } = getSupabaseEnv();
+  if (!url || !anonKey) return null;
+  if (!cachedAnonClient) {
+    cachedAnonClient = createClient(url, anonKey, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+      },
+    });
+  }
+  return cachedAnonClient;
+}
+
+export function getSupabaseAdmin(): SupabaseClient {
+  const { url, serviceRoleKey } = getSupabaseEnv();
+  if (!url || !serviceRoleKey) {
+    throw new Error(
+      'Supabase server credentials (SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY) are required for database writes.'
+    );
+  }
+  if (!cachedAdminClient) {
+    cachedAdminClient = createClient(url, serviceRoleKey, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+      },
+    });
+  }
+  return cachedAdminClient;
+}
+
+export function getSupabaseReader(): SupabaseClient {
+  if (hasSupabaseServiceRole()) {
+    return getSupabaseAdmin();
+  }
+  const anon = getSupabaseAnon();
+  if (!anon) {
+    throw new Error(
+      'Supabase configuration is missing (SUPABASE_URL and SUPABASE_ANON_KEY).'
+    );
+  }
+  return anon;
+}

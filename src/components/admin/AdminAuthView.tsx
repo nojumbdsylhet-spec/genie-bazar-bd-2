@@ -26,6 +26,7 @@ export function AdminAuthView({
   const [checkingStatus, setCheckingStatus] = useState(true);
   const [envConfigured, setEnvConfigured] = useState(false);
   const [ephemeral, setEphemeral] = useState(false);
+  const [supabaseMissingServiceRole, setSupabaseMissingServiceRole] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
   const [email, setEmail] = useState('');
@@ -56,6 +57,9 @@ export function AdminAuthView({
         if (!active) return;
         setEnvConfigured(Boolean(data.envConfigured));
         setEphemeral(Boolean(data.ephemeral));
+        setSupabaseMissingServiceRole(
+          Boolean(data.supabaseConfigured) && !Boolean(data.supabaseServiceRoleConfigured)
+        );
         if (data.needsBootstrap) {
           setScreen('bootstrap');
         } else {
@@ -241,7 +245,7 @@ export function AdminAuthView({
 
             {ephemeral ? (
               <div className="p-3 rounded-lg bg-[#FFD43B]/20 border border-[#FFD43B] text-xs text-[#003B24] leading-relaxed">
-                <strong>Vercel Temporary Mode:</strong> Previous admin accounts reset across restarts until you set <code className="font-mono-num">ADMIN_EMAIL</code> &amp; <code className="font-mono-num">ADMIN_PASSWORD</code> (and Upstash Redis) in Vercel Environment Variables.
+                <strong>Permanent Database Not Connected Yet:</strong> Connect Supabase by adding <code className="font-mono-num">SUPABASE_URL</code>, <code className="font-mono-num">SUPABASE_ANON_KEY</code>, and <code className="font-mono-num">SUPABASE_SERVICE_ROLE_KEY</code> in your server/Vercel Environment Variables and running <code className="font-mono-num">supabase/schema.sql</code>.
               </div>
             ) : null}
 
@@ -362,6 +366,12 @@ export function AdminAuthView({
             <p className="text-xs text-[#003B24]/70">
               Sign in with your GENIE BAZAR administrator email and password.
             </p>
+
+            {supabaseMissingServiceRole ? (
+              <div className="p-3 rounded-lg bg-[#FFD43B]/20 border border-[#FFD43B] text-xs text-[#003B24] leading-relaxed">
+                <strong>Server Key Missing:</strong> <code className="font-mono-num">SUPABASE_URL</code> is connected, but <code className="font-mono-num">SUPABASE_SERVICE_ROLE_KEY</code> is missing in server/Vercel Environment Variables. Add it on the server to enable admin authentication and database writes.
+              </div>
+            ) : null}
 
             {notice ? (
               <div className="p-3 rounded-lg bg-[#EAF7E8] border border-[#008A2E]/30 text-xs text-[#003B24]">

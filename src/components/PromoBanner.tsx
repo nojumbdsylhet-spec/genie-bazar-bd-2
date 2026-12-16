@@ -1,122 +1,178 @@
-import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { isSafeHttpOrLocalUrl } from '../lib/format.ts';
+import { Pause, Play, Volume2, VolumeX } from 'lucide-react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import type { PromoSlide } from '../types.ts';
-import { ResilientImage } from './ResilientImage.tsx';
 
 interface PromoBannerProps {
-  promoSlides: PromoSlide[];
-  onSlideLink: (link: string) => void;
+  promoSlides?: PromoSlide[];
+  onSlideLink?: (link: string) => void;
 }
 
-export function PromoBanner({ promoSlides, onSlideLink }: PromoBannerProps) {
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const [paused, setPaused] = useState(false);
+const PROMO_VIDEO_SRC = '/assets/aistudio/Genie_Bazar_promo_script_32b4ba02_27161e07.mp4';
 
-  const count = promoSlides.length;
-  const safeIndex = count > 0 ? currentIndex % count : 0;
+export function PromoBanner(_props: PromoBannerProps) {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const userPausedRef = useRef(false);
+  const mutedRef = useRef(false);
+
+  const [isMuted, setIsMuted] = useState(false);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [needsGesture, setNeedsGesture] = useState(false);
 
   useEffect(() => {
-    if (count <= 1 || paused) return;
-    const timer = window.setInterval(() => {
-      setCurrentIndex((prev) => (prev + 1) % count);
-    }, 4500);
-    return () => window.clearInterval(timer);
-  }, [count, paused]);
+    const video = videoRef.current;
+    if (!video) return;
 
-  if (count === 0) return null;
+    const tryPlayUnmuted = async () => {
+      if (userPausedRef.current) return;
+      try {
+        video.muted = mutedRef.current;
+        await video.play();
+        setIsPlaying(true);
+        setNeedsGesture(false);
+      } catch {
+        setIsPlaying(false);
+        setNeedsGesture(true);
+      }
+    };
+
+    tryPlayUnmuted();
+
+    const onFirstInteraction = () => {
+      if (userPausedRef.current || !video.paused) return;
+      video.muted = mutedRef.current;
+      video
+        .play()
+        .then(() => {
+          setIsPlaying(true);
+          setNeedsGesture(false);
+        })
+        .catch(() => {
+          // Wait for explicit click on Play button if browser still blocks
+        });
+    };
+
+    window.addEventListener('pointerdown', onFirstInteraction, { passive: true });
+    window.addEventListener('keydown', onFirstInteraction, { passive: true });
+
+    return () => {
+      window.removeEventListener('pointerdown', onFirstInteraction);
+      window.removeEventListener('keydown', onFirstInteraction);
+    };
+  }, []);
+
+  const handleTogglePlay = async (e?: MouseEvent) => {
+    e?.stopPropagation();
+    const video = videoRef.current;
+    if (!video) return;
+
+    if (video.paused) {
+      userPausedRef.current = false;
+      video.muted = mutedRef.current;
+      try {
+        await video.play();
+        setIsPlaying(true);
+        setNeedsGesture(false);
+      } catch {
+        setNeedsGesture(true);
+      }
+    } else {
+      userPausedRef.current = true;
+      video.pause();
+      setIsPlaying(false);
+    }
+  };
+
+  const handleToggleMute = (e: MouseEvent) => {
+    e.stopPropagation();
+    const nextMuted = !mutedRef.current;
+    mutedRef.current = nextMuted;
+    setIsMuted(nextMuted);
+    if (videoRef.current) {
+      videoRef.current.muted = nextMuted;
+    }
+  };
 
   return (
     <section
-      aria-label="Promotional Offers"
+      aria-label="Promotional Video Banner"
       className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 pb-10"
     >
       <div
-        className="relative w-full h-[230px] sm:h-[245px] lg:h-[260px] rounded-xl overflow-hidden bg-[#EAF7E8] border border-[#003B24]/10"
-        onMouseEnter={() => setPaused(true)}
-        onMouseLeave={() => setPaused(false)}
+        onClick={() => handleTogglePlay()}
+        className="relative w-full aspect-video max-h-[520px] rounded-xl overflow-hidden bg-[#003B24] border border-[#003B24]/15 shadow-sm cursor-pointer group"
       >
-        {promoSlides.map((slide, idx) => {
-          const active = idx === safeIndex;
-          return (
-            <div
-              key={slide.id}
-              aria-hidden={!active}
-              className={`absolute inset-0 transition-all duration-700 ease-out ${
-                active
-                  ? 'opacity-100 translate-x-0 z-10 pointer-events-auto'
-                  : 'opacity-0 translate-x-4 z-0 pointer-events-none'
-              }`}
-            >
-              <ResilientImage
-                src={slide.image_url}
-                alt={slide.title}
-                className="w-full h-full object-cover"
-                fallbackLabel={slide.title}
-              />
-              <div
-                className="absolute inset-0 bg-gradient-to-r from-[#003B24]/90 via-[#003B24]/65 to-[#003B24]/20"
-                aria-hidden="true"
-              />
-              <div className="absolute inset-0 flex items-center justify-between px-5 pt-4 pb-11 sm:px-10 sm:pb-6 lg:px-14">
-                <div className="max-w-2xl text-white">
-                  <h2 className="font-display text-lg sm:text-2xl lg:text-3xl font-bold leading-tight text-balance mb-1.5 sm:mb-2">
-                    {slide.title}
-                  </h2>
-                  {slide.subtitle ? (
-                    <p className="text-xs sm:text-sm lg:text-base text-white/85 max-w-xl mb-3.5 sm:mb-4 line-clamp-2">
-                      {slide.subtitle}
-                    </p>
-                  ) : null}
-                  {slide.link_url && isSafeHttpOrLocalUrl(slide.link_url) ? (
-                    <button
-                      type="button"
-                      onClick={() => onSlideLink(slide.link_url)}
-                      className="inline-flex items-center gap-2 px-4 py-2 sm:px-5 sm:py-2.5 rounded-lg bg-[#FFD43B] text-[#003B24] font-semibold text-xs sm:text-sm hover:bg-[#ffe066] transition-colors cursor-pointer"
-                    >
-                      <span>{slide.link_text || 'Explore Offer'}</span>
-                      <ArrowRight className="w-4 h-4" aria-hidden="true" />
-                    </button>
-                  ) : null}
-                </div>
-              </div>
-            </div>
-          );
-        })}
+        <video
+          ref={videoRef}
+          src={PROMO_VIDEO_SRC}
+          autoPlay
+          loop
+          playsInline
+          preload="auto"
+          muted={isMuted}
+          onPlay={() => {
+            setIsPlaying(true);
+            setNeedsGesture(false);
+          }}
+          onPause={() => setIsPlaying(false)}
+          className="w-full h-full object-contain bg-[#003B24] block"
+        />
 
-        {count > 1 ? (
-          <>
+        {/* Center Play Prompt if browser blocked unmuted autoplay before first interaction */}
+        {!isPlaying && needsGesture ? (
+          <div className="absolute inset-0 bg-[#003B24]/45 flex items-center justify-center p-4">
             <button
               type="button"
-              onClick={() => setCurrentIndex((prev) => (prev - 1 + count) % count)}
-              className="flex absolute right-13 bottom-3 sm:right-14 sm:bottom-4 z-20 w-8 h-8 rounded-full bg-white/90 text-[#003B24] hover:bg-[#FFD43B] items-center justify-center transition-colors cursor-pointer"
-              aria-label="Previous promotional slide"
+              onClick={handleTogglePlay}
+              className="inline-flex items-center gap-2.5 px-5 py-3 rounded-full bg-[#FFD43B] text-[#003B24] font-display font-bold text-sm sm:text-base shadow-lg hover:bg-white transition-colors cursor-pointer touch-manipulation"
+              aria-label="Play promotional video with sound"
             >
-              <ChevronLeft className="w-4 h-4" />
+              <Play className="w-5 h-5 fill-current" aria-hidden="true" />
+              <span>Play Video</span>
             </button>
-            <button
-              type="button"
-              onClick={() => setCurrentIndex((prev) => (prev + 1) % count)}
-              className="flex absolute right-3.5 bottom-3 sm:right-4 sm:bottom-4 z-20 w-8 h-8 rounded-full bg-white/90 text-[#003B24] hover:bg-[#FFD43B] items-center justify-center transition-colors cursor-pointer"
-              aria-label="Next promotional slide"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-            <div className="absolute bottom-4 left-5 sm:left-10 lg:left-14 z-20 flex items-center gap-2">
-              {promoSlides.map((slide, idx) => (
-                <button
-                  key={slide.id}
-                  type="button"
-                  onClick={() => setCurrentIndex(idx)}
-                  aria-label={`Promo slide ${idx + 1}`}
-                  className={`h-2 rounded-full transition-all cursor-pointer ${
-                    idx === safeIndex ? 'w-6 bg-[#FFD43B]' : 'w-2 bg-white/55 hover:bg-white'
-                  }`}
-                />
-              ))}
-            </div>
-          </>
+          </div>
         ) : null}
+
+        {/* Bottom-Right Controls: Play/Pause & Mute/Unmute (Unmuted by default) */}
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="absolute bottom-3 right-3 sm:bottom-4 sm:right-4 z-20 flex items-center gap-2"
+        >
+          <button
+            type="button"
+            onClick={handleTogglePlay}
+            aria-label={isPlaying ? 'Pause video' : 'Play video'}
+            className="inline-flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#003B24]/85 text-white border border-white/20 hover:bg-[#008A2E] transition-colors cursor-pointer touch-manipulation"
+          >
+            {isPlaying ? (
+              <Pause className="w-4 h-4" aria-hidden="true" />
+            ) : (
+              <Play className="w-4 h-4 fill-current" aria-hidden="true" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleToggleMute}
+            aria-label={isMuted ? 'Unmute video' : 'Mute video'}
+            className={`inline-flex items-center gap-1.5 h-9 sm:h-10 px-3 rounded-full border text-xs font-semibold transition-colors cursor-pointer touch-manipulation ${
+              isMuted
+                ? 'bg-[#003B24]/85 text-white/85 border-white/20 hover:bg-[#003B24]'
+                : 'bg-[#FFD43B] text-[#003B24] border-[#FFD43B] hover:bg-white'
+            }`}
+          >
+            {isMuted ? (
+              <>
+                <VolumeX className="w-4 h-4" aria-hidden="true" />
+                <span className="hidden sm:inline">Muted</span>
+              </>
+            ) : (
+              <>
+                <Volume2 className="w-4 h-4" aria-hidden="true" />
+                <span className="hidden sm:inline">Sound On</span>
+              </>
+            )}
+          </button>
+        </div>
       </div>
     </section>
   );

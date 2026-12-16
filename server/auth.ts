@@ -33,7 +33,7 @@ export function verifySecret(secret: string, storedHash: string): boolean {
   return crypto.timingSafeEqual(keyBuf, derivedBuf);
 }
 
-function timingSafeTextEqual(a: string, b: string): boolean {
+export function timingSafeTextEqual(a: string, b: string): boolean {
   const hashA = crypto.createHash('sha256').update(a).digest();
   const hashB = crypto.createHash('sha256').update(b).digest();
   return crypto.timingSafeEqual(hashA, hashB);

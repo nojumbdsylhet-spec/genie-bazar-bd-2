@@ -660,10 +660,10 @@ export function AdminDashboard({
               <AlertTriangle className="w-5 h-5 text-[#008A2E] shrink-0 mt-0.5" aria-hidden="true" />
               <div className="text-xs leading-relaxed space-y-1">
                 <p className="font-semibold text-sm">
-                  Permanent Cloud Storage Not Connected Yet (Vercel Temporary Mode)
+                  Permanent Supabase Database Not Connected Yet (Vercel Temporary Mode)
                 </p>
                 <p>
-                  To make deleted products, uploaded images, and store edits stay saved permanently across page reloads and visitors on Vercel, connect an <strong>Upstash Redis</strong> database from your Vercel project&apos;s <strong>Storage</strong> tab (which automatically sets <code className="font-mono-num">KV_REST_API_URL</code> and <code className="font-mono-num">KV_REST_API_TOKEN</code>), and set <code className="font-mono-num">ADMIN_EMAIL</code>, <code className="font-mono-num">ADMIN_PASSWORD</code>, and <code className="font-mono-num">WHATSAPP_NUMBER</code> in Vercel Environment Variables.
+                  To permanently save products, orders, customers, uploaded images, and store settings across deployments on Vercel, run <code className="font-mono-num">supabase/schema.sql</code> in your Supabase SQL Editor and add <code className="font-mono-num">SUPABASE_URL</code>, <code className="font-mono-num">SUPABASE_ANON_KEY</code>, and <code className="font-mono-num">SUPABASE_SERVICE_ROLE_KEY</code> in Vercel Environment Variables.
                 </p>
               </div>
             </div>
