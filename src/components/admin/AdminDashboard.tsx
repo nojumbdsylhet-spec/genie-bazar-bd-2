@@ -1,4 +1,5 @@
 import {
+  Activity,
   AlertTriangle,
   ArrowDown,
   ArrowUp,
@@ -25,6 +26,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { formatDateTime, formatPrice } from '../../lib/format.ts';
 import {
   ORDER_STATUSES,
+  type AdminAnalyticsPayload,
   type AdminSettings,
   type AdminStats,
   type Category,
@@ -34,9 +36,11 @@ import {
   type OrderStatus,
   type Product,
   type PromoSlide,
+  type PublicAnalyticsSummary,
   type StorefrontPayload,
 } from '../../types.ts';
 import { ResilientImage } from '../ResilientImage.tsx';
+import { AdminAnalyticsPanel } from './AdminAnalyticsPanel.tsx';
 import { ImageUploadField } from './ImageUploadField.tsx';
 
 interface AdminDashboardProps {
@@ -51,6 +55,7 @@ interface AdminDashboardProps {
 
 type AdminTab =
   | 'overview'
+  | 'analytics'
   | 'orders'
   | 'products'
   | 'stock'
@@ -87,6 +92,11 @@ export function AdminDashboard({
   const [products, setProducts] = useState<Product[]>([]);
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [customers, setCustomers] = useState<CustomerSummary[]>([]);
+  const [analyticsSummary, setAnalyticsSummary] =
+    useState<PublicAnalyticsSummary | null>(null);
+  const [analyticsData, setAnalyticsData] =
+    useState<AdminAnalyticsPayload | null>(null);
+  const [analyticsLoading, setAnalyticsLoading] = useState(false);
 
   // Order filters & selected detail
   const [orderSearch, setOrderSearch] = useState('');
@@ -156,6 +166,9 @@ export function AdminDashboard({
       setProducts(data.products);
       setOrders(data.orders);
       setCustomers(data.customers);
+      if (data.analyticsSummary) {
+        setAnalyticsSummary(data.analyticsSummary as PublicAnalyticsSummary);
+      }
       if (data.persistenceMode === 'ephemeral' || data.persistenceMode === 'persistent') {
         setPersistenceMode(data.persistenceMode);
       }
@@ -166,9 +179,33 @@ export function AdminDashboard({
     }
   }, [apiFetch]);
 
+  const loadAnalytics = useCallback(async () => {
+    setAnalyticsLoading(true);
+    try {
+      const data = (await apiFetch('/api/admin/analytics')) as AdminAnalyticsPayload;
+      setAnalyticsData(data);
+      setAnalyticsSummary(data.summary);
+    } catch (err) {
+      showMsg('err', err instanceof Error ? err.message : 'Failed to load analytics.');
+    } finally {
+      setAnalyticsLoading(false);
+    }
+  }, [apiFetch]);
+
   useEffect(() => {
     loadOverview();
   }, [loadOverview]);
+
+  useEffect(() => {
+    if (tab !== 'analytics') return;
+    loadAnalytics();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        loadAnalytics();
+      }
+    }, 10000);
+    return () => window.clearInterval(timer);
+  }, [tab, loadAnalytics]);
 
   const currency = settings?.currency_symbol || '৳';
 
@@ -543,6 +580,7 @@ export function AdminDashboard({
 
   const navItems: Array<{ id: AdminTab; label: string; icon: typeof LayoutDashboard }> = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+    { id: 'analytics', label: 'Analytics', icon: Activity },
     { id: 'orders', label: 'Orders', icon: ShoppingCart },
     { id: 'products', label: 'Products', icon: Package },
     { id: 'stock', label: 'Stock Levels', icon: Box },
@@ -693,6 +731,51 @@ export function AdminDashboard({
                 </div>
               </div>
 
+              {analyticsSummary ? (
+                <div className="bg-white border border-[#003B24]/12 rounded-xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-4 flex-1">
+                    <div>
+                      <span className="text-xs text-[#003B24]/65">Live Online</span>
+                      <p className="font-mono-num text-lg font-bold text-[#008A2E]">
+                        {analyticsSummary.online_visitors}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-xs text-[#003B24]/65">Today&apos;s Visitors</span>
+                      <p className="font-mono-num text-lg font-bold text-[#003B24]">
+                        {analyticsSummary.today_visitors}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-xs text-[#003B24]/65">Total Unique</span>
+                      <p className="font-mono-num text-lg font-bold text-[#003B24]">
+                        {analyticsSummary.total_unique_visitors}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-xs text-[#003B24]/65">Page Views</span>
+                      <p className="font-mono-num text-lg font-bold text-[#003B24]">
+                        {analyticsSummary.total_page_views}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-xs text-[#003B24]/65">Game Plays</span>
+                      <p className="font-mono-num text-lg font-bold text-[#003B24]">
+                        {analyticsSummary.total_game_plays}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setTab('analytics')}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#EAF7E8] text-[#003B24] text-xs font-semibold hover:bg-[#d5efd1] cursor-pointer shrink-0"
+                  >
+                    <Activity className="w-4 h-4 text-[#008A2E]" aria-hidden="true" />
+                    <span>Open Full Analytics</span>
+                  </button>
+                </div>
+              ) : null}
+
               <div className="bg-white border border-[#003B24]/12 rounded-xl p-6">
                 <div className="flex items-center justify-between mb-4">
                   <h2 className="font-display font-bold text-lg text-[#003B24]">
@@ -749,6 +832,15 @@ export function AdminDashboard({
                 )}
               </div>
             </div>
+          ) : null}
+
+          {/* ANALYTICS TAB */}
+          {!loading && tab === 'analytics' ? (
+            <AdminAnalyticsPanel
+              analytics={analyticsData}
+              loading={analyticsLoading}
+              onRefresh={loadAnalytics}
+            />
           ) : null}
 
           {/* ORDERS TAB */}

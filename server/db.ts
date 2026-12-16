@@ -1,20 +1,29 @@
+import crypto from 'crypto';
 import Database from 'better-sqlite3';
 import fs from 'fs';
 import path from 'path';
 import zlib from 'zlib';
-import type {
-  AdminSettings,
-  AdminStats,
-  Category,
-  CustomerSummary,
-  HeroSlide,
-  OrderItemRecord,
-  OrderRecord,
-  OrderStatus,
-  OrderStatusHistoryEntry,
-  Product,
-  PromoSlide,
-  PublicSettings,
+import {
+  GAMING_ZONE_GAMES,
+  type AdminAnalyticsPayload,
+  type AdminSettings,
+  type AdminStats,
+  type Category,
+  type CustomerSummary,
+  type DailyTrafficPoint,
+  type GameStatRecord,
+  type HeroSlide,
+  type LiveVisitorSession,
+  type OrderItemRecord,
+  type OrderRecord,
+  type OrderStatus,
+  type OrderStatusHistoryEntry,
+  type PageViewBreakdownItem,
+  type Product,
+  type PromoSlide,
+  type PublicAnalyticsSummary,
+  type PublicSettings,
+  type RecentGamePlayItem,
 } from '../src/types.ts';
 
 const DATA_DIR = process.env.VERCEL
@@ -151,6 +160,46 @@ function initSchema(database: Database.Database): void {
       data BLOB NOT NULL,
       created_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS visitor_sessions (
+      session_id TEXT PRIMARY KEY,
+      visitor_id TEXT NOT NULL,
+      first_seen_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL,
+      is_online INTEGER NOT NULL DEFAULT 1,
+      current_view TEXT NOT NULL DEFAULT 'home',
+      current_game TEXT NOT NULL DEFAULT '',
+      device_type TEXT NOT NULL DEFAULT 'desktop'
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_visitor_sessions_visitor_id ON visitor_sessions(visitor_id);
+    CREATE INDEX IF NOT EXISTS idx_visitor_sessions_last_seen ON visitor_sessions(last_seen_at);
+
+    CREATE TABLE IF NOT EXISTS page_views (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      visitor_id TEXT NOT NULL,
+      session_id TEXT NOT NULL,
+      view_name TEXT NOT NULL,
+      path_detail TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_page_views_created_at ON page_views(created_at);
+
+    CREATE TABLE IF NOT EXISTS game_plays (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      visitor_id TEXT NOT NULL,
+      session_id TEXT NOT NULL,
+      game_id TEXT NOT NULL,
+      game_name TEXT NOT NULL,
+      score INTEGER NOT NULL DEFAULT 0,
+      duration_seconds INTEGER NOT NULL DEFAULT 0,
+      completed INTEGER NOT NULL DEFAULT 0,
+      played_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_game_plays_game_id ON game_plays(game_id);
+    CREATE INDEX IF NOT EXISTS idx_game_plays_played_at ON game_plays(played_at);
   `);
 }
 
@@ -901,3 +950,347 @@ export function getAdminStats(): AdminStats {
     total_customers: Number(orderStats.total_customers || 0),
   };
 }
+
+// ================= VISITOR & GAME ANALYTICS =================
+
+function formatVisitorCode(visitorId: string): string {
+  const hash = crypto
+    .createHash('sha256')
+    .update(visitorId)
+    .digest('hex')
+    .slice(0, 6)
+    .toUpperCase();
+  return `GB-${hash}`;
+}
+
+function getAnalyticsBoundaries(): {
+  onlineCutoff: string;
+  todayStart: string;
+  weekStart: string;
+  monthStart: string;
+} {
+  const now = new Date();
+  const onlineCutoff = new Date(now.getTime() - 60 * 1000).toISOString();
+
+  // Compute midnight in Bangladesh Standard Time (UTC+6)
+  const bstOffsetMs = 6 * 60 * 60 * 1000;
+  const bstNow = new Date(now.getTime() + bstOffsetMs);
+  const bstMidnight = Date.UTC(
+    bstNow.getUTCFullYear(),
+    bstNow.getUTCMonth(),
+    bstNow.getUTCDate()
+  );
+  const todayStart = new Date(bstMidnight - bstOffsetMs).toISOString();
+  const weekStart = new Date(bstMidnight - 6 * 24 * 60 * 60 * 1000 - bstOffsetMs).toISOString();
+  const monthStart = new Date(bstMidnight - 29 * 24 * 60 * 60 * 1000 - bstOffsetMs).toISOString();
+
+  return { onlineCutoff, todayStart, weekStart, monthStart };
+}
+
+export function recordVisitorHeartbeat(params: {
+  visitorId: string;
+  sessionId: string;
+  currentView: string;
+  currentGame: string;
+  deviceType: string;
+  isOnline: boolean;
+}): void {
+  const now = new Date().toISOString();
+  db.prepare(
+    `INSERT INTO visitor_sessions (
+      session_id, visitor_id, first_seen_at, last_seen_at, is_online, current_view, current_game, device_type
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(session_id) DO UPDATE SET
+      last_seen_at = excluded.last_seen_at,
+      is_online = excluded.is_online,
+      current_view = excluded.current_view,
+      current_game = excluded.current_game,
+      device_type = excluded.device_type`
+  ).run(
+    params.sessionId,
+    params.visitorId,
+    now,
+    now,
+    params.isOnline ? 1 : 0,
+    params.currentView,
+    params.currentGame,
+    params.deviceType
+  );
+}
+
+export function recordPageView(params: {
+  visitorId: string;
+  sessionId: string;
+  viewName: string;
+  pathDetail: string;
+  deviceType: string;
+}): void {
+  const now = new Date().toISOString();
+  const tx = db.transaction(() => {
+    recordVisitorHeartbeat({
+      visitorId: params.visitorId,
+      sessionId: params.sessionId,
+      currentView: params.viewName,
+      currentGame: params.viewName === 'gaming' ? params.pathDetail : '',
+      deviceType: params.deviceType,
+      isOnline: true,
+    });
+    db.prepare(
+      `INSERT INTO page_views (visitor_id, session_id, view_name, path_detail, created_at)
+       VALUES (?, ?, ?, ?, ?)`
+    ).run(params.visitorId, params.sessionId, params.viewName, params.pathDetail, now);
+  });
+  tx();
+}
+
+export function recordGamePlay(params: {
+  visitorId: string;
+  sessionId: string;
+  gameId: string;
+  gameName: string;
+  score: number;
+  durationSeconds: number;
+  completed: boolean;
+  deviceType: string;
+}): void {
+  const now = new Date().toISOString();
+  const tx = db.transaction(() => {
+    recordVisitorHeartbeat({
+      visitorId: params.visitorId,
+      sessionId: params.sessionId,
+      currentView: 'gaming',
+      currentGame: params.gameName,
+      deviceType: params.deviceType,
+      isOnline: true,
+    });
+    db.prepare(
+      `INSERT INTO game_plays (
+        visitor_id, session_id, game_id, game_name, score, duration_seconds, completed, played_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      params.visitorId,
+      params.sessionId,
+      params.gameId,
+      params.gameName,
+      Math.max(0, Math.floor(params.score)),
+      Math.max(0, Math.floor(params.durationSeconds)),
+      params.completed ? 1 : 0,
+      now
+    );
+  });
+  tx();
+}
+
+export function getPublicAnalyticsSummary(): PublicAnalyticsSummary {
+  const { onlineCutoff, todayStart, weekStart, monthStart } = getAnalyticsBoundaries();
+
+  const onlineRow = db
+    .prepare(
+      `SELECT COUNT(DISTINCT visitor_id) AS c
+       FROM visitor_sessions
+       WHERE is_online = 1 AND last_seen_at >= ?`
+    )
+    .get(onlineCutoff) as { c: number };
+
+  const totalUniqueRow = db
+    .prepare('SELECT COUNT(DISTINCT visitor_id) AS c FROM visitor_sessions')
+    .get() as { c: number };
+
+  const todayRow = db
+    .prepare(
+      'SELECT COUNT(DISTINCT visitor_id) AS c FROM visitor_sessions WHERE last_seen_at >= ?'
+    )
+    .get(todayStart) as { c: number };
+
+  const weekRow = db
+    .prepare(
+      'SELECT COUNT(DISTINCT visitor_id) AS c FROM visitor_sessions WHERE last_seen_at >= ?'
+    )
+    .get(weekStart) as { c: number };
+
+  const monthRow = db
+    .prepare(
+      'SELECT COUNT(DISTINCT visitor_id) AS c FROM visitor_sessions WHERE last_seen_at >= ?'
+    )
+    .get(monthStart) as { c: number };
+
+  const totalViewsRow = db
+    .prepare('SELECT COUNT(*) AS c FROM page_views')
+    .get() as { c: number };
+
+  const todayViewsRow = db
+    .prepare('SELECT COUNT(*) AS c FROM page_views WHERE created_at >= ?')
+    .get(todayStart) as { c: number };
+
+  const totalGamesRow = db
+    .prepare('SELECT COUNT(*) AS c FROM game_plays')
+    .get() as { c: number };
+
+  return {
+    online_visitors: Number(onlineRow.c || 0),
+    total_unique_visitors: Number(totalUniqueRow.c || 0),
+    today_visitors: Number(todayRow.c || 0),
+    weekly_visitors: Number(weekRow.c || 0),
+    monthly_visitors: Number(monthRow.c || 0),
+    total_page_views: Number(totalViewsRow.c || 0),
+    today_page_views: Number(todayViewsRow.c || 0),
+    total_game_plays: Number(totalGamesRow.c || 0),
+  };
+}
+
+export function getAdminAnalytics(): AdminAnalyticsPayload {
+  const summary = getPublicAnalyticsSummary();
+  const { onlineCutoff } = getAnalyticsBoundaries();
+
+  const activeRows = db
+    .prepare(
+      `SELECT session_id, visitor_id, current_view, current_game, device_type, first_seen_at, last_seen_at
+       FROM visitor_sessions
+       WHERE is_online = 1 AND last_seen_at >= ?
+       ORDER BY last_seen_at DESC
+       LIMIT 50`
+    )
+    .all(onlineCutoff) as Array<Record<string, unknown>>;
+
+  const active_sessions: LiveVisitorSession[] = activeRows.map((r) => ({
+    session_id: String(r.session_id),
+    visitor_code: formatVisitorCode(String(r.visitor_id)),
+    current_view: String(r.current_view || 'home'),
+    current_game: String(r.current_game || ''),
+    device_type: String(r.device_type || 'desktop'),
+    first_seen_at: String(r.first_seen_at),
+    last_seen_at: String(r.last_seen_at),
+  }));
+
+  const rawGameStats = db
+    .prepare(
+      `SELECT
+         game_id,
+         COUNT(*) AS total_plays,
+         COUNT(DISTINCT visitor_id) AS unique_players,
+         COALESCE(MAX(score), 0) AS high_score,
+         COALESCE(AVG(duration_seconds), 0) AS avg_duration_seconds,
+         MAX(played_at) AS last_played_at
+       FROM game_plays
+       GROUP BY game_id`
+    )
+    .all() as Array<Record<string, unknown>>;
+
+  const activePlayersRows = db
+    .prepare(
+      `SELECT current_game, COUNT(DISTINCT visitor_id) AS c
+       FROM visitor_sessions
+       WHERE is_online = 1 AND last_seen_at >= ? AND current_game != ''
+       GROUP BY current_game`
+    )
+    .all(onlineCutoff) as Array<Record<string, unknown>>;
+
+  const activeByGameName = new Map<string, number>();
+  for (const row of activePlayersRows) {
+    activeByGameName.set(String(row.current_game), Number(row.c || 0));
+  }
+
+  const statsByGameId = new Map<string, Record<string, unknown>>();
+  for (const row of rawGameStats) {
+    statsByGameId.set(String(row.game_id), row);
+  }
+
+  const game_stats: GameStatRecord[] = GAMING_ZONE_GAMES.map((g) => {
+    const r = statsByGameId.get(g.id);
+    return {
+      game_id: g.id,
+      game_name: g.name,
+      total_plays: Number(r?.total_plays || 0),
+      unique_players: Number(r?.unique_players || 0),
+      high_score: Number(r?.high_score || 0),
+      avg_duration_seconds: Math.round(Number(r?.avg_duration_seconds || 0)),
+      active_players: activeByGameName.get(g.name) || activeByGameName.get(g.id) || 0,
+      last_played_at: r?.last_played_at ? String(r.last_played_at) : null,
+    };
+  });
+
+  const pageRows = db
+    .prepare(
+      `SELECT
+         view_name,
+         COUNT(*) AS views,
+         COUNT(DISTINCT visitor_id) AS unique_visitors
+       FROM page_views
+       GROUP BY view_name
+       ORDER BY views DESC`
+    )
+    .all() as Array<Record<string, unknown>>;
+
+  const page_breakdown: PageViewBreakdownItem[] = pageRows.map((r) => ({
+    view_name: String(r.view_name),
+    views: Number(r.views || 0),
+    unique_visitors: Number(r.unique_visitors || 0),
+  }));
+
+  // Build last 7 days traffic points in BST (UTC+6)
+  const daily_traffic: DailyTrafficPoint[] = [];
+  const bstOffsetMs = 6 * 60 * 60 * 1000;
+  const nowBst = new Date(Date.now() + bstOffsetMs);
+  for (let offset = 6; offset >= 0; offset -= 1) {
+    const dayUtc = Date.UTC(
+      nowBst.getUTCFullYear(),
+      nowBst.getUTCMonth(),
+      nowBst.getUTCDate() - offset
+    );
+    const dayStart = new Date(dayUtc - bstOffsetMs).toISOString();
+    const dayEnd = new Date(dayUtc + 24 * 60 * 60 * 1000 - bstOffsetMs).toISOString();
+    const labelDate = new Date(dayUtc).toISOString().slice(0, 10);
+
+    const vRow = db
+      .prepare(
+        'SELECT COUNT(DISTINCT visitor_id) AS c FROM visitor_sessions WHERE last_seen_at >= ? AND last_seen_at < ?'
+      )
+      .get(dayStart, dayEnd) as { c: number };
+    const pvRow = db
+      .prepare(
+        'SELECT COUNT(*) AS c FROM page_views WHERE created_at >= ? AND created_at < ?'
+      )
+      .get(dayStart, dayEnd) as { c: number };
+    const gpRow = db
+      .prepare(
+        'SELECT COUNT(*) AS c FROM game_plays WHERE played_at >= ? AND played_at < ?'
+      )
+      .get(dayStart, dayEnd) as { c: number };
+
+    daily_traffic.push({
+      date: labelDate,
+      visitors: Number(vRow.c || 0),
+      page_views: Number(pvRow.c || 0),
+      game_plays: Number(gpRow.c || 0),
+    });
+  }
+
+  const recentPlayRows = db
+    .prepare(
+      `SELECT id, visitor_id, game_id, game_name, score, duration_seconds, played_at
+       FROM game_plays
+       ORDER BY id DESC
+       LIMIT 15`
+    )
+    .all() as Array<Record<string, unknown>>;
+
+  const recent_game_plays: RecentGamePlayItem[] = recentPlayRows.map((r) => ({
+    id: Number(r.id),
+    visitor_code: formatVisitorCode(String(r.visitor_id)),
+    game_id: String(r.game_id),
+    game_name: String(r.game_name),
+    score: Number(r.score || 0),
+    duration_seconds: Number(r.duration_seconds || 0),
+    played_at: String(r.played_at),
+  }));
+
+  return {
+    summary,
+    active_sessions,
+    game_stats,
+    page_breakdown,
+    daily_traffic,
+    recent_game_plays,
+  };
+}
+

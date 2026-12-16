@@ -1,17 +1,88 @@
 // server/app.ts
-import crypto2 from "crypto";
+import crypto3 from "crypto";
 import "dotenv/config";
 import express from "express";
 import multer from "multer";
 
 // server/auth.ts
-import crypto from "crypto";
+import crypto2 from "crypto";
 
 // server/db.ts
+import crypto from "crypto";
 import Database from "better-sqlite3";
 import fs from "fs";
 import path from "path";
 import zlib from "zlib";
+
+// src/types.ts
+var ORDER_STATUSES = [
+  "Pending",
+  "Confirmed",
+  "Processing",
+  "Shipped",
+  "Delivered",
+  "Cancelled"
+];
+var GAMING_ZONE_GAMES = [
+  {
+    id: "snake",
+    name: "Snake Classic",
+    genre: "Arcade",
+    description: "Steer the emerald serpent to collect golden fruit without hitting walls or your own tail.",
+    controlsHint: "Arrow Keys, WASD, or On-Screen Pad"
+  },
+  {
+    id: "brick-breaker",
+    name: "Brick Breaker",
+    genre: "Arcade",
+    description: "Bounce the energy orb with your paddle to clear all emerald and gold brick tiers.",
+    controlsHint: "Mouse, Touch Drag, or Left/Right Arrows"
+  },
+  {
+    id: "2048",
+    name: "2048 Slide",
+    genre: "Puzzle",
+    description: "Slide and merge matching numbered tiles across the 4x4 grid to forge the 2048 tile.",
+    controlsHint: "Arrow Keys, Swipe, or Direction Buttons"
+  },
+  {
+    id: "flappy-genie",
+    name: "Genie Hop",
+    genre: "Reflex",
+    description: "Time every tap to glide safely between stacked emerald pillars and beat your best streak.",
+    controlsHint: "Space, Click, or Tap Anywhere"
+  },
+  {
+    id: "memory-match",
+    name: "Memory Match",
+    genre: "Brain",
+    description: "Flip cards and match all 8 pairs in the fewest moves and shortest time.",
+    controlsHint: "Click or Tap Any Card"
+  },
+  {
+    id: "tic-tac-toe",
+    name: "Tic-Tac-Toe AI",
+    genre: "Strategy",
+    description: "Challenge an adaptive tactical bot or switch to local 2-player mode on the same device.",
+    controlsHint: "Click or Tap Any Open Square"
+  },
+  {
+    id: "whack-a-mole",
+    name: "Whack-a-Target",
+    genre: "Reflex",
+    description: "Strike popping gold targets inside the 3x3 arena before the 30-second clock expires.",
+    controlsHint: "Click or Tap Active Targets"
+  },
+  {
+    id: "space-shooter",
+    name: "Space Defender",
+    genre: "Action",
+    description: "Pilot the Genie starfighter, dodge incoming meteors, and blast enemy squadrons.",
+    controlsHint: "Arrow Keys / Touch Controls + Auto or Space Fire"
+  }
+];
+
+// server/db.ts
 var DATA_DIR = process.env.VERCEL ? path.resolve("/tmp", "geniebazar-data") : path.resolve(process.cwd(), "data");
 var UPLOADS_DIR = path.resolve(DATA_DIR, "uploads");
 if (!fs.existsSync(DATA_DIR)) {
@@ -140,6 +211,46 @@ function initSchema(database) {
       data BLOB NOT NULL,
       created_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS visitor_sessions (
+      session_id TEXT PRIMARY KEY,
+      visitor_id TEXT NOT NULL,
+      first_seen_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL,
+      is_online INTEGER NOT NULL DEFAULT 1,
+      current_view TEXT NOT NULL DEFAULT 'home',
+      current_game TEXT NOT NULL DEFAULT '',
+      device_type TEXT NOT NULL DEFAULT 'desktop'
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_visitor_sessions_visitor_id ON visitor_sessions(visitor_id);
+    CREATE INDEX IF NOT EXISTS idx_visitor_sessions_last_seen ON visitor_sessions(last_seen_at);
+
+    CREATE TABLE IF NOT EXISTS page_views (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      visitor_id TEXT NOT NULL,
+      session_id TEXT NOT NULL,
+      view_name TEXT NOT NULL,
+      path_detail TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_page_views_created_at ON page_views(created_at);
+
+    CREATE TABLE IF NOT EXISTS game_plays (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      visitor_id TEXT NOT NULL,
+      session_id TEXT NOT NULL,
+      game_id TEXT NOT NULL,
+      game_name TEXT NOT NULL,
+      score INTEGER NOT NULL DEFAULT 0,
+      duration_seconds INTEGER NOT NULL DEFAULT 0,
+      completed INTEGER NOT NULL DEFAULT 0,
+      played_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_game_plays_game_id ON game_plays(game_id);
+    CREATE INDEX IF NOT EXISTS idx_game_plays_played_at ON game_plays(played_at);
   `);
 }
 var db = new Database(DB_PATH);
@@ -735,20 +846,262 @@ function getAdminStats() {
     total_customers: Number(orderStats.total_customers || 0)
   };
 }
+function formatVisitorCode(visitorId) {
+  const hash = crypto.createHash("sha256").update(visitorId).digest("hex").slice(0, 6).toUpperCase();
+  return `GB-${hash}`;
+}
+function getAnalyticsBoundaries() {
+  const now = /* @__PURE__ */ new Date();
+  const onlineCutoff = new Date(now.getTime() - 60 * 1e3).toISOString();
+  const bstOffsetMs = 6 * 60 * 60 * 1e3;
+  const bstNow = new Date(now.getTime() + bstOffsetMs);
+  const bstMidnight = Date.UTC(
+    bstNow.getUTCFullYear(),
+    bstNow.getUTCMonth(),
+    bstNow.getUTCDate()
+  );
+  const todayStart = new Date(bstMidnight - bstOffsetMs).toISOString();
+  const weekStart = new Date(bstMidnight - 6 * 24 * 60 * 60 * 1e3 - bstOffsetMs).toISOString();
+  const monthStart = new Date(bstMidnight - 29 * 24 * 60 * 60 * 1e3 - bstOffsetMs).toISOString();
+  return { onlineCutoff, todayStart, weekStart, monthStart };
+}
+function recordVisitorHeartbeat(params) {
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  db.prepare(
+    `INSERT INTO visitor_sessions (
+      session_id, visitor_id, first_seen_at, last_seen_at, is_online, current_view, current_game, device_type
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(session_id) DO UPDATE SET
+      last_seen_at = excluded.last_seen_at,
+      is_online = excluded.is_online,
+      current_view = excluded.current_view,
+      current_game = excluded.current_game,
+      device_type = excluded.device_type`
+  ).run(
+    params.sessionId,
+    params.visitorId,
+    now,
+    now,
+    params.isOnline ? 1 : 0,
+    params.currentView,
+    params.currentGame,
+    params.deviceType
+  );
+}
+function recordPageView(params) {
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const tx = db.transaction(() => {
+    recordVisitorHeartbeat({
+      visitorId: params.visitorId,
+      sessionId: params.sessionId,
+      currentView: params.viewName,
+      currentGame: params.viewName === "gaming" ? params.pathDetail : "",
+      deviceType: params.deviceType,
+      isOnline: true
+    });
+    db.prepare(
+      `INSERT INTO page_views (visitor_id, session_id, view_name, path_detail, created_at)
+       VALUES (?, ?, ?, ?, ?)`
+    ).run(params.visitorId, params.sessionId, params.viewName, params.pathDetail, now);
+  });
+  tx();
+}
+function recordGamePlay(params) {
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const tx = db.transaction(() => {
+    recordVisitorHeartbeat({
+      visitorId: params.visitorId,
+      sessionId: params.sessionId,
+      currentView: "gaming",
+      currentGame: params.gameName,
+      deviceType: params.deviceType,
+      isOnline: true
+    });
+    db.prepare(
+      `INSERT INTO game_plays (
+        visitor_id, session_id, game_id, game_name, score, duration_seconds, completed, played_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      params.visitorId,
+      params.sessionId,
+      params.gameId,
+      params.gameName,
+      Math.max(0, Math.floor(params.score)),
+      Math.max(0, Math.floor(params.durationSeconds)),
+      params.completed ? 1 : 0,
+      now
+    );
+  });
+  tx();
+}
+function getPublicAnalyticsSummary() {
+  const { onlineCutoff, todayStart, weekStart, monthStart } = getAnalyticsBoundaries();
+  const onlineRow = db.prepare(
+    `SELECT COUNT(DISTINCT visitor_id) AS c
+       FROM visitor_sessions
+       WHERE is_online = 1 AND last_seen_at >= ?`
+  ).get(onlineCutoff);
+  const totalUniqueRow = db.prepare("SELECT COUNT(DISTINCT visitor_id) AS c FROM visitor_sessions").get();
+  const todayRow = db.prepare(
+    "SELECT COUNT(DISTINCT visitor_id) AS c FROM visitor_sessions WHERE last_seen_at >= ?"
+  ).get(todayStart);
+  const weekRow = db.prepare(
+    "SELECT COUNT(DISTINCT visitor_id) AS c FROM visitor_sessions WHERE last_seen_at >= ?"
+  ).get(weekStart);
+  const monthRow = db.prepare(
+    "SELECT COUNT(DISTINCT visitor_id) AS c FROM visitor_sessions WHERE last_seen_at >= ?"
+  ).get(monthStart);
+  const totalViewsRow = db.prepare("SELECT COUNT(*) AS c FROM page_views").get();
+  const todayViewsRow = db.prepare("SELECT COUNT(*) AS c FROM page_views WHERE created_at >= ?").get(todayStart);
+  const totalGamesRow = db.prepare("SELECT COUNT(*) AS c FROM game_plays").get();
+  return {
+    online_visitors: Number(onlineRow.c || 0),
+    total_unique_visitors: Number(totalUniqueRow.c || 0),
+    today_visitors: Number(todayRow.c || 0),
+    weekly_visitors: Number(weekRow.c || 0),
+    monthly_visitors: Number(monthRow.c || 0),
+    total_page_views: Number(totalViewsRow.c || 0),
+    today_page_views: Number(todayViewsRow.c || 0),
+    total_game_plays: Number(totalGamesRow.c || 0)
+  };
+}
+function getAdminAnalytics() {
+  const summary = getPublicAnalyticsSummary();
+  const { onlineCutoff } = getAnalyticsBoundaries();
+  const activeRows = db.prepare(
+    `SELECT session_id, visitor_id, current_view, current_game, device_type, first_seen_at, last_seen_at
+       FROM visitor_sessions
+       WHERE is_online = 1 AND last_seen_at >= ?
+       ORDER BY last_seen_at DESC
+       LIMIT 50`
+  ).all(onlineCutoff);
+  const active_sessions = activeRows.map((r) => ({
+    session_id: String(r.session_id),
+    visitor_code: formatVisitorCode(String(r.visitor_id)),
+    current_view: String(r.current_view || "home"),
+    current_game: String(r.current_game || ""),
+    device_type: String(r.device_type || "desktop"),
+    first_seen_at: String(r.first_seen_at),
+    last_seen_at: String(r.last_seen_at)
+  }));
+  const rawGameStats = db.prepare(
+    `SELECT
+         game_id,
+         COUNT(*) AS total_plays,
+         COUNT(DISTINCT visitor_id) AS unique_players,
+         COALESCE(MAX(score), 0) AS high_score,
+         COALESCE(AVG(duration_seconds), 0) AS avg_duration_seconds,
+         MAX(played_at) AS last_played_at
+       FROM game_plays
+       GROUP BY game_id`
+  ).all();
+  const activePlayersRows = db.prepare(
+    `SELECT current_game, COUNT(DISTINCT visitor_id) AS c
+       FROM visitor_sessions
+       WHERE is_online = 1 AND last_seen_at >= ? AND current_game != ''
+       GROUP BY current_game`
+  ).all(onlineCutoff);
+  const activeByGameName = /* @__PURE__ */ new Map();
+  for (const row of activePlayersRows) {
+    activeByGameName.set(String(row.current_game), Number(row.c || 0));
+  }
+  const statsByGameId = /* @__PURE__ */ new Map();
+  for (const row of rawGameStats) {
+    statsByGameId.set(String(row.game_id), row);
+  }
+  const game_stats = GAMING_ZONE_GAMES.map((g) => {
+    const r = statsByGameId.get(g.id);
+    return {
+      game_id: g.id,
+      game_name: g.name,
+      total_plays: Number(r?.total_plays || 0),
+      unique_players: Number(r?.unique_players || 0),
+      high_score: Number(r?.high_score || 0),
+      avg_duration_seconds: Math.round(Number(r?.avg_duration_seconds || 0)),
+      active_players: activeByGameName.get(g.name) || activeByGameName.get(g.id) || 0,
+      last_played_at: r?.last_played_at ? String(r.last_played_at) : null
+    };
+  });
+  const pageRows = db.prepare(
+    `SELECT
+         view_name,
+         COUNT(*) AS views,
+         COUNT(DISTINCT visitor_id) AS unique_visitors
+       FROM page_views
+       GROUP BY view_name
+       ORDER BY views DESC`
+  ).all();
+  const page_breakdown = pageRows.map((r) => ({
+    view_name: String(r.view_name),
+    views: Number(r.views || 0),
+    unique_visitors: Number(r.unique_visitors || 0)
+  }));
+  const daily_traffic = [];
+  const bstOffsetMs = 6 * 60 * 60 * 1e3;
+  const nowBst = new Date(Date.now() + bstOffsetMs);
+  for (let offset = 6; offset >= 0; offset -= 1) {
+    const dayUtc = Date.UTC(
+      nowBst.getUTCFullYear(),
+      nowBst.getUTCMonth(),
+      nowBst.getUTCDate() - offset
+    );
+    const dayStart = new Date(dayUtc - bstOffsetMs).toISOString();
+    const dayEnd = new Date(dayUtc + 24 * 60 * 60 * 1e3 - bstOffsetMs).toISOString();
+    const labelDate = new Date(dayUtc).toISOString().slice(0, 10);
+    const vRow = db.prepare(
+      "SELECT COUNT(DISTINCT visitor_id) AS c FROM visitor_sessions WHERE last_seen_at >= ? AND last_seen_at < ?"
+    ).get(dayStart, dayEnd);
+    const pvRow = db.prepare(
+      "SELECT COUNT(*) AS c FROM page_views WHERE created_at >= ? AND created_at < ?"
+    ).get(dayStart, dayEnd);
+    const gpRow = db.prepare(
+      "SELECT COUNT(*) AS c FROM game_plays WHERE played_at >= ? AND played_at < ?"
+    ).get(dayStart, dayEnd);
+    daily_traffic.push({
+      date: labelDate,
+      visitors: Number(vRow.c || 0),
+      page_views: Number(pvRow.c || 0),
+      game_plays: Number(gpRow.c || 0)
+    });
+  }
+  const recentPlayRows = db.prepare(
+    `SELECT id, visitor_id, game_id, game_name, score, duration_seconds, played_at
+       FROM game_plays
+       ORDER BY id DESC
+       LIMIT 15`
+  ).all();
+  const recent_game_plays = recentPlayRows.map((r) => ({
+    id: Number(r.id),
+    visitor_code: formatVisitorCode(String(r.visitor_id)),
+    game_id: String(r.game_id),
+    game_name: String(r.game_name),
+    score: Number(r.score || 0),
+    duration_seconds: Number(r.duration_seconds || 0),
+    played_at: String(r.played_at)
+  }));
+  return {
+    summary,
+    active_sessions,
+    game_stats,
+    page_breakdown,
+    daily_traffic,
+    recent_game_plays
+  };
+}
 
 // server/auth.ts
-var RUNTIME_SESSION_SECRET = crypto.randomBytes(32).toString("hex");
+var RUNTIME_SESSION_SECRET = crypto2.randomBytes(32).toString("hex");
 function getSessionSecret() {
   const envSecret = process.env.SESSION_SECRET?.trim();
   if (envSecret) return envSecret;
   if (isEnvAdminConfigured()) {
-    return crypto.createHmac("sha256", "genie-bazar-env-session").update(`${process.env.ADMIN_EMAIL.trim()}:${process.env.ADMIN_PASSWORD.trim()}`).digest("hex");
+    return crypto2.createHmac("sha256", "genie-bazar-env-session").update(`${process.env.ADMIN_EMAIL.trim()}:${process.env.ADMIN_PASSWORD.trim()}`).digest("hex");
   }
   return RUNTIME_SESSION_SECRET;
 }
 function hashSecret(secret) {
-  const salt = crypto.randomBytes(16).toString("hex");
-  const derived = crypto.scryptSync(secret, salt, 64).toString("hex");
+  const salt = crypto2.randomBytes(16).toString("hex");
+  const derived = crypto2.scryptSync(secret, salt, 64).toString("hex");
   return `${salt}:${derived}`;
 }
 function verifySecret(secret, storedHash) {
@@ -757,14 +1110,14 @@ function verifySecret(secret, storedHash) {
   const [salt, keyHex] = parts;
   if (!salt || !keyHex) return false;
   const keyBuf = Buffer.from(keyHex, "hex");
-  const derivedBuf = crypto.scryptSync(secret, salt, 64);
+  const derivedBuf = crypto2.scryptSync(secret, salt, 64);
   if (keyBuf.length !== derivedBuf.length) return false;
-  return crypto.timingSafeEqual(keyBuf, derivedBuf);
+  return crypto2.timingSafeEqual(keyBuf, derivedBuf);
 }
 function timingSafeTextEqual(a, b) {
-  const hashA = crypto.createHash("sha256").update(a).digest();
-  const hashB = crypto.createHash("sha256").update(b).digest();
-  return crypto.timingSafeEqual(hashA, hashB);
+  const hashA = crypto2.createHash("sha256").update(a).digest();
+  const hashB = crypto2.createHash("sha256").update(b).digest();
+  return crypto2.timingSafeEqual(hashA, hashB);
 }
 function isEnvAdminConfigured() {
   return Boolean(process.env.ADMIN_EMAIL?.trim() && process.env.ADMIN_PASSWORD?.trim());
@@ -778,14 +1131,14 @@ function needsAdminBootstrap() {
 }
 function signSessionToken(payload) {
   const encoded = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
-  const sig = crypto.createHmac("sha256", getSessionSecret()).update(encoded).digest("base64url");
+  const sig = crypto2.createHmac("sha256", getSessionSecret()).update(encoded).digest("base64url");
   return `${encoded}.${sig}`;
 }
 function verifySessionToken(token) {
   const parts = token.split(".");
   if (parts.length !== 2) return null;
   const [encoded, sig] = parts;
-  const expectedSig = crypto.createHmac("sha256", getSessionSecret()).update(encoded).digest("base64url");
+  const expectedSig = crypto2.createHmac("sha256", getSessionSecret()).update(encoded).digest("base64url");
   if (!timingSafeTextEqual(sig, expectedSig)) return null;
   try {
     const parsed = JSON.parse(
@@ -800,7 +1153,7 @@ function verifySessionToken(token) {
   }
 }
 function generateRecoveryKey() {
-  return crypto.randomBytes(12).toString("hex").toUpperCase().match(/.{1,4}/g).join("-");
+  return crypto2.randomBytes(12).toString("hex").toUpperCase().match(/.{1,4}/g).join("-");
 }
 function bootstrapFirstAdmin(email, password) {
   if (!needsAdminBootstrap()) {
@@ -869,8 +1222,8 @@ function startPasswordReset(email, recoveryKey) {
   if (!envResetMatches && !dbResetMatches) {
     return null;
   }
-  const rawResetToken = crypto.randomBytes(24).toString("hex");
-  const tokenHash = crypto.createHash("sha256").update(rawResetToken).digest("hex");
+  const rawResetToken = crypto2.randomBytes(24).toString("hex");
+  const tokenHash = crypto2.createHash("sha256").update(rawResetToken).digest("hex");
   const now = /* @__PURE__ */ new Date();
   const expires = new Date(now.getTime() + 15 * 60 * 1e3);
   getDb().prepare(
@@ -883,7 +1236,7 @@ function completePasswordReset(email, resetToken, newPassword) {
   const database = getDb();
   const admin = database.prepare("SELECT * FROM admins WHERE LOWER(email) = ?").get(normalizedEmail);
   if (!admin) return false;
-  const tokenHash = crypto.createHash("sha256").update(resetToken.trim()).digest("hex");
+  const tokenHash = crypto2.createHash("sha256").update(resetToken.trim()).digest("hex");
   const resetRow = database.prepare(
     `SELECT * FROM password_resets
        WHERE admin_id = ? AND token_hash = ? AND used = 0
@@ -960,20 +1313,24 @@ function requireAdmin(req, res, next) {
 }
 
 // server/app.ts
+import { EventEmitter } from "events";
 import path2 from "path";
 import fs2 from "fs";
-
-// src/types.ts
-var ORDER_STATUSES = [
-  "Pending",
-  "Confirmed",
-  "Processing",
-  "Shipped",
-  "Delivered",
-  "Cancelled"
-];
-
-// server/app.ts
+var analyticsEvents = new EventEmitter();
+analyticsEvents.setMaxListeners(100);
+function cleanAnalyticsId(raw) {
+  if (typeof raw !== "string") return "";
+  const cleaned = raw.trim().replace(/[^a-zA-Z0-9_-]/g, "");
+  return cleaned.slice(0, 64);
+}
+function cleanAnalyticsText(raw, maxLen = 64) {
+  if (typeof raw !== "string") return "";
+  return raw.trim().slice(0, maxLen);
+}
+function cleanDeviceType(raw) {
+  if (raw === "mobile" || raw === "tablet") return raw;
+  return "desktop";
+}
 function sanitizeLinkUrl(raw, allowAnchor = true) {
   if (typeof raw !== "string") return "";
   const trimmed = raw.trim();
@@ -1012,7 +1369,7 @@ function generateOrderCode() {
   const now = /* @__PURE__ */ new Date();
   const yy = String(now.getFullYear()).slice(-2);
   const mm = String(now.getMonth() + 1).padStart(2, "0");
-  const suffix = crypto2.randomInt(1e3, 9999);
+  const suffix = crypto3.randomInt(1e3, 9999);
   return `GB-${yy}${mm}-${suffix}`;
 }
 function createApp() {
@@ -1041,7 +1398,7 @@ function createApp() {
     res.send(asset.data);
   });
   app2.use("/api", async (req, _res, next) => {
-    if (req.path === "/health" || req.path.startsWith("/media/")) {
+    if (req.path === "/health" || req.path.startsWith("/media/") || req.path === "/analytics/stream") {
       next();
       return;
     }
@@ -1051,6 +1408,133 @@ function createApp() {
     } catch (err) {
       next(err);
     }
+  });
+  const broadcastAnalytics = () => {
+    try {
+      const summary = getPublicAnalyticsSummary();
+      analyticsEvents.emit("update", summary);
+    } catch {
+    }
+  };
+  app2.get("/api/analytics/public", (_req, res) => {
+    res.json({ summary: getPublicAnalyticsSummary() });
+  });
+  app2.get("/api/analytics/stream", (req, res) => {
+    if (process.env.VERCEL) {
+      res.status(204).end();
+      return;
+    }
+    res.setHeader("Content-Type", "text/event-stream");
+    res.setHeader("Cache-Control", "no-cache, no-transform");
+    res.setHeader("Connection", "keep-alive");
+    res.flushHeaders?.();
+    const sendSummary = (summary = getPublicAnalyticsSummary()) => {
+      res.write(`event: summary
+data: ${JSON.stringify(summary)}
+
+`);
+    };
+    sendSummary();
+    const onUpdate = (summary) => {
+      sendSummary(summary);
+    };
+    analyticsEvents.on("update", onUpdate);
+    const keepAlive = setInterval(() => {
+      res.write(": keepalive\n\n");
+    }, 25e3);
+    req.on("close", () => {
+      clearInterval(keepAlive);
+      analyticsEvents.off("update", onUpdate);
+    });
+  });
+  app2.post(
+    "/api/analytics/heartbeat",
+    express.text({ type: "text/plain", limit: "32kb" }),
+    async (req, res) => {
+      let body = {};
+      if (typeof req.body === "string") {
+        try {
+          body = JSON.parse(req.body);
+        } catch {
+          body = {};
+        }
+      } else if (req.body && typeof req.body === "object") {
+        body = req.body;
+      }
+      const visitorId = cleanAnalyticsId(body.visitor_id);
+      const sessionId = cleanAnalyticsId(body.session_id);
+      if (!visitorId || !sessionId) {
+        res.status(400).json({ error: "Invalid visitor session." });
+        return;
+      }
+      const currentView = cleanAnalyticsText(body.current_view || "home", 32) || "home";
+      const currentGame = cleanAnalyticsText(body.current_game || "", 64);
+      const deviceType = cleanDeviceType(body.device_type);
+      const isOnline = body.is_online !== false;
+      recordVisitorHeartbeat({
+        visitorId,
+        sessionId,
+        currentView,
+        currentGame,
+        deviceType,
+        isOnline
+      });
+      if (!isOnline) {
+        await persistDbAfterWrite();
+      }
+      broadcastAnalytics();
+      res.json({ summary: getPublicAnalyticsSummary() });
+    }
+  );
+  app2.post("/api/analytics/pageview", async (req, res) => {
+    const body = req.body || {};
+    const visitorId = cleanAnalyticsId(body.visitor_id);
+    const sessionId = cleanAnalyticsId(body.session_id);
+    if (!visitorId || !sessionId) {
+      res.status(400).json({ error: "Invalid visitor session." });
+      return;
+    }
+    const viewName = cleanAnalyticsText(body.view_name || "home", 32) || "home";
+    const pathDetail = cleanAnalyticsText(body.path_detail || "", 80);
+    const deviceType = cleanDeviceType(body.device_type);
+    recordPageView({
+      visitorId,
+      sessionId,
+      viewName,
+      pathDetail,
+      deviceType
+    });
+    await persistDbAfterWrite();
+    broadcastAnalytics();
+    res.json({ summary: getPublicAnalyticsSummary() });
+  });
+  app2.post("/api/analytics/gameplay", async (req, res) => {
+    const body = req.body || {};
+    const visitorId = cleanAnalyticsId(body.visitor_id);
+    const sessionId = cleanAnalyticsId(body.session_id);
+    const gameId = cleanAnalyticsText(body.game_id, 40);
+    const gameMeta = GAMING_ZONE_GAMES.find((g) => g.id === gameId);
+    if (!visitorId || !sessionId || !gameMeta) {
+      res.status(400).json({ error: "Invalid gameplay payload." });
+      return;
+    }
+    const score = Number.isFinite(Number(body.score)) ? Number(body.score) : 0;
+    const durationSeconds = Number.isFinite(Number(body.duration_seconds)) ? Number(body.duration_seconds) : 0;
+    const completed = Boolean(body.completed);
+    const deviceType = cleanDeviceType(body.device_type);
+    recordGamePlay({
+      visitorId,
+      sessionId,
+      gameId: gameMeta.id,
+      gameName: gameMeta.name,
+      score,
+      durationSeconds,
+      completed,
+      deviceType
+    });
+    await persistDbAfterWrite();
+    broadcastAnalytics();
+    res.json({ summary: getPublicAnalyticsSummary() });
   });
   app2.get("/api/storefront", (_req, res) => {
     res.json({
@@ -1252,7 +1736,8 @@ ${itemLines}`,
   app2.get("/api/admin/auth/status", (_req, res) => {
     res.json({
       needsBootstrap: needsAdminBootstrap(),
-      envConfigured: isEnvAdminConfigured()
+      envConfigured: isEnvAdminConfigured(),
+      ephemeral: isEphemeralVercelMode()
     });
   });
   app2.post("/api/admin/bootstrap", async (req, res) => {
@@ -1392,7 +1877,7 @@ ${itemLines}`,
       }
       try {
         const ext = MIME_TO_EXT[req.file.mimetype.toLowerCase()] || ".jpg";
-        const mediaId = `${crypto2.randomUUID()}${ext}`;
+        const mediaId = `${crypto3.randomUUID()}${ext}`;
         await saveMediaAsset(mediaId, req.file.mimetype, req.file.buffer);
         if (!process.env.VERCEL) {
           fs2.writeFileSync(path2.resolve(UPLOADS_DIR, mediaId), req.file.buffer);
@@ -1415,8 +1900,12 @@ ${itemLines}`,
       products: listProducts(false),
       orders: listAllOrders(),
       customers: listCustomers(),
+      analyticsSummary: getPublicAnalyticsSummary(),
       persistenceMode: isEphemeralVercelMode() ? "ephemeral" : "persistent"
     });
+  });
+  app2.get("/api/admin/analytics", requireAdmin, (_req, res) => {
+    res.json(getAdminAnalytics());
   });
   app2.get("/api/admin/settings", requireAdmin, (_req, res) => {
     res.json({ settings: getAdminSettings() });

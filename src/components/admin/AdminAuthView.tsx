@@ -2,6 +2,8 @@ import {
   ArrowLeft,
   Check,
   Copy,
+  Eye,
+  EyeOff,
   KeyRound,
   Loader2,
   Lock,
@@ -23,6 +25,8 @@ export function AdminAuthView({
   const [screen, setScreen] = useState<AuthScreen>('login');
   const [checkingStatus, setCheckingStatus] = useState(true);
   const [envConfigured, setEnvConfigured] = useState(false);
+  const [ephemeral, setEphemeral] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -51,6 +55,7 @@ export function AdminAuthView({
       .then((data) => {
         if (!active) return;
         setEnvConfigured(Boolean(data.envConfigured));
+        setEphemeral(Boolean(data.ephemeral));
         if (data.needsBootstrap) {
           setScreen('bootstrap');
         } else {
@@ -231,8 +236,14 @@ export function AdminAuthView({
               </h1>
             </div>
             <p className="text-xs text-[#003B24]/75 leading-relaxed">
-              Create the primary website owner credentials. Once initialized, public registration is permanently disabled.
+              No administrator account is saved on this server yet. Create your owner login below (enter the same password in both fields) to open the Admin Dashboard.
             </p>
+
+            {ephemeral ? (
+              <div className="p-3 rounded-lg bg-[#FFD43B]/20 border border-[#FFD43B] text-xs text-[#003B24] leading-relaxed">
+                <strong>Vercel Temporary Mode:</strong> Previous admin accounts reset across restarts until you set <code className="font-mono-num">ADMIN_EMAIL</code> &amp; <code className="font-mono-num">ADMIN_PASSWORD</code> (and Upstash Redis) in Vercel Environment Variables.
+              </div>
+            ) : null}
 
             {error ? (
               <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800">
@@ -247,6 +258,7 @@ export function AdminAuthView({
               <input
                 type="email"
                 required
+                autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="owner@geniebazar.com"
@@ -258,14 +270,25 @@ export function AdminAuthView({
               <label className="block text-xs font-semibold text-[#003B24] mb-1">
                 Password (min. 8 characters)
               </label>
-              <input
-                type="password"
-                required
-                minLength={8}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full h-11 px-3.5 rounded-lg border border-[#003B24]/20 text-sm focus:border-[#008A2E] focus:outline-none"
-              />
+              <div className="relative">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  minLength={8}
+                  autoComplete="new-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full h-11 pl-3.5 pr-10 rounded-lg border border-[#003B24]/20 text-sm focus:border-[#008A2E] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#003B24]/55 hover:text-[#003B24] cursor-pointer"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
             </div>
 
             <div>
@@ -273,11 +296,13 @@ export function AdminAuthView({
                 Confirm Password
               </label>
               <input
-                type="password"
+                type={showPassword ? 'text' : 'password'}
                 required
                 minLength={8}
+                autoComplete="new-password"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="Re-enter the same password"
                 className="w-full h-11 px-3.5 rounded-lg border border-[#003B24]/20 text-sm focus:border-[#008A2E] focus:outline-none"
               />
             </div>

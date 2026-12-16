@@ -1,5 +1,5 @@
 import { Clock, Globe, Mail, MapPin, Phone } from 'lucide-react';
-import type { PublicSettings } from '../types.ts';
+import type { PublicAnalyticsSummary, PublicSettings } from '../types.ts';
 import type { ActiveView } from './Header.tsx';
 import { ResilientImage } from './ResilientImage.tsx';
 
@@ -7,9 +7,15 @@ interface FooterProps {
   settings: PublicSettings;
   onLogoClick: () => void;
   onNavigate: (view: ActiveView, sectionId?: string) => void;
+  analyticsSummary?: PublicAnalyticsSummary | null;
 }
 
-export function Footer({ settings, onLogoClick, onNavigate }: FooterProps) {
+export function Footer({
+  settings,
+  onLogoClick,
+  onNavigate,
+  analyticsSummary,
+}: FooterProps) {
   return (
     <footer
       id="site-footer"
@@ -66,6 +72,15 @@ export function Footer({ settings, onLogoClick, onNavigate }: FooterProps) {
                   className="hover:text-[#FFD43B] transition-colors cursor-pointer"
                 >
                   Featured Products
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('gaming')}
+                  className="hover:text-[#FFD43B] transition-colors cursor-pointer"
+                >
+                  Gaming Zone (8 Games)
                 </button>
               </li>
               <li>
@@ -153,7 +168,53 @@ export function Footer({ settings, onLogoClick, onNavigate }: FooterProps) {
           </div>
         </div>
 
-        <div className="mt-10 pt-6 border-t border-white/15 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-white/70">
+        {/* Live Store Visitor & Game Statistics Strip */}
+        {analyticsSummary ? (
+          <div className="mt-10 pt-6 border-t border-white/15">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 text-left">
+              <div className="rounded-lg bg-white/6 border border-white/10 px-3.5 py-2.5">
+                <span className="text-[11px] text-white/65 block">Live Online</span>
+                <span className="font-mono-num text-base font-bold text-[#FFD43B] inline-flex items-center gap-1.5 mt-0.5">
+                  <span className="w-2 h-2 rounded-full bg-[#4ADE80] animate-pulse" aria-hidden="true" />
+                  {analyticsSummary.online_visitors}
+                </span>
+              </div>
+              <div className="rounded-lg bg-white/6 border border-white/10 px-3.5 py-2.5">
+                <span className="text-[11px] text-white/65 block">Today&apos;s Visitors</span>
+                <span className="font-mono-num text-base font-bold text-white mt-0.5 block">
+                  {analyticsSummary.today_visitors.toLocaleString('en-US')}
+                </span>
+              </div>
+              <div className="rounded-lg bg-white/6 border border-white/10 px-3.5 py-2.5">
+                <span className="text-[11px] text-white/65 block">Weekly Visitors</span>
+                <span className="font-mono-num text-base font-bold text-white mt-0.5 block">
+                  {analyticsSummary.weekly_visitors.toLocaleString('en-US')}
+                </span>
+              </div>
+              <div className="rounded-lg bg-white/6 border border-white/10 px-3.5 py-2.5">
+                <span className="text-[11px] text-white/65 block">Monthly Visitors</span>
+                <span className="font-mono-num text-base font-bold text-white mt-0.5 block">
+                  {analyticsSummary.monthly_visitors.toLocaleString('en-US')}
+                </span>
+              </div>
+              <div className="rounded-lg bg-white/6 border border-white/10 px-3.5 py-2.5">
+                <span className="text-[11px] text-white/65 block">Total Unique Visitors</span>
+                <span className="font-mono-num text-base font-bold text-white mt-0.5 block">
+                  {analyticsSummary.total_unique_visitors.toLocaleString('en-US')}
+                </span>
+              </div>
+              <div className="rounded-lg bg-white/6 border border-white/10 px-3.5 py-2.5">
+                <span className="text-[11px] text-white/65 block">Page Views · Games</span>
+                <span className="font-mono-num text-base font-bold text-white mt-0.5 block">
+                  {analyticsSummary.total_page_views.toLocaleString('en-US')} ·{' '}
+                  {analyticsSummary.total_game_plays.toLocaleString('en-US')}
+                </span>
+              </div>
+            </div>
+          </div>
+        ) : null}
+
+        <div className="mt-8 pt-6 border-t border-white/15 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-white/70">
           <p>{settings.copyright_text}</p>
           <p>Nationwide Delivery Across Bangladesh</p>
         </div>

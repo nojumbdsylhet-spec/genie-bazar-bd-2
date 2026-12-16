@@ -14,15 +14,18 @@ import {
   startPasswordReset,
   type AuthenticatedRequest,
 } from './auth.ts';
+import { EventEmitter } from 'events';
 import path from 'path';
 import fs from 'fs';
 import {
+  getAdminAnalytics,
   getAdminSettings,
   getAdminStats,
   getDb,
   getMediaAsset,
   getOrderRecord,
   getProductById,
+  getPublicAnalyticsSummary,
   getPublicSettings,
   getWhatsAppNumber,
   isEphemeralVercelMode,
@@ -34,6 +37,9 @@ import {
   listPromoSlides,
   normalizePhone,
   persistDbAfterWrite,
+  recordGamePlay,
+  recordPageView,
+  recordVisitorHeartbeat,
   saveMediaAsset,
   slugify,
   syncDbBeforeRead,
@@ -41,7 +47,26 @@ import {
   updateSettings,
   UPLOADS_DIR,
 } from './db.ts';
-import { ORDER_STATUSES, type OrderStatus } from '../src/types.ts';
+import { GAMING_ZONE_GAMES, ORDER_STATUSES, type OrderStatus } from '../src/types.ts';
+
+const analyticsEvents = new EventEmitter();
+analyticsEvents.setMaxListeners(100);
+
+function cleanAnalyticsId(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const cleaned = raw.trim().replace(/[^a-zA-Z0-9_-]/g, '');
+  return cleaned.slice(0, 64);
+}
+
+function cleanAnalyticsText(raw: unknown, maxLen = 64): string {
+  if (typeof raw !== 'string') return '';
+  return raw.trim().slice(0, maxLen);
+}
+
+function cleanDeviceType(raw: unknown): 'mobile' | 'tablet' | 'desktop' {
+  if (raw === 'mobile' || raw === 'tablet') return raw;
+  return 'desktop';
+}
 
 function sanitizeLinkUrl(raw: unknown, allowAnchor = true): string {
   if (typeof raw !== 'string') return '';
@@ -119,7 +144,11 @@ export function createApp(): express.Express {
   });
 
   app.use('/api', async (req, _res, next) => {
-    if (req.path === '/health' || req.path.startsWith('/media/')) {
+    if (
+      req.path === '/health' ||
+      req.path.startsWith('/media/') ||
+      req.path === '/analytics/stream'
+    ) {
       next();
       return;
     }
@@ -129,6 +158,158 @@ export function createApp(): express.Express {
     } catch (err) {
       next(err);
     }
+  });
+
+  // ================= VISITOR & GAME ANALYTICS =================
+
+  const broadcastAnalytics = () => {
+    try {
+      const summary = getPublicAnalyticsSummary();
+      analyticsEvents.emit('update', summary);
+    } catch {
+      // ignore broadcast errors
+    }
+  };
+
+  app.get('/api/analytics/public', (_req, res) => {
+    res.json({ summary: getPublicAnalyticsSummary() });
+  });
+
+  app.get('/api/analytics/stream', (req, res) => {
+    if (process.env.VERCEL) {
+      res.status(204).end();
+      return;
+    }
+
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders?.();
+
+    const sendSummary = (summary = getPublicAnalyticsSummary()) => {
+      res.write(`event: summary\ndata: ${JSON.stringify(summary)}\n\n`);
+    };
+
+    sendSummary();
+
+    const onUpdate = (summary: ReturnType<typeof getPublicAnalyticsSummary>) => {
+      sendSummary(summary);
+    };
+    analyticsEvents.on('update', onUpdate);
+
+    const keepAlive = setInterval(() => {
+      res.write(': keepalive\n\n');
+    }, 25000);
+
+    req.on('close', () => {
+      clearInterval(keepAlive);
+      analyticsEvents.off('update', onUpdate);
+    });
+  });
+
+  app.post(
+    '/api/analytics/heartbeat',
+    express.text({ type: 'text/plain', limit: '32kb' }),
+    async (req, res) => {
+      let body: Record<string, unknown> = {};
+      if (typeof req.body === 'string') {
+        try {
+          body = JSON.parse(req.body) as Record<string, unknown>;
+        } catch {
+          body = {};
+        }
+      } else if (req.body && typeof req.body === 'object') {
+        body = req.body as Record<string, unknown>;
+      }
+
+      const visitorId = cleanAnalyticsId(body.visitor_id);
+      const sessionId = cleanAnalyticsId(body.session_id);
+      if (!visitorId || !sessionId) {
+        res.status(400).json({ error: 'Invalid visitor session.' });
+        return;
+      }
+
+      const currentView = cleanAnalyticsText(body.current_view || 'home', 32) || 'home';
+      const currentGame = cleanAnalyticsText(body.current_game || '', 64);
+      const deviceType = cleanDeviceType(body.device_type);
+      const isOnline = body.is_online !== false;
+
+      recordVisitorHeartbeat({
+        visitorId,
+        sessionId,
+        currentView,
+        currentGame,
+        deviceType,
+        isOnline,
+      });
+
+      if (!isOnline) {
+        await persistDbAfterWrite();
+      }
+      broadcastAnalytics();
+      res.json({ summary: getPublicAnalyticsSummary() });
+    }
+  );
+
+  app.post('/api/analytics/pageview', async (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const visitorId = cleanAnalyticsId(body.visitor_id);
+    const sessionId = cleanAnalyticsId(body.session_id);
+    if (!visitorId || !sessionId) {
+      res.status(400).json({ error: 'Invalid visitor session.' });
+      return;
+    }
+
+    const viewName = cleanAnalyticsText(body.view_name || 'home', 32) || 'home';
+    const pathDetail = cleanAnalyticsText(body.path_detail || '', 80);
+    const deviceType = cleanDeviceType(body.device_type);
+
+    recordPageView({
+      visitorId,
+      sessionId,
+      viewName,
+      pathDetail,
+      deviceType,
+    });
+
+    await persistDbAfterWrite();
+    broadcastAnalytics();
+    res.json({ summary: getPublicAnalyticsSummary() });
+  });
+
+  app.post('/api/analytics/gameplay', async (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const visitorId = cleanAnalyticsId(body.visitor_id);
+    const sessionId = cleanAnalyticsId(body.session_id);
+    const gameId = cleanAnalyticsText(body.game_id, 40);
+    const gameMeta = GAMING_ZONE_GAMES.find((g) => g.id === gameId);
+
+    if (!visitorId || !sessionId || !gameMeta) {
+      res.status(400).json({ error: 'Invalid gameplay payload.' });
+      return;
+    }
+
+    const score = Number.isFinite(Number(body.score)) ? Number(body.score) : 0;
+    const durationSeconds = Number.isFinite(Number(body.duration_seconds))
+      ? Number(body.duration_seconds)
+      : 0;
+    const completed = Boolean(body.completed);
+    const deviceType = cleanDeviceType(body.device_type);
+
+    recordGamePlay({
+      visitorId,
+      sessionId,
+      gameId: gameMeta.id,
+      gameName: gameMeta.name,
+      score,
+      durationSeconds,
+      completed,
+      deviceType,
+    });
+
+    await persistDbAfterWrite();
+    broadcastAnalytics();
+    res.json({ summary: getPublicAnalyticsSummary() });
   });
 
   // Public Storefront Payload (explicitly excludes private whatsapp_number)
@@ -393,6 +574,7 @@ export function createApp(): express.Express {
     res.json({
       needsBootstrap: needsAdminBootstrap(),
       envConfigured: isEnvAdminConfigured(),
+      ephemeral: isEphemeralVercelMode(),
     });
   });
 
@@ -600,8 +782,13 @@ export function createApp(): express.Express {
       products: listProducts(false),
       orders: listAllOrders(),
       customers: listCustomers(),
+      analyticsSummary: getPublicAnalyticsSummary(),
       persistenceMode: isEphemeralVercelMode() ? 'ephemeral' : 'persistent',
     });
+  });
+
+  app.get('/api/admin/analytics', requireAdmin, (_req, res) => {
+    res.json(getAdminAnalytics());
   });
 
   app.get('/api/admin/settings', requireAdmin, (_req, res) => {

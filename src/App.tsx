@@ -1,5 +1,5 @@
 import { Loader2 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnnouncementBar } from './components/AnnouncementBar.tsx';
 import { CartDrawer } from './components/CartDrawer.tsx';
 import { CheckoutView } from './components/CheckoutView.tsx';
@@ -12,8 +12,20 @@ import { PromoBanner } from './components/PromoBanner.tsx';
 import { TrackOrderView } from './components/TrackOrderView.tsx';
 import { AdminAuthView } from './components/admin/AdminAuthView.tsx';
 import { AdminDashboard } from './components/admin/AdminDashboard.tsx';
+import { GamingZoneView } from './components/gaming/GamingZoneView.tsx';
+import {
+  postGamePlay,
+  postHeartbeat,
+  postPageView,
+  sendOfflineBeacon,
+} from './lib/analytics.ts';
 import { isSafeHttpOrLocalUrl } from './lib/format.ts';
-import type { CartItem, Product, StorefrontPayload } from './types.ts';
+import type {
+  CartItem,
+  Product,
+  PublicAnalyticsSummary,
+  StorefrontPayload,
+} from './types.ts';
 
 const CART_STORAGE_KEY = 'geniebazar_cart_v1';
 
@@ -55,6 +67,13 @@ export default function App() {
   const [adminToken, setAdminToken] = useState<string>('');
   const [adminEmail, setAdminEmail] = useState<string>('');
 
+  // Real-Time Visitor & Game Analytics State
+  const [analyticsSummary, setAnalyticsSummary] =
+    useState<PublicAnalyticsSummary | null>(null);
+  const [activeGameName, setActiveGameName] = useState<string>('');
+  const trackingRef = useRef({ view: 'home', game: '' });
+  trackingRef.current = { view: activeView, game: activeGameName };
+
   useEffect(() => {
     try {
       window.localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
@@ -62,6 +81,135 @@ export default function App() {
       // ignore storage errors
     }
   }, [cart]);
+
+  // Real-time visitor presence, SSE live stream (with serverless polling fallback)
+  useEffect(() => {
+    let pollTimer: number | null = null;
+    let source: EventSource | null = null;
+
+    const refreshPublicSummary = async () => {
+      try {
+        const res = await fetch('/api/analytics/public');
+        if (res.ok) {
+          const data = (await res.json()) as { summary?: PublicAnalyticsSummary };
+          if (data.summary) setAnalyticsSummary(data.summary);
+        }
+      } catch {
+        // ignore transient network errors
+      }
+    };
+
+    const startPollingFallback = () => {
+      if (pollTimer !== null) return;
+      pollTimer = window.setInterval(() => {
+        if (document.visibilityState === 'visible') {
+          refreshPublicSummary();
+        }
+      }, 15000);
+    };
+
+    refreshPublicSummary();
+
+    if (typeof EventSource !== 'undefined') {
+      source = new EventSource('/api/analytics/stream');
+      source.addEventListener('summary', (evt) => {
+        try {
+          const next = JSON.parse((evt as MessageEvent).data) as PublicAnalyticsSummary;
+          setAnalyticsSummary(next);
+        } catch {
+          // ignore malformed stream payload
+        }
+      });
+      source.onerror = () => {
+        source?.close();
+        source = null;
+        startPollingFallback();
+      };
+    } else {
+      startPollingFallback();
+    }
+
+    const heartbeatTimer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        postHeartbeat({
+          currentView: trackingRef.current.view,
+          currentGame: trackingRef.current.game,
+          isOnline: true,
+        }).then((s) => {
+          if (s) setAnalyticsSummary(s);
+        });
+      }
+    }, 20000);
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        postHeartbeat({
+          currentView: trackingRef.current.view,
+          currentGame: trackingRef.current.game,
+          isOnline: true,
+        }).then((s) => {
+          if (s) setAnalyticsSummary(s);
+        });
+      } else {
+        sendOfflineBeacon(trackingRef.current.view, trackingRef.current.game);
+      }
+    };
+
+    const handlePageHide = () => {
+      sendOfflineBeacon(trackingRef.current.view, trackingRef.current.game);
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('pagehide', handlePageHide);
+
+    return () => {
+      if (pollTimer !== null) window.clearInterval(pollTimer);
+      window.clearInterval(heartbeatTimer);
+      source?.close();
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('pagehide', handlePageHide);
+    };
+  }, []);
+
+  // Track page view transitions across storefront, product pages, Gaming Zone, checkout, track & admin
+  useEffect(() => {
+    const detail =
+      activeView === 'product' && selectedProductId
+        ? `product-${selectedProductId}`
+        : activeView === 'gaming' && trackingRef.current.game
+        ? trackingRef.current.game
+        : '';
+
+    postPageView(activeView, detail).then((s) => {
+      if (s) setAnalyticsSummary(s);
+    });
+  }, [activeView, selectedProductId]);
+
+  // Keep server aware of which HTML5 game is currently active
+  useEffect(() => {
+    if (activeView !== 'gaming') return;
+    postHeartbeat({
+      currentView: 'gaming',
+      currentGame: activeGameName,
+      isOnline: true,
+    }).then((s) => {
+      if (s) setAnalyticsSummary(s);
+    });
+  }, [activeGameName, activeView]);
+
+  const handleGameComplete = useCallback(
+    (gameId: string, score: number, durationSeconds: number, completed: boolean) => {
+      postGamePlay({
+        gameId,
+        score,
+        durationSeconds,
+        completed,
+      }).then((s) => {
+        if (s) setAnalyticsSummary(s);
+      });
+    },
+    []
+  );
 
   const fetchStorefront = useCallback(async () => {
     setLoadError('');
@@ -313,6 +461,7 @@ export default function App() {
         cartCount={cartCount}
         onOpenCart={() => setCartOpen(true)}
         isAdminLoggedIn={Boolean(adminToken)}
+        analyticsSummary={analyticsSummary}
       />
 
       <div className="flex-1">
@@ -397,6 +546,15 @@ export default function App() {
             initialPhone={trackPrefill.phone}
           />
         ) : null}
+
+        {activeView === 'gaming' ? (
+          <GamingZoneView
+            analyticsSummary={analyticsSummary}
+            onActiveGameChange={setActiveGameName}
+            onGameComplete={handleGameComplete}
+            onBackToStore={() => handleNavigate('home', 'featured-products')}
+          />
+        ) : null}
       </div>
 
       {/* 8. Footer */}
@@ -404,6 +562,7 @@ export default function App() {
         settings={storefront.settings}
         onLogoClick={handleLogoClick}
         onNavigate={handleNavigate}
+        analyticsSummary={analyticsSummary}
       />
 
       {/* Slide-over Cart Drawer */}

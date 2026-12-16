@@ -1,4 +1,5 @@
 import {
+  Gamepad2,
   Menu,
   Search,
   ShoppingBag,
@@ -6,7 +7,7 @@ import {
   X,
 } from 'lucide-react';
 import { useState } from 'react';
-import type { PublicSettings } from '../types.ts';
+import type { PublicAnalyticsSummary, PublicSettings } from '../types.ts';
 import { ResilientImage } from './ResilientImage.tsx';
 
 export type ActiveView =
@@ -14,6 +15,7 @@ export type ActiveView =
   | 'product'
   | 'checkout'
   | 'track'
+  | 'gaming'
   | 'admin';
 
 interface HeaderProps {
@@ -26,6 +28,7 @@ interface HeaderProps {
   cartCount: number;
   onOpenCart: () => void;
   isAdminLoggedIn: boolean;
+  analyticsSummary?: PublicAnalyticsSummary | null;
 }
 
 export function Header({
@@ -38,6 +41,7 @@ export function Header({
   cartCount,
   onOpenCart,
   isAdminLoggedIn,
+  analyticsSummary,
 }: HeaderProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -147,8 +151,8 @@ export function Header({
           </div>
         </div>
 
-        {/* Mobile Search Bar */}
-        <div className="md:hidden pb-3">
+        {/* Mobile Search Bar + Live Online Readout */}
+        <div className="md:hidden pb-3 space-y-2">
           <div className="relative w-full">
             <Search
               className="w-4 h-4 text-[#003B24]/50 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
@@ -167,6 +171,23 @@ export function Header({
               className="w-full h-10 pl-10 pr-4 text-sm bg-[#EAF7E8]/55 border border-[#003B24]/15 rounded-lg text-[#003B24] placeholder:text-[#003B24]/45 focus:bg-white focus:border-[#008A2E] focus:outline-none"
             />
           </div>
+          {analyticsSummary ? (
+            <div className="flex items-center justify-between text-[11px] text-[#003B24]/75 font-mono-num px-0.5">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-[#008A2E] animate-pulse" aria-hidden="true" />
+                Online: {analyticsSummary.online_visitors} · Today:{' '}
+                {analyticsSummary.today_visitors.toLocaleString('en-US')}
+              </span>
+              <button
+                type="button"
+                onClick={() => handleNavClick('gaming')}
+                className="inline-flex items-center gap-1 font-sans font-semibold text-[#008A2E] hover:underline cursor-pointer"
+              >
+                <Gamepad2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Gaming Zone</span>
+              </button>
+            </div>
+          ) : null}
         </div>
       </div>
 
@@ -175,8 +196,8 @@ export function Header({
         aria-label="Primary navigation"
         className="hidden md:block bg-[#EAF7E8]/60 border-t border-[#003B24]/10"
       >
-        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 h-11 flex items-center justify-between gap-8">
-          <div className="flex items-center gap-7 text-sm font-medium text-[#003B24]">
+        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 h-11 flex items-center justify-between gap-6">
+          <div className="flex items-center gap-6 text-sm font-medium text-[#003B24] overflow-x-auto">
             <button
               type="button"
               onClick={() => handleNavClick('home')}
@@ -194,6 +215,18 @@ export function Header({
               className="whitespace-nowrap shrink-0 py-1 border-b-2 border-transparent hover:text-[#008A2E] transition-colors cursor-pointer"
             >
               Shop Products
+            </button>
+            <button
+              type="button"
+              onClick={() => handleNavClick('gaming')}
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
+                activeView === 'gaming'
+                  ? 'border-[#008A2E] text-[#008A2E] font-semibold'
+                  : 'border-transparent hover:text-[#008A2E]'
+              }`}
+            >
+              <Gamepad2 className="w-4 h-4" aria-hidden="true" />
+              <span>Gaming Zone</span>
             </button>
             <button
               type="button"
@@ -226,10 +259,22 @@ export function Header({
             </button>
           </div>
 
-          <span className="text-xs text-[#003B24]/70 whitespace-nowrap shrink-0">
-            Free delivery over {settings.currency_symbol}
-            {settings.free_delivery_threshold.toLocaleString('en-US')}
-          </span>
+          <div className="flex items-center gap-4 text-xs text-[#003B24]/75 whitespace-nowrap shrink-0">
+            {analyticsSummary ? (
+              <span
+                className="inline-flex items-center gap-1.5 font-mono-num text-[#003B24]"
+                title={`Online: ${analyticsSummary.online_visitors} | Unique Visitors: ${analyticsSummary.total_unique_visitors} | Page Views: ${analyticsSummary.total_page_views}`}
+              >
+                <span className="w-2 h-2 rounded-full bg-[#008A2E] animate-pulse" aria-hidden="true" />
+                Online: {analyticsSummary.online_visitors} · Visitors:{' '}
+                {analyticsSummary.total_unique_visitors.toLocaleString('en-US')}
+              </span>
+            ) : null}
+            <span className="hidden xl:inline text-[#003B24]/65">
+              Free delivery over {settings.currency_symbol}
+              {settings.free_delivery_threshold.toLocaleString('en-US')}
+            </span>
+          </div>
         </div>
       </nav>
 
@@ -252,6 +297,14 @@ export function Header({
             className="w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium text-[#003B24] hover:bg-[#EAF7E8] cursor-pointer"
           >
             Shop Products
+          </button>
+          <button
+            type="button"
+            onClick={() => handleNavClick('gaming')}
+            className="w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium text-[#008A2E] hover:bg-[#EAF7E8] flex items-center gap-2 cursor-pointer"
+          >
+            <Gamepad2 className="w-4 h-4" aria-hidden="true" />
+            <span>Gaming Zone (8 Games)</span>
           </button>
           <button
             type="button"
