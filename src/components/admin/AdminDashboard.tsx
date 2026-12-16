@@ -84,6 +84,8 @@ export function AdminDashboard({
   const [persistenceMode, setPersistenceMode] = useState<'persistent' | 'ephemeral'>(
     'persistent'
   );
+  const [schemaPending, setSchemaPending] = useState(false);
+  const [copiedSchemaSql, setCopiedSchemaSql] = useState(false);
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [settings, setSettings] = useState<AdminSettings | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -172,6 +174,7 @@ export function AdminDashboard({
       if (data.persistenceMode === 'ephemeral' || data.persistenceMode === 'persistent') {
         setPersistenceMode(data.persistenceMode);
       }
+      setSchemaPending(Boolean(data.schemaPending));
     } catch (err) {
       showMsg('err', err instanceof Error ? err.message : 'Failed to load dashboard.');
     } finally {
@@ -655,7 +658,52 @@ export function AdminDashboard({
 
         {/* Main Workspace */}
         <main className="space-y-6 min-w-0">
-          {!loading && persistenceMode === 'ephemeral' ? (
+          {!loading && schemaPending ? (
+            <div className="p-4 rounded-xl border border-[#FFD43B] bg-[#FFD43B]/20 text-[#003B24] flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <AlertTriangle className="w-5 h-5 text-[#008A2E] shrink-0 mt-0.5" aria-hidden="true" />
+                <div className="text-xs leading-relaxed space-y-1">
+                  <p className="font-semibold text-sm">
+                    Supabase Connected — Final Step: Run SQL Schema
+                  </p>
+                  <p>
+                    Your Supabase URL and keys are configured, but the PostgreSQL tables are not created in Supabase yet. Copy the schema below, paste &amp; click <strong>Run</strong> in your <strong>Supabase Dashboard → SQL Editor</strong>, then click <strong>Verify Connection</strong>.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      const data = await apiFetch('/api/admin/supabase-schema');
+                      await navigator.clipboard.writeText(String(data.sql || ''));
+                      setCopiedSchemaSql(true);
+                      showMsg('ok', 'supabase/schema.sql copied to clipboard.');
+                      window.setTimeout(() => setCopiedSchemaSql(false), 3000);
+                    } catch (err) {
+                      showMsg('err', err instanceof Error ? err.message : 'Unable to copy schema SQL.');
+                    }
+                  }}
+                  className="px-3 py-2 rounded-lg bg-[#008A2E] text-white text-xs font-semibold hover:bg-[#003B24] cursor-pointer"
+                >
+                  {copiedSchemaSql ? 'SQL Copied!' : 'Copy Schema SQL'}
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await loadOverview();
+                    _onRefreshStorefront();
+                  }}
+                  className="px-3 py-2 rounded-lg border border-[#003B24]/25 bg-white text-[#003B24] text-xs font-semibold hover:bg-[#EAF7E8] cursor-pointer"
+                >
+                  Verify Connection
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          {!loading && !schemaPending && persistenceMode === 'ephemeral' ? (
             <div className="p-4 rounded-xl border border-[#FFD43B] bg-[#FFD43B]/15 text-[#003B24] flex items-start gap-3">
               <AlertTriangle className="w-5 h-5 text-[#008A2E] shrink-0 mt-0.5" aria-hidden="true" />
               <div className="text-xs leading-relaxed space-y-1">

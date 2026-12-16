@@ -27,6 +27,7 @@ export function AdminAuthView({
   const [envConfigured, setEnvConfigured] = useState(false);
   const [ephemeral, setEphemeral] = useState(false);
   const [supabaseMissingServiceRole, setSupabaseMissingServiceRole] = useState(false);
+  const [schemaPending, setSchemaPending] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
   const [email, setEmail] = useState('');
@@ -57,6 +58,7 @@ export function AdminAuthView({
         if (!active) return;
         setEnvConfigured(Boolean(data.envConfigured));
         setEphemeral(Boolean(data.ephemeral));
+        setSchemaPending(Boolean(data.schemaPending));
         setSupabaseMissingServiceRole(
           Boolean(data.supabaseConfigured) && !Boolean(data.supabaseServiceRoleConfigured)
         );
@@ -243,7 +245,11 @@ export function AdminAuthView({
               No administrator account is saved on this server yet. Create your owner login below (enter the same password in both fields) to open the Admin Dashboard.
             </p>
 
-            {ephemeral ? (
+            {schemaPending ? (
+              <div className="p-3 rounded-lg bg-[#FFD43B]/20 border border-[#FFD43B] text-xs text-[#003B24] leading-relaxed">
+                <strong>Final Supabase Step:</strong> Your Supabase keys are connected. Run <code className="font-mono-num">supabase/schema.sql</code> in your Supabase Dashboard → SQL Editor to activate permanent PostgreSQL storage.
+              </div>
+            ) : ephemeral ? (
               <div className="p-3 rounded-lg bg-[#FFD43B]/20 border border-[#FFD43B] text-xs text-[#003B24] leading-relaxed">
                 <strong>Permanent Database Not Connected Yet:</strong> Connect Supabase by adding <code className="font-mono-num">SUPABASE_URL</code>, <code className="font-mono-num">SUPABASE_ANON_KEY</code>, and <code className="font-mono-num">SUPABASE_SERVICE_ROLE_KEY</code> in your server/Vercel Environment Variables and running <code className="font-mono-num">supabase/schema.sql</code>.
               </div>
@@ -370,6 +376,10 @@ export function AdminAuthView({
             {supabaseMissingServiceRole ? (
               <div className="p-3 rounded-lg bg-[#FFD43B]/20 border border-[#FFD43B] text-xs text-[#003B24] leading-relaxed">
                 <strong>Server Key Missing:</strong> <code className="font-mono-num">SUPABASE_URL</code> is connected, but <code className="font-mono-num">SUPABASE_SERVICE_ROLE_KEY</code> is missing in server/Vercel Environment Variables. Add it on the server to enable admin authentication and database writes.
+              </div>
+            ) : schemaPending ? (
+              <div className="p-3 rounded-lg bg-[#FFD43B]/20 border border-[#FFD43B] text-xs text-[#003B24] leading-relaxed">
+                <strong>Final Supabase Step:</strong> Supabase keys are connected. Sign in below and run <code className="font-mono-num">supabase/schema.sql</code> in Supabase Dashboard → SQL Editor to activate live database persistence.
               </div>
             ) : null}
 

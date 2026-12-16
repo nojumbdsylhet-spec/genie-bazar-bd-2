@@ -57,12 +57,29 @@ const DEFAULT_SETTINGS: Record<string, string> = {
 };
 
 function throwSupabaseError(context: string, err: unknown): never {
-  const msg =
+  const rawMsg =
     err && typeof err === 'object' && 'message' in err
       ? String((err as { message: unknown }).message)
       : 'Database operation failed.';
+  const code =
+    err && typeof err === 'object' && 'code' in err
+      ? String((err as { code: unknown }).code)
+      : '';
   console.error(`[Supabase:${context}]`, err);
-  throw new Error(msg, { cause: err });
+
+  if (
+    code === 'PGRST205' ||
+    code === '42P01' ||
+    rawMsg.includes('schema cache') ||
+    rawMsg.includes('does not exist')
+  ) {
+    throw new Error(
+      'Supabase database tables are not created yet. Open Supabase Dashboard → SQL Editor, run supabase/schema.sql, and then click Retry.',
+      { cause: err }
+    );
+  }
+
+  throw new Error(rawMsg, { cause: err });
 }
 
 function parseJsonArrayField(val: unknown): string[] {

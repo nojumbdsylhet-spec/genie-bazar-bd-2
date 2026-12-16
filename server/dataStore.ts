@@ -29,81 +29,99 @@ import * as localDb from './db.ts';
 import {
   hasSupabaseServiceRole,
   isSupabaseConfigured,
+  isSupabaseSchemaReady,
 } from './supabaseClient.ts';
 import * as supa from './supabaseStore.ts';
 
 export type { AuthenticatedRequest };
 export { isEnvAdminConfigured };
 
-export function isUsingSupabase(): boolean {
-  return isSupabaseConfigured();
+export async function canUseSupabase(forceCheck = false): Promise<boolean> {
+  if (!isSupabaseConfigured()) return false;
+  return isSupabaseSchemaReady(forceCheck);
 }
 
-export function isEphemeralPersistence(): boolean {
-  if (isSupabaseConfigured()) {
-    return !hasSupabaseServiceRole();
-  }
-  return localDb.isEphemeralVercelMode();
-}
-
-export function getPersistenceInfo(): {
+export async function getPersistenceInfo(forceCheck = false): Promise<{
   ephemeral: boolean;
   persistenceMode: 'persistent' | 'ephemeral';
-  storageProvider: 'supabase' | 'kv' | 'sqlite';
+  storageProvider: 'supabase' | 'supabase-pending' | 'kv' | 'sqlite';
   supabaseConfigured: boolean;
   supabaseServiceRoleConfigured: boolean;
-} {
+  schemaPending: boolean;
+}> {
   const supabaseConfigured = isSupabaseConfigured();
   const supabaseServiceRoleConfigured = hasSupabaseServiceRole();
-  const ephemeral = isEphemeralPersistence();
+  const schemaReady = supabaseConfigured ? await isSupabaseSchemaReady(forceCheck) : false;
+  const schemaPending = supabaseConfigured && !schemaReady;
 
-  let storageProvider: 'supabase' | 'kv' | 'sqlite' = 'sqlite';
-  if (supabaseConfigured) {
-    storageProvider = 'supabase';
-  } else if (!localDb.isEphemeralVercelMode() && process.env.VERCEL) {
-    storageProvider = 'kv';
+  if (supabaseConfigured && schemaReady) {
+    const missingServiceRole = !supabaseServiceRoleConfigured;
+    return {
+      ephemeral: missingServiceRole,
+      persistenceMode: missingServiceRole ? 'ephemeral' : 'persistent',
+      storageProvider: 'supabase',
+      supabaseConfigured: true,
+      supabaseServiceRoleConfigured,
+      schemaPending: false,
+    };
   }
+
+  if (schemaPending) {
+    return {
+      ephemeral: true,
+      persistenceMode: 'ephemeral',
+      storageProvider: 'supabase-pending',
+      supabaseConfigured: true,
+      supabaseServiceRoleConfigured,
+      schemaPending: true,
+    };
+  }
+
+  const ephemeral = localDb.isEphemeralVercelMode();
+  const storageProvider =
+    !ephemeral && process.env.VERCEL ? 'kv' : 'sqlite';
 
   return {
     ephemeral,
     persistenceMode: ephemeral ? 'ephemeral' : 'persistent',
     storageProvider,
-    supabaseConfigured,
-    supabaseServiceRoleConfigured,
+    supabaseConfigured: false,
+    supabaseServiceRoleConfigured: false,
+    schemaPending: false,
   };
 }
 
 export async function syncBeforeRead(): Promise<void> {
-  if (isUsingSupabase()) return;
+  if (await canUseSupabase()) return;
   await localDb.syncDbBeforeRead();
 }
 
 export async function persistAfterWrite(): Promise<void> {
-  if (isUsingSupabase()) return;
+  if (await canUseSupabase()) return;
   await localDb.persistDbAfterWrite();
 }
 
 // ================= STORE SETTINGS =================
 
 export async function getPublicSettings(): Promise<PublicSettings> {
-  if (isUsingSupabase()) return supa.getPublicSettings();
+  if (await canUseSupabase()) return supa.getPublicSettings();
   return localDb.getPublicSettings();
 }
 
 export async function getAdminSettings(): Promise<AdminSettings> {
-  if (isUsingSupabase()) return supa.getAdminSettings();
+  if (await canUseSupabase()) return supa.getAdminSettings();
   return localDb.getAdminSettings();
 }
 
 export async function getWhatsAppNumber(): Promise<string> {
-  if (isUsingSupabase()) return supa.getWhatsAppNumber();
+  if (await canUseSupabase()) return supa.getWhatsAppNumber();
   return localDb.getWhatsAppNumber();
 }
 
 export async function updateSettings(
   updates: Partial<AdminSettings>
 ): Promise<AdminSettings> {
-  if (isUsingSupabase()) return supa.updateSettings(updates);
+  if (await canUseSupabase()) return supa.updateSettings(updates);
   const next = localDb.updateSettings(updates);
   await localDb.persistDbAfterWrite();
   return next;
@@ -112,7 +130,7 @@ export async function updateSettings(
 // ================= CATEGORIES =================
 
 export async function listCategories(onlyActive = false): Promise<Category[]> {
-  if (isUsingSupabase()) return supa.listCategories(onlyActive);
+  if (await canUseSupabase()) return supa.listCategories(onlyActive);
   return localDb.listCategories(onlyActive);
 }
 
@@ -121,7 +139,7 @@ export async function createCategory(
   description: string,
   isActive: boolean
 ): Promise<Category[]> {
-  if (isUsingSupabase()) return supa.createCategory(name, description, isActive);
+  if (await canUseSupabase()) return supa.createCategory(name, description, isActive);
   const database = localDb.getDb();
   let slug = localDb.slugify(name);
   if (database.prepare('SELECT id FROM categories WHERE slug = ?').get(slug)) {
@@ -147,7 +165,7 @@ export async function updateCategory(
   description: string,
   isActive: boolean
 ): Promise<Category[]> {
-  if (isUsingSupabase()) return supa.updateCategory(id, name, description, isActive);
+  if (await canUseSupabase()) return supa.updateCategory(id, name, description, isActive);
   localDb
     .getDb()
     .prepare(
@@ -159,7 +177,7 @@ export async function updateCategory(
 }
 
 export async function deleteCategory(id: number): Promise<Category[]> {
-  if (isUsingSupabase()) return supa.deleteCategory(id);
+  if (await canUseSupabase()) return supa.deleteCategory(id);
   localDb.getDb().prepare('DELETE FROM categories WHERE id = ?').run(id);
   await localDb.persistDbAfterWrite();
   return localDb.listCategories(false);
@@ -168,7 +186,7 @@ export async function deleteCategory(id: number): Promise<Category[]> {
 // ================= HERO SLIDES =================
 
 export async function listHeroSlides(onlyActive = false): Promise<HeroSlide[]> {
-  if (isUsingSupabase()) return supa.listHeroSlides(onlyActive);
+  if (await canUseSupabase()) return supa.listHeroSlides(onlyActive);
   return localDb.listHeroSlides(onlyActive);
 }
 
@@ -180,7 +198,7 @@ export async function createHeroSlide(input: {
   button_link: string;
   is_active: boolean;
 }): Promise<HeroSlide[]> {
-  if (isUsingSupabase()) return supa.createHeroSlide(input);
+  if (await canUseSupabase()) return supa.createHeroSlide(input);
   const database = localDb.getDb();
   const maxOrder = (
     database
@@ -216,7 +234,7 @@ export async function updateHeroSlide(
     is_active: boolean;
   }
 ): Promise<HeroSlide[]> {
-  if (isUsingSupabase()) return supa.updateHeroSlide(id, input);
+  if (await canUseSupabase()) return supa.updateHeroSlide(id, input);
   localDb
     .getDb()
     .prepare(
@@ -238,14 +256,14 @@ export async function updateHeroSlide(
 }
 
 export async function deleteHeroSlide(id: number): Promise<HeroSlide[]> {
-  if (isUsingSupabase()) return supa.deleteHeroSlide(id);
+  if (await canUseSupabase()) return supa.deleteHeroSlide(id);
   localDb.getDb().prepare('DELETE FROM hero_slides WHERE id = ?').run(id);
   await localDb.persistDbAfterWrite();
   return localDb.listHeroSlides(false);
 }
 
 export async function reorderHeroSlides(ids: number[]): Promise<HeroSlide[]> {
-  if (isUsingSupabase()) return supa.reorderHeroSlides(ids);
+  if (await canUseSupabase()) return supa.reorderHeroSlides(ids);
   const database = localDb.getDb();
   const stmt = database.prepare('UPDATE hero_slides SET sort_order = ? WHERE id = ?');
   database.transaction(() => {
@@ -260,7 +278,7 @@ export async function reorderHeroSlides(ids: number[]): Promise<HeroSlide[]> {
 // ================= PROMO SLIDES =================
 
 export async function listPromoSlides(onlyActive = false): Promise<PromoSlide[]> {
-  if (isUsingSupabase()) return supa.listPromoSlides(onlyActive);
+  if (await canUseSupabase()) return supa.listPromoSlides(onlyActive);
   return localDb.listPromoSlides(onlyActive);
 }
 
@@ -272,7 +290,7 @@ export async function createPromoSlide(input: {
   link_text: string;
   is_active: boolean;
 }): Promise<PromoSlide[]> {
-  if (isUsingSupabase()) return supa.createPromoSlide(input);
+  if (await canUseSupabase()) return supa.createPromoSlide(input);
   const database = localDb.getDb();
   const maxOrder = (
     database
@@ -308,7 +326,7 @@ export async function updatePromoSlide(
     is_active: boolean;
   }
 ): Promise<PromoSlide[]> {
-  if (isUsingSupabase()) return supa.updatePromoSlide(id, input);
+  if (await canUseSupabase()) return supa.updatePromoSlide(id, input);
   localDb
     .getDb()
     .prepare(
@@ -330,14 +348,14 @@ export async function updatePromoSlide(
 }
 
 export async function deletePromoSlide(id: number): Promise<PromoSlide[]> {
-  if (isUsingSupabase()) return supa.deletePromoSlide(id);
+  if (await canUseSupabase()) return supa.deletePromoSlide(id);
   localDb.getDb().prepare('DELETE FROM promo_slides WHERE id = ?').run(id);
   await localDb.persistDbAfterWrite();
   return localDb.listPromoSlides(false);
 }
 
 export async function reorderPromoSlides(ids: number[]): Promise<PromoSlide[]> {
-  if (isUsingSupabase()) return supa.reorderPromoSlides(ids);
+  if (await canUseSupabase()) return supa.reorderPromoSlides(ids);
   const database = localDb.getDb();
   const stmt = database.prepare('UPDATE promo_slides SET sort_order = ? WHERE id = ?');
   database.transaction(() => {
@@ -352,7 +370,7 @@ export async function reorderPromoSlides(ids: number[]): Promise<PromoSlide[]> {
 // ================= PRODUCTS =================
 
 export async function listProducts(onlyActive = false): Promise<Product[]> {
-  if (isUsingSupabase()) return supa.listProducts(onlyActive);
+  if (await canUseSupabase()) return supa.listProducts(onlyActive);
   return localDb.listProducts(onlyActive);
 }
 
@@ -360,7 +378,7 @@ export async function getProductById(
   id: number,
   onlyActive = false
 ): Promise<Product | null> {
-  if (isUsingSupabase()) return supa.getProductById(id, onlyActive);
+  if (await canUseSupabase()) return supa.getProductById(id, onlyActive);
   const p = localDb.getProductById(id);
   if (!p) return null;
   if (onlyActive && !p.is_active) return null;
@@ -381,7 +399,7 @@ export async function createProduct(input: {
   is_featured: boolean;
   is_active: boolean;
 }): Promise<{ products: Product[]; stats: AdminStats }> {
-  if (isUsingSupabase()) return supa.createProduct(input);
+  if (await canUseSupabase()) return supa.createProduct(input);
   const database = localDb.getDb();
   let slug = localDb.slugify(input.name);
   if (database.prepare('SELECT id FROM products WHERE slug = ?').get(slug)) {
@@ -438,7 +456,7 @@ export async function updateProduct(
     is_active: boolean;
   }
 ): Promise<{ products: Product[]; stats: AdminStats }> {
-  if (isUsingSupabase()) return supa.updateProduct(id, input);
+  if (await canUseSupabase()) return supa.updateProduct(id, input);
   localDb
     .getDb()
     .prepare(
@@ -476,7 +494,7 @@ export async function updateProductStock(
   id: number,
   stock: number
 ): Promise<{ products: Product[]; stats: AdminStats }> {
-  if (isUsingSupabase()) return supa.updateProductStock(id, stock);
+  if (await canUseSupabase()) return supa.updateProductStock(id, stock);
   localDb
     .getDb()
     .prepare('UPDATE products SET stock = ?, updated_at = ? WHERE id = ?')
@@ -492,7 +510,7 @@ export async function updateProductStock(
 export async function deleteProduct(
   id: number
 ): Promise<{ products: Product[]; stats: AdminStats }> {
-  if (isUsingSupabase()) return supa.deleteProduct(id);
+  if (await canUseSupabase()) return supa.deleteProduct(id);
   localDb.getDb().prepare('DELETE FROM products WHERE id = ?').run(id);
   await localDb.persistDbAfterWrite();
   return {
@@ -514,7 +532,13 @@ export async function createOrder(input: {
   deliveryFee: number;
   freeDeliveryThreshold: number;
 }): Promise<OrderRecord> {
-  if (isUsingSupabase()) {
+  if (isSupabaseConfigured()) {
+    const ready = await isSupabaseSchemaReady(true);
+    if (!ready) {
+      throw new Error(
+        'Supabase database tables are not created yet. Open Supabase Dashboard → SQL Editor and run supabase/schema.sql before placing orders.'
+      );
+    }
     return supa.createOrder(input);
   }
 
@@ -634,7 +658,7 @@ export async function createOrder(input: {
 }
 
 export async function getOrderRecord(orderId: number): Promise<OrderRecord | null> {
-  if (isUsingSupabase()) return supa.getOrderRecord(orderId);
+  if (await canUseSupabase()) return supa.getOrderRecord(orderId);
   return localDb.getOrderRecord(orderId);
 }
 
@@ -642,7 +666,7 @@ export async function trackOrderVerified(
   orderCode: string,
   phone: string
 ): Promise<OrderRecord | null> {
-  if (isUsingSupabase()) return supa.trackOrderVerified(orderCode, phone);
+  if (await canUseSupabase(true)) return supa.trackOrderVerified(orderCode, phone);
   return localDb.trackOrderVerified(orderCode, phone);
 }
 
@@ -650,7 +674,7 @@ export async function listAllOrders(
   search = '',
   statusFilter = ''
 ): Promise<OrderRecord[]> {
-  if (isUsingSupabase()) return supa.listAllOrders(search, statusFilter);
+  if (await canUseSupabase()) return supa.listAllOrders(search, statusFilter);
   return localDb.listAllOrders(search, statusFilter);
 }
 
@@ -659,7 +683,7 @@ export async function updateOrderStatus(
   status: OrderStatus,
   note = ''
 ): Promise<{ order: OrderRecord; orders: OrderRecord[]; stats: AdminStats }> {
-  if (isUsingSupabase()) return supa.updateOrderStatus(orderId, status, note);
+  if (await canUseSupabase()) return supa.updateOrderStatus(orderId, status, note);
 
   const existing = localDb.getOrderRecord(orderId);
   if (!existing) {
@@ -692,12 +716,12 @@ export async function updateOrderStatus(
 }
 
 export async function listCustomers(): Promise<CustomerSummary[]> {
-  if (isUsingSupabase()) return supa.listCustomers();
+  if (await canUseSupabase()) return supa.listCustomers();
   return localDb.listCustomers();
 }
 
 export async function getAdminStats(): Promise<AdminStats> {
-  if (isUsingSupabase()) return supa.getAdminStats();
+  if (await canUseSupabase()) return supa.getAdminStats();
   return localDb.getAdminStats();
 }
 
@@ -708,7 +732,7 @@ export async function saveMediaAsset(
   mimeType: string,
   buffer: Buffer
 ): Promise<void> {
-  if (isUsingSupabase()) {
+  if (await canUseSupabase()) {
     await supa.saveMediaAsset(id, mimeType, buffer);
     return;
   }
@@ -718,14 +742,14 @@ export async function saveMediaAsset(
 export async function getMediaAsset(
   id: string
 ): Promise<{ mimeType: string; data: Buffer } | null> {
-  if (isUsingSupabase()) return supa.getMediaAsset(id);
+  if (await canUseSupabase()) return supa.getMediaAsset(id);
   return localDb.getMediaAsset(id);
 }
 
 // ================= ADMIN AUTH =================
 
 export async function needsAdminBootstrap(): Promise<boolean> {
-  if (isUsingSupabase()) return supa.needsAdminBootstrap();
+  if (await canUseSupabase(true)) return supa.needsAdminBootstrap();
   return localNeedsAdminBootstrap();
 }
 
@@ -733,7 +757,7 @@ export async function bootstrapFirstAdmin(
   email: string,
   password: string
 ): Promise<{ token: string; email: string; recoveryKey: string }> {
-  if (isUsingSupabase()) return supa.bootstrapFirstAdmin(email, password);
+  if (await canUseSupabase(true)) return supa.bootstrapFirstAdmin(email, password);
   const res = localBootstrapFirstAdmin(email, password);
   await localDb.persistDbAfterWrite();
   return res;
@@ -743,7 +767,7 @@ export async function authenticateAdmin(
   email: string,
   password: string
 ): Promise<{ token: string; email: string } | null> {
-  if (isUsingSupabase()) return supa.authenticateAdmin(email, password);
+  if (await canUseSupabase(true)) return supa.authenticateAdmin(email, password);
   return localAuthenticateAdmin(email, password);
 }
 
@@ -751,7 +775,7 @@ export async function startPasswordReset(
   email: string,
   recoveryKey: string
 ): Promise<string | null> {
-  if (isUsingSupabase()) return supa.startPasswordReset(email, recoveryKey);
+  if (await canUseSupabase(true)) return supa.startPasswordReset(email, recoveryKey);
   const token = localStartPasswordReset(email, recoveryKey);
   if (token) await localDb.persistDbAfterWrite();
   return token;
@@ -762,7 +786,7 @@ export async function completePasswordReset(
   resetToken: string,
   newPassword: string
 ): Promise<boolean> {
-  if (isUsingSupabase()) {
+  if (await canUseSupabase(true)) {
     return supa.completePasswordReset(email, resetToken, newPassword);
   }
   const ok = localCompletePasswordReset(email, resetToken, newPassword);
@@ -775,7 +799,7 @@ export async function changeAdminPassword(
   currentPassword: string,
   newPassword: string
 ): Promise<boolean> {
-  if (isUsingSupabase()) {
+  if (await canUseSupabase()) {
     return supa.changeAdminPassword(adminId, currentPassword, newPassword);
   }
   const ok = localChangeAdminPassword(adminId, currentPassword, newPassword);
@@ -784,7 +808,7 @@ export async function changeAdminPassword(
 }
 
 export async function rotateRecoveryKey(adminId: number): Promise<string | null> {
-  if (isUsingSupabase()) return supa.rotateRecoveryKey(adminId);
+  if (await canUseSupabase()) return supa.rotateRecoveryKey(adminId);
   const next = localRotateRecoveryKey(adminId);
   if (next) await localDb.persistDbAfterWrite();
   return next;
@@ -795,7 +819,7 @@ export async function requireAdmin(
   res: Response,
   next: NextFunction
 ): Promise<void> {
-  if (!isUsingSupabase()) {
+  if (!(await canUseSupabase())) {
     localRequireAdmin(req, res, next);
     return;
   }
@@ -831,7 +855,7 @@ export async function recordVisitorHeartbeat(params: {
   deviceType: string;
   isOnline: boolean;
 }): Promise<void> {
-  if (isUsingSupabase()) {
+  if (await canUseSupabase()) {
     await supa.recordVisitorHeartbeat(params);
     return;
   }
@@ -845,7 +869,7 @@ export async function recordPageView(params: {
   pathDetail: string;
   deviceType: string;
 }): Promise<void> {
-  if (isUsingSupabase()) {
+  if (await canUseSupabase()) {
     await supa.recordPageView(params);
     return;
   }
@@ -863,7 +887,7 @@ export async function recordGamePlay(params: {
   completed: boolean;
   deviceType: string;
 }): Promise<void> {
-  if (isUsingSupabase()) {
+  if (await canUseSupabase()) {
     await supa.recordGamePlay(params);
     return;
   }
@@ -872,11 +896,11 @@ export async function recordGamePlay(params: {
 }
 
 export async function getPublicAnalyticsSummary(): Promise<PublicAnalyticsSummary> {
-  if (isUsingSupabase()) return supa.getPublicAnalyticsSummary();
+  if (await canUseSupabase()) return supa.getPublicAnalyticsSummary();
   return localDb.getPublicAnalyticsSummary();
 }
 
 export async function getAdminAnalytics(): Promise<AdminAnalyticsPayload> {
-  if (isUsingSupabase()) return supa.getAdminAnalytics();
+  if (await canUseSupabase()) return supa.getAdminAnalytics();
   return localDb.getAdminAnalytics();
 }

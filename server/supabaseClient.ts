@@ -88,3 +88,58 @@ export function getSupabaseReader(): SupabaseClient {
   }
   return anon;
 }
+
+let schemaReadyCached = false;
+let lastSchemaCheckAt = 0;
+
+export async function isSupabaseSchemaReady(force = false): Promise<boolean> {
+  if (!isSupabaseConfigured()) return false;
+  if (schemaReadyCached) return true;
+
+  const now = Date.now();
+  if (!force && now - lastSchemaCheckAt < 5000) {
+    return false;
+  }
+  lastSchemaCheckAt = now;
+
+  try {
+    if (hasSupabaseServiceRole()) {
+      const admin = getSupabaseAdmin();
+      const results = await Promise.all([
+        admin.from('store_settings').select('key').limit(1),
+        admin.from('categories').select('id').limit(1),
+        admin.from('banners').select('id').limit(1),
+        admin.from('products').select('id').limit(1),
+        admin.from('orders').select('id').limit(1),
+        admin.from('admins').select('id').limit(1),
+      ]);
+      const allOk = results.every(
+        (r) => !r.error && r.status >= 200 && r.status < 300
+      );
+      if (allOk) {
+        schemaReadyCached = true;
+        return true;
+      }
+      return false;
+    }
+
+    const reader = getSupabaseReader();
+    const results = await Promise.all([
+      reader.from('store_settings').select('key').limit(1),
+      reader.from('categories').select('id').limit(1),
+      reader.from('banners').select('id').limit(1),
+      reader.from('products').select('id').limit(1),
+    ]);
+    const allOk = results.every(
+      (r) => !r.error && r.status >= 200 && r.status < 300
+    );
+    if (allOk) {
+      schemaReadyCached = true;
+      return true;
+    }
+  } catch {
+    // Schema not executed in Supabase Dashboard yet
+  }
+  return false;
+}
+

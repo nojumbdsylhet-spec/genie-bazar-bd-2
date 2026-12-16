@@ -1373,6 +1373,54 @@ function getSupabaseReader() {
   }
   return anon;
 }
+var schemaReadyCached = false;
+var lastSchemaCheckAt = 0;
+async function isSupabaseSchemaReady(force = false) {
+  if (!isSupabaseConfigured()) return false;
+  if (schemaReadyCached) return true;
+  const now = Date.now();
+  if (!force && now - lastSchemaCheckAt < 5e3) {
+    return false;
+  }
+  lastSchemaCheckAt = now;
+  try {
+    if (hasSupabaseServiceRole()) {
+      const admin = getSupabaseAdmin();
+      const results2 = await Promise.all([
+        admin.from("store_settings").select("key").limit(1),
+        admin.from("categories").select("id").limit(1),
+        admin.from("banners").select("id").limit(1),
+        admin.from("products").select("id").limit(1),
+        admin.from("orders").select("id").limit(1),
+        admin.from("admins").select("id").limit(1)
+      ]);
+      const allOk2 = results2.every(
+        (r) => !r.error && r.status >= 200 && r.status < 300
+      );
+      if (allOk2) {
+        schemaReadyCached = true;
+        return true;
+      }
+      return false;
+    }
+    const reader = getSupabaseReader();
+    const results = await Promise.all([
+      reader.from("store_settings").select("key").limit(1),
+      reader.from("categories").select("id").limit(1),
+      reader.from("banners").select("id").limit(1),
+      reader.from("products").select("id").limit(1)
+    ]);
+    const allOk = results.every(
+      (r) => !r.error && r.status >= 200 && r.status < 300
+    );
+    if (allOk) {
+      schemaReadyCached = true;
+      return true;
+    }
+  } catch {
+  }
+  return false;
+}
 
 // server/supabaseStore.ts
 import crypto3 from "crypto";
@@ -1393,9 +1441,16 @@ var DEFAULT_SETTINGS2 = {
   free_delivery_threshold: "2500"
 };
 function throwSupabaseError(context, err) {
-  const msg = err && typeof err === "object" && "message" in err ? String(err.message) : "Database operation failed.";
+  const rawMsg = err && typeof err === "object" && "message" in err ? String(err.message) : "Database operation failed.";
+  const code = err && typeof err === "object" && "code" in err ? String(err.code) : "";
   console.error(`[Supabase:${context}]`, err);
-  throw new Error(msg, { cause: err });
+  if (code === "PGRST205" || code === "42P01" || rawMsg.includes("schema cache") || rawMsg.includes("does not exist")) {
+    throw new Error(
+      "Supabase database tables are not created yet. Open Supabase Dashboard \u2192 SQL Editor, run supabase/schema.sql, and then click Retry.",
+      { cause: err }
+    );
+  }
+  throw new Error(rawMsg, { cause: err });
 }
 function parseJsonArrayField(val) {
   if (Array.isArray(val)) return val.map(String);
@@ -2493,65 +2548,79 @@ async function getAdminAnalytics2() {
 }
 
 // server/dataStore.ts
-function isUsingSupabase() {
-  return isSupabaseConfigured();
+async function canUseSupabase(forceCheck = false) {
+  if (!isSupabaseConfigured()) return false;
+  return isSupabaseSchemaReady(forceCheck);
 }
-function isEphemeralPersistence() {
-  if (isSupabaseConfigured()) {
-    return !hasSupabaseServiceRole();
-  }
-  return isEphemeralVercelMode();
-}
-function getPersistenceInfo() {
+async function getPersistenceInfo(forceCheck = false) {
   const supabaseConfigured = isSupabaseConfigured();
   const supabaseServiceRoleConfigured = hasSupabaseServiceRole();
-  const ephemeral = isEphemeralPersistence();
-  let storageProvider = "sqlite";
-  if (supabaseConfigured) {
-    storageProvider = "supabase";
-  } else if (!isEphemeralVercelMode() && process.env.VERCEL) {
-    storageProvider = "kv";
+  const schemaReady = supabaseConfigured ? await isSupabaseSchemaReady(forceCheck) : false;
+  const schemaPending = supabaseConfigured && !schemaReady;
+  if (supabaseConfigured && schemaReady) {
+    const missingServiceRole = !supabaseServiceRoleConfigured;
+    return {
+      ephemeral: missingServiceRole,
+      persistenceMode: missingServiceRole ? "ephemeral" : "persistent",
+      storageProvider: "supabase",
+      supabaseConfigured: true,
+      supabaseServiceRoleConfigured,
+      schemaPending: false
+    };
   }
+  if (schemaPending) {
+    return {
+      ephemeral: true,
+      persistenceMode: "ephemeral",
+      storageProvider: "supabase-pending",
+      supabaseConfigured: true,
+      supabaseServiceRoleConfigured,
+      schemaPending: true
+    };
+  }
+  const ephemeral = isEphemeralVercelMode();
+  const storageProvider = !ephemeral && process.env.VERCEL ? "kv" : "sqlite";
   return {
     ephemeral,
     persistenceMode: ephemeral ? "ephemeral" : "persistent",
     storageProvider,
-    supabaseConfigured,
-    supabaseServiceRoleConfigured
+    supabaseConfigured: false,
+    supabaseServiceRoleConfigured: false,
+    schemaPending: false
   };
 }
 async function syncBeforeRead() {
-  if (isUsingSupabase()) return;
+  if (await canUseSupabase()) return;
   await syncDbBeforeRead();
 }
 async function persistAfterWrite() {
-  if (isUsingSupabase()) return;
+  if (await canUseSupabase()) return;
   await persistDbAfterWrite();
 }
 async function getPublicSettings3() {
-  if (isUsingSupabase()) return getPublicSettings2();
+  if (await canUseSupabase()) return getPublicSettings2();
   return getPublicSettings();
 }
 async function getAdminSettings3() {
-  if (isUsingSupabase()) return getAdminSettings2();
+  if (await canUseSupabase()) return getAdminSettings2();
   return getAdminSettings();
 }
 async function getWhatsAppNumber3() {
-  if (isUsingSupabase()) return getWhatsAppNumber2();
+  if (await canUseSupabase()) return getWhatsAppNumber2();
   return getWhatsAppNumber();
 }
 async function updateSettings3(updates) {
-  if (isUsingSupabase()) return updateSettings2(updates);
+  if (await canUseSupabase()) return updateSettings2(updates);
   const next = updateSettings(updates);
   await persistDbAfterWrite();
   return next;
 }
 async function listCategories3(onlyActive = false) {
-  if (isUsingSupabase()) return listCategories2(onlyActive);
+  if (await canUseSupabase()) return listCategories2(onlyActive);
   return listCategories(onlyActive);
 }
 async function createCategory2(name, description, isActive) {
-  if (isUsingSupabase()) return createCategory(name, description, isActive);
+  if (await canUseSupabase()) return createCategory(name, description, isActive);
   const database = getDb();
   let slug = slugify(name);
   if (database.prepare("SELECT id FROM categories WHERE slug = ?").get(slug)) {
@@ -2565,7 +2634,7 @@ async function createCategory2(name, description, isActive) {
   return listCategories(false);
 }
 async function updateCategory2(id, name, description, isActive) {
-  if (isUsingSupabase()) return updateCategory(id, name, description, isActive);
+  if (await canUseSupabase()) return updateCategory(id, name, description, isActive);
   getDb().prepare(
     "UPDATE categories SET name = ?, description = ?, is_active = ? WHERE id = ?"
   ).run(name, description, isActive ? 1 : 0, id);
@@ -2573,17 +2642,17 @@ async function updateCategory2(id, name, description, isActive) {
   return listCategories(false);
 }
 async function deleteCategory2(id) {
-  if (isUsingSupabase()) return deleteCategory(id);
+  if (await canUseSupabase()) return deleteCategory(id);
   getDb().prepare("DELETE FROM categories WHERE id = ?").run(id);
   await persistDbAfterWrite();
   return listCategories(false);
 }
 async function listHeroSlides3(onlyActive = false) {
-  if (isUsingSupabase()) return listHeroSlides2(onlyActive);
+  if (await canUseSupabase()) return listHeroSlides2(onlyActive);
   return listHeroSlides(onlyActive);
 }
 async function createHeroSlide2(input) {
-  if (isUsingSupabase()) return createHeroSlide(input);
+  if (await canUseSupabase()) return createHeroSlide(input);
   const database = getDb();
   const maxOrder = database.prepare("SELECT COALESCE(MAX(sort_order), 0) AS m FROM hero_slides").get().m;
   database.prepare(
@@ -2602,7 +2671,7 @@ async function createHeroSlide2(input) {
   return listHeroSlides(false);
 }
 async function updateHeroSlide2(id, input) {
-  if (isUsingSupabase()) return updateHeroSlide(id, input);
+  if (await canUseSupabase()) return updateHeroSlide(id, input);
   getDb().prepare(
     `UPDATE hero_slides
        SET title = ?, description = ?, image_url = ?, button_text = ?, button_link = ?, is_active = ?
@@ -2620,13 +2689,13 @@ async function updateHeroSlide2(id, input) {
   return listHeroSlides(false);
 }
 async function deleteHeroSlide2(id) {
-  if (isUsingSupabase()) return deleteHeroSlide(id);
+  if (await canUseSupabase()) return deleteHeroSlide(id);
   getDb().prepare("DELETE FROM hero_slides WHERE id = ?").run(id);
   await persistDbAfterWrite();
   return listHeroSlides(false);
 }
 async function reorderHeroSlides2(ids) {
-  if (isUsingSupabase()) return reorderHeroSlides(ids);
+  if (await canUseSupabase()) return reorderHeroSlides(ids);
   const database = getDb();
   const stmt = database.prepare("UPDATE hero_slides SET sort_order = ? WHERE id = ?");
   database.transaction(() => {
@@ -2638,11 +2707,11 @@ async function reorderHeroSlides2(ids) {
   return listHeroSlides(false);
 }
 async function listPromoSlides3(onlyActive = false) {
-  if (isUsingSupabase()) return listPromoSlides2(onlyActive);
+  if (await canUseSupabase()) return listPromoSlides2(onlyActive);
   return listPromoSlides(onlyActive);
 }
 async function createPromoSlide2(input) {
-  if (isUsingSupabase()) return createPromoSlide(input);
+  if (await canUseSupabase()) return createPromoSlide(input);
   const database = getDb();
   const maxOrder = database.prepare("SELECT COALESCE(MAX(sort_order), 0) AS m FROM promo_slides").get().m;
   database.prepare(
@@ -2661,7 +2730,7 @@ async function createPromoSlide2(input) {
   return listPromoSlides(false);
 }
 async function updatePromoSlide2(id, input) {
-  if (isUsingSupabase()) return updatePromoSlide(id, input);
+  if (await canUseSupabase()) return updatePromoSlide(id, input);
   getDb().prepare(
     `UPDATE promo_slides
        SET title = ?, subtitle = ?, image_url = ?, link_url = ?, link_text = ?, is_active = ?
@@ -2679,13 +2748,13 @@ async function updatePromoSlide2(id, input) {
   return listPromoSlides(false);
 }
 async function deletePromoSlide2(id) {
-  if (isUsingSupabase()) return deletePromoSlide(id);
+  if (await canUseSupabase()) return deletePromoSlide(id);
   getDb().prepare("DELETE FROM promo_slides WHERE id = ?").run(id);
   await persistDbAfterWrite();
   return listPromoSlides(false);
 }
 async function reorderPromoSlides2(ids) {
-  if (isUsingSupabase()) return reorderPromoSlides(ids);
+  if (await canUseSupabase()) return reorderPromoSlides(ids);
   const database = getDb();
   const stmt = database.prepare("UPDATE promo_slides SET sort_order = ? WHERE id = ?");
   database.transaction(() => {
@@ -2697,18 +2766,18 @@ async function reorderPromoSlides2(ids) {
   return listPromoSlides(false);
 }
 async function listProducts3(onlyActive = false) {
-  if (isUsingSupabase()) return listProducts2(onlyActive);
+  if (await canUseSupabase()) return listProducts2(onlyActive);
   return listProducts(onlyActive);
 }
 async function getProductById3(id, onlyActive = false) {
-  if (isUsingSupabase()) return getProductById2(id, onlyActive);
+  if (await canUseSupabase()) return getProductById2(id, onlyActive);
   const p = getProductById(id);
   if (!p) return null;
   if (onlyActive && !p.is_active) return null;
   return p;
 }
 async function createProduct2(input) {
-  if (isUsingSupabase()) return createProduct(input);
+  if (await canUseSupabase()) return createProduct(input);
   const database = getDb();
   let slug = slugify(input.name);
   if (database.prepare("SELECT id FROM products WHERE slug = ?").get(slug)) {
@@ -2744,7 +2813,7 @@ async function createProduct2(input) {
   };
 }
 async function updateProduct2(id, input) {
-  if (isUsingSupabase()) return updateProduct(id, input);
+  if (await canUseSupabase()) return updateProduct(id, input);
   getDb().prepare(
     `UPDATE products
        SET name = ?, category_id = ?, price = ?, compare_at_price = ?, description = ?,
@@ -2774,7 +2843,7 @@ async function updateProduct2(id, input) {
   };
 }
 async function updateProductStock2(id, stock) {
-  if (isUsingSupabase()) return updateProductStock(id, stock);
+  if (await canUseSupabase()) return updateProductStock(id, stock);
   getDb().prepare("UPDATE products SET stock = ?, updated_at = ? WHERE id = ?").run(stock, (/* @__PURE__ */ new Date()).toISOString(), id);
   await persistDbAfterWrite();
   return {
@@ -2783,7 +2852,7 @@ async function updateProductStock2(id, stock) {
   };
 }
 async function deleteProduct2(id) {
-  if (isUsingSupabase()) return deleteProduct(id);
+  if (await canUseSupabase()) return deleteProduct(id);
   getDb().prepare("DELETE FROM products WHERE id = ?").run(id);
   await persistDbAfterWrite();
   return {
@@ -2792,7 +2861,13 @@ async function deleteProduct2(id) {
   };
 }
 async function createOrder2(input) {
-  if (isUsingSupabase()) {
+  if (isSupabaseConfigured()) {
+    const ready = await isSupabaseSchemaReady(true);
+    if (!ready) {
+      throw new Error(
+        "Supabase database tables are not created yet. Open Supabase Dashboard \u2192 SQL Editor and run supabase/schema.sql before placing orders."
+      );
+    }
     return createOrder(input);
   }
   const database = getDb();
@@ -2884,15 +2959,15 @@ async function createOrder2(input) {
   return created;
 }
 async function trackOrderVerified3(orderCode, phone) {
-  if (isUsingSupabase()) return trackOrderVerified2(orderCode, phone);
+  if (await canUseSupabase(true)) return trackOrderVerified2(orderCode, phone);
   return trackOrderVerified(orderCode, phone);
 }
 async function listAllOrders3(search = "", statusFilter = "") {
-  if (isUsingSupabase()) return listAllOrders2(search, statusFilter);
+  if (await canUseSupabase()) return listAllOrders2(search, statusFilter);
   return listAllOrders(search, statusFilter);
 }
 async function updateOrderStatus2(orderId, status, note = "") {
-  if (isUsingSupabase()) return updateOrderStatus(orderId, status, note);
+  if (await canUseSupabase()) return updateOrderStatus(orderId, status, note);
   const existing = getOrderRecord(orderId);
   if (!existing) {
     throw new Error("Order not found.");
@@ -2917,46 +2992,46 @@ async function updateOrderStatus2(orderId, status, note = "") {
   };
 }
 async function listCustomers3() {
-  if (isUsingSupabase()) return listCustomers2();
+  if (await canUseSupabase()) return listCustomers2();
   return listCustomers();
 }
 async function getAdminStats3() {
-  if (isUsingSupabase()) return getAdminStats2();
+  if (await canUseSupabase()) return getAdminStats2();
   return getAdminStats();
 }
 async function saveMediaAsset3(id, mimeType, buffer) {
-  if (isUsingSupabase()) {
+  if (await canUseSupabase()) {
     await saveMediaAsset2(id, mimeType, buffer);
     return;
   }
   await saveMediaAsset(id, mimeType, buffer);
 }
 async function getMediaAsset3(id) {
-  if (isUsingSupabase()) return getMediaAsset2(id);
+  if (await canUseSupabase()) return getMediaAsset2(id);
   return getMediaAsset(id);
 }
 async function needsAdminBootstrap3() {
-  if (isUsingSupabase()) return needsAdminBootstrap2();
+  if (await canUseSupabase(true)) return needsAdminBootstrap2();
   return needsAdminBootstrap();
 }
 async function bootstrapFirstAdmin3(email, password) {
-  if (isUsingSupabase()) return bootstrapFirstAdmin2(email, password);
+  if (await canUseSupabase(true)) return bootstrapFirstAdmin2(email, password);
   const res = bootstrapFirstAdmin(email, password);
   await persistDbAfterWrite();
   return res;
 }
 async function authenticateAdmin3(email, password) {
-  if (isUsingSupabase()) return authenticateAdmin2(email, password);
+  if (await canUseSupabase(true)) return authenticateAdmin2(email, password);
   return authenticateAdmin(email, password);
 }
 async function startPasswordReset3(email, recoveryKey) {
-  if (isUsingSupabase()) return startPasswordReset2(email, recoveryKey);
+  if (await canUseSupabase(true)) return startPasswordReset2(email, recoveryKey);
   const token = startPasswordReset(email, recoveryKey);
   if (token) await persistDbAfterWrite();
   return token;
 }
 async function completePasswordReset3(email, resetToken, newPassword) {
-  if (isUsingSupabase()) {
+  if (await canUseSupabase(true)) {
     return completePasswordReset2(email, resetToken, newPassword);
   }
   const ok = completePasswordReset(email, resetToken, newPassword);
@@ -2964,7 +3039,7 @@ async function completePasswordReset3(email, resetToken, newPassword) {
   return ok;
 }
 async function changeAdminPassword3(adminId, currentPassword, newPassword) {
-  if (isUsingSupabase()) {
+  if (await canUseSupabase()) {
     return changeAdminPassword2(adminId, currentPassword, newPassword);
   }
   const ok = changeAdminPassword(adminId, currentPassword, newPassword);
@@ -2972,13 +3047,13 @@ async function changeAdminPassword3(adminId, currentPassword, newPassword) {
   return ok;
 }
 async function rotateRecoveryKey3(adminId) {
-  if (isUsingSupabase()) return rotateRecoveryKey2(adminId);
+  if (await canUseSupabase()) return rotateRecoveryKey2(adminId);
   const next = rotateRecoveryKey(adminId);
   if (next) await persistDbAfterWrite();
   return next;
 }
 async function requireAdmin2(req, res, next) {
-  if (!isUsingSupabase()) {
+  if (!await canUseSupabase()) {
     requireAdmin(req, res, next);
     return;
   }
@@ -3001,14 +3076,14 @@ async function requireAdmin2(req, res, next) {
   }
 }
 async function recordVisitorHeartbeat3(params) {
-  if (isUsingSupabase()) {
+  if (await canUseSupabase()) {
     await recordVisitorHeartbeat2(params);
     return;
   }
   recordVisitorHeartbeat(params);
 }
 async function recordPageView3(params) {
-  if (isUsingSupabase()) {
+  if (await canUseSupabase()) {
     await recordPageView2(params);
     return;
   }
@@ -3016,7 +3091,7 @@ async function recordPageView3(params) {
   await persistDbAfterWrite();
 }
 async function recordGamePlay3(params) {
-  if (isUsingSupabase()) {
+  if (await canUseSupabase()) {
     await recordGamePlay2(params);
     return;
   }
@@ -3024,11 +3099,11 @@ async function recordGamePlay3(params) {
   await persistDbAfterWrite();
 }
 async function getPublicAnalyticsSummary3() {
-  if (isUsingSupabase()) return getPublicAnalyticsSummary2();
+  if (await canUseSupabase()) return getPublicAnalyticsSummary2();
   return getPublicAnalyticsSummary();
 }
 async function getAdminAnalytics3() {
-  if (isUsingSupabase()) return getAdminAnalytics2();
+  if (await canUseSupabase()) return getAdminAnalytics2();
   return getAdminAnalytics();
 }
 
@@ -3101,14 +3176,18 @@ function createApp() {
   app2.use(express.urlencoded({ extended: true }));
   app2.use("/uploads", express.static(UPLOADS_DIR, { maxAge: "7d" }));
   app2.use("/api/uploads", express.static(UPLOADS_DIR, { maxAge: "7d" }));
-  app2.get("/api/health", (_req, res) => {
-    const info = getPersistenceInfo();
-    res.json({
-      ok: true,
-      storageProvider: info.storageProvider,
-      supabaseConfigured: info.supabaseConfigured
-    });
-  });
+  app2.get(
+    "/api/health",
+    asyncHandler(async (_req, res) => {
+      const info = await getPersistenceInfo(true);
+      res.json({
+        ok: true,
+        storageProvider: info.storageProvider,
+        supabaseConfigured: info.supabaseConfigured,
+        schemaPending: info.schemaPending
+      });
+    })
+  );
   app2.get(
     "/api/media/:id",
     asyncHandler(async (req, res) => {
@@ -3411,7 +3490,8 @@ ${itemLines}`,
         });
       } catch (err) {
         const message = err instanceof Error ? err.message : "Unable to place order.";
-        res.status(400).json({ error: message });
+        const statusCode = message.includes("not created yet") ? 503 : 400;
+        res.status(statusCode).json({ error: message });
       }
     })
   );
@@ -3439,7 +3519,7 @@ ${itemLines}`,
   app2.get(
     "/api/admin/auth/status",
     asyncHandler(async (_req, res) => {
-      const info = getPersistenceInfo();
+      const info = await getPersistenceInfo(true);
       const needsBootstrap = await needsAdminBootstrap3();
       res.json({
         needsBootstrap,
@@ -3447,7 +3527,8 @@ ${itemLines}`,
         ephemeral: info.ephemeral,
         storageProvider: info.storageProvider,
         supabaseConfigured: info.supabaseConfigured,
-        supabaseServiceRoleConfigured: info.supabaseServiceRoleConfigured
+        supabaseServiceRoleConfigured: info.supabaseServiceRoleConfigured,
+        schemaPending: info.schemaPending
       });
     })
   );
@@ -3456,8 +3537,9 @@ ${itemLines}`,
     asyncHandler(async (req, res) => {
       const allowed = await needsAdminBootstrap3();
       if (!allowed) {
+        const info = await getPersistenceInfo(true);
         res.status(403).json({
-          error: isUsingSupabase() && !getPersistenceInfo().supabaseServiceRoleConfigured ? "Server database credentials (SUPABASE_SERVICE_ROLE_KEY) must be configured before initializing admin." : "Admin account is already initialized."
+          error: info.supabaseConfigured && !info.supabaseServiceRoleConfigured ? "Server database credentials (SUPABASE_SERVICE_ROLE_KEY) must be configured before initializing admin." : "Admin account is already initialized."
         });
         return;
       }
@@ -3604,7 +3686,8 @@ ${itemLines}`,
         const ext = MIME_TO_EXT[req.file.mimetype.toLowerCase()] || ".jpg";
         const mediaId = `${crypto4.randomUUID()}${ext}`;
         await saveMediaAsset3(mediaId, req.file.mimetype, req.file.buffer);
-        if (!process.env.VERCEL && !isUsingSupabase()) {
+        const usingSupabase = await canUseSupabase();
+        if (!process.env.VERCEL && !usingSupabase) {
           fs2.writeFileSync(path2.resolve(UPLOADS_DIR, mediaId), req.file.buffer);
         }
         res.json({ url: `/api/media/${mediaId}` });
@@ -3640,7 +3723,7 @@ ${itemLines}`,
         listCustomers3(),
         getPublicAnalyticsSummary3()
       ]);
-      const persistence = getPersistenceInfo();
+      const persistence = await getPersistenceInfo(true);
       res.json({
         stats,
         settings,
@@ -3652,8 +3735,22 @@ ${itemLines}`,
         customers,
         analyticsSummary,
         persistenceMode: persistence.persistenceMode,
-        storageProvider: persistence.storageProvider
+        storageProvider: persistence.storageProvider,
+        schemaPending: persistence.schemaPending
       });
+    })
+  );
+  app2.get(
+    "/api/admin/supabase-schema",
+    requireAdmin2,
+    asyncHandler(async (_req, res) => {
+      const schemaPath = path2.resolve(process.cwd(), "supabase", "schema.sql");
+      if (!fs2.existsSync(schemaPath)) {
+        res.status(404).json({ error: "Schema file not found." });
+        return;
+      }
+      const sql = fs2.readFileSync(schemaPath, "utf8");
+      res.json({ sql });
     })
   );
   app2.get(

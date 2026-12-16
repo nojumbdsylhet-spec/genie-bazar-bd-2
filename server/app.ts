@@ -97,14 +97,18 @@ export function createApp(): express.Express {
   app.use('/uploads', express.static(UPLOADS_DIR, { maxAge: '7d' }));
   app.use('/api/uploads', express.static(UPLOADS_DIR, { maxAge: '7d' }));
 
-  app.get('/api/health', (_req, res) => {
-    const info = dataStore.getPersistenceInfo();
-    res.json({
-      ok: true,
-      storageProvider: info.storageProvider,
-      supabaseConfigured: info.supabaseConfigured,
-    });
-  });
+  app.get(
+    '/api/health',
+    asyncHandler(async (_req, res) => {
+      const info = await dataStore.getPersistenceInfo(true);
+      res.json({
+        ok: true,
+        storageProvider: info.storageProvider,
+        supabaseConfigured: info.supabaseConfigured,
+        schemaPending: info.schemaPending,
+      });
+    })
+  );
 
   app.get(
     '/api/media/:id',
@@ -467,7 +471,8 @@ export function createApp(): express.Express {
       } catch (err) {
         const message =
           err instanceof Error ? err.message : 'Unable to place order.';
-        res.status(400).json({ error: message });
+        const statusCode = message.includes('not created yet') ? 503 : 400;
+        res.status(statusCode).json({ error: message });
       }
     })
   );
@@ -506,7 +511,7 @@ export function createApp(): express.Express {
   app.get(
     '/api/admin/auth/status',
     asyncHandler(async (_req, res) => {
-      const info = dataStore.getPersistenceInfo();
+      const info = await dataStore.getPersistenceInfo(true);
       const needsBootstrap = await dataStore.needsAdminBootstrap();
       res.json({
         needsBootstrap,
@@ -515,6 +520,7 @@ export function createApp(): express.Express {
         storageProvider: info.storageProvider,
         supabaseConfigured: info.supabaseConfigured,
         supabaseServiceRoleConfigured: info.supabaseServiceRoleConfigured,
+        schemaPending: info.schemaPending,
       });
     })
   );
@@ -524,9 +530,10 @@ export function createApp(): express.Express {
     asyncHandler(async (req, res) => {
       const allowed = await dataStore.needsAdminBootstrap();
       if (!allowed) {
+        const info = await dataStore.getPersistenceInfo(true);
         res.status(403).json({
           error:
-            dataStore.isUsingSupabase() && !dataStore.getPersistenceInfo().supabaseServiceRoleConfigured
+            info.supabaseConfigured && !info.supabaseServiceRoleConfigured
               ? 'Server database credentials (SUPABASE_SERVICE_ROLE_KEY) must be configured before initializing admin.'
               : 'Admin account is already initialized.',
         });
@@ -717,7 +724,8 @@ export function createApp(): express.Express {
         const ext = MIME_TO_EXT[req.file.mimetype.toLowerCase()] || '.jpg';
         const mediaId = `${crypto.randomUUID()}${ext}`;
         await dataStore.saveMediaAsset(mediaId, req.file.mimetype, req.file.buffer);
-        if (!process.env.VERCEL && !dataStore.isUsingSupabase()) {
+        const usingSupabase = await dataStore.canUseSupabase();
+        if (!process.env.VERCEL && !usingSupabase) {
           fs.writeFileSync(path.resolve(UPLOADS_DIR, mediaId), req.file.buffer);
         }
         res.json({ url: `/api/media/${mediaId}` });
@@ -756,7 +764,7 @@ export function createApp(): express.Express {
         dataStore.getPublicAnalyticsSummary(),
       ]);
 
-      const persistence = dataStore.getPersistenceInfo();
+      const persistence = await dataStore.getPersistenceInfo(true);
       res.json({
         stats,
         settings,
@@ -769,7 +777,22 @@ export function createApp(): express.Express {
         analyticsSummary,
         persistenceMode: persistence.persistenceMode,
         storageProvider: persistence.storageProvider,
+        schemaPending: persistence.schemaPending,
       });
+    })
+  );
+
+  app.get(
+    '/api/admin/supabase-schema',
+    dataStore.requireAdmin,
+    asyncHandler(async (_req, res) => {
+      const schemaPath = path.resolve(process.cwd(), 'supabase', 'schema.sql');
+      if (!fs.existsSync(schemaPath)) {
+        res.status(404).json({ error: 'Schema file not found.' });
+        return;
+      }
+      const sql = fs.readFileSync(schemaPath, 'utf8');
+      res.json({ sql });
     })
   );
 

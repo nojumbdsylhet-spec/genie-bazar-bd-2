@@ -227,14 +227,27 @@ export default function App() {
     setLoadError('');
     try {
       const res = await fetch('/api/storefront');
-      if (!res.ok) throw new Error('Failed to load store data.');
+      if (!res.ok) {
+        let serverMsg = 'Unable to load GENIE BAZAR. Please retry.';
+        try {
+          const errData = (await res.json()) as { error?: string };
+          if (errData?.error) serverMsg = errData.error;
+        } catch {
+          // ignore JSON parse fallback
+        }
+        throw new Error(serverMsg);
+      }
       const data = (await res.json()) as StorefrontPayload;
       setStorefront(data);
       if (data.settings?.site_name) {
         document.title = `${data.settings.site_name} — Modern Everyday Essentials & Curated Retail`;
       }
-    } catch {
-      setLoadError('Unable to load GENIE BAZAR. Please retry.');
+    } catch (err) {
+      setLoadError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Unable to load GENIE BAZAR. Please retry.'
+      );
     } finally {
       setLoading(false);
     }
@@ -404,33 +417,7 @@ export default function App() {
 
   const cartCount = cart.reduce((sum, i) => sum + i.quantity, 0);
 
-  if (loading) {
-    return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-white text-[#003B24]">
-        <Loader2 className="w-8 h-8 animate-spin text-[#008A2E] mb-3" />
-        <p className="font-display font-semibold text-sm">Loading GENIE BAZAR...</p>
-      </div>
-    );
-  }
-
-  if (loadError || !storefront) {
-    return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-white p-6 text-center">
-        <p className="font-display text-lg font-semibold text-[#003B24] mb-3">
-          {loadError || 'Unable to load store.'}
-        </p>
-        <button
-          type="button"
-          onClick={fetchStorefront}
-          className="px-5 py-2.5 rounded-lg bg-[#008A2E] text-white text-sm font-semibold hover:bg-[#003B24] cursor-pointer"
-        >
-          Retry
-        </button>
-      </div>
-    );
-  }
-
-  // Dedicated Admin Portal / Dashboard View
+  // Dedicated Admin Portal / Dashboard View (accessible even before storefront schema setup)
   if (activeView === 'admin') {
     if (!adminToken) {
       return (
@@ -461,6 +448,35 @@ export default function App() {
           setStorefront((prev) => (prev ? { ...prev, ...patch } : prev))
         }
       />
+    );
+  }
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center bg-white text-[#003B24]">
+        <Loader2 className="w-8 h-8 animate-spin text-[#008A2E] mb-3" />
+        <p className="font-display font-semibold text-sm">Loading GENIE BAZAR...</p>
+      </div>
+    );
+  }
+
+  if (loadError || !storefront) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center bg-white p-6 text-center">
+        <p className="font-display text-lg font-semibold text-[#003B24] mb-2">
+          Unable to load GENIE BAZAR
+        </p>
+        <p className="max-w-md text-xs sm:text-sm text-[#003B24]/75 mb-4 leading-relaxed">
+          {loadError || 'Unable to load store.'}
+        </p>
+        <button
+          type="button"
+          onClick={fetchStorefront}
+          className="px-5 py-2.5 rounded-lg bg-[#008A2E] text-white text-sm font-semibold hover:bg-[#003B24] cursor-pointer"
+        >
+          Retry
+        </button>
+      </div>
     );
   }
 
