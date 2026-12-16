@@ -11,6 +11,7 @@ import {
   TicTacToeGame,
   WhackAMoleGame,
 } from './games/BoardPuzzleGames.tsx';
+import { GameShareBar } from './GameShareBar.tsx';
 import {
   BrickBreakerGame,
   FlappyGenieGame,
@@ -22,6 +23,8 @@ const BEST_SCORES_KEY = 'geniebazar_game_bests_v1';
 
 interface GamingZoneViewProps {
   analyticsSummary: PublicAnalyticsSummary | null;
+  initialGameId?: string | null;
+  siteName?: string;
   onActiveGameChange: (gameName: string) => void;
   onGameComplete: (
     gameId: string,
@@ -155,13 +158,20 @@ function GameArtwork({ gameId }: { gameId: string }) {
 
 export function GamingZoneView({
   analyticsSummary,
+  initialGameId,
+  siteName,
   onActiveGameChange,
   onGameComplete,
   onBackToStore,
 }: GamingZoneViewProps) {
-  const [selectedGameId, setSelectedGameId] = useState<string | null>(null);
+  const [selectedGameId, setSelectedGameId] = useState<string | null>(() =>
+    initialGameId && GAMING_ZONE_GAMES.some((g) => g.id === initialGameId)
+      ? initialGameId
+      : null
+  );
   const [genreFilter, setGenreFilter] = useState<string>('All');
   const [muted, setMuted] = useState(false);
+  const [lastPlayedScore, setLastPlayedScore] = useState<number | null>(null);
 
   const [bestScores, setBestScores] = useState<Record<string, number>>(() => {
     try {
@@ -201,8 +211,15 @@ export function GamingZoneView({
     };
   }, [activeGame, onActiveGameChange]);
 
+  useEffect(() => {
+    if (initialGameId && GAMING_ZONE_GAMES.some((g) => g.id === initialGameId)) {
+      setSelectedGameId(initialGameId);
+    }
+  }, [initialGameId]);
+
   const handleOpenGame = (gameId: string) => {
     setSelectedGameId(gameId);
+    setLastPlayedScore(null);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -215,6 +232,7 @@ export function GamingZoneView({
 
   const handleGameFinish = useCallback(
     (gameId: string, score: number, durationSeconds: number, completed: boolean) => {
+      setLastPlayedScore(score);
       setBestScores((prev) => {
         const nextBest = Math.max(prev[gameId] || 0, score);
         const updated = { ...prev, [gameId]: nextBest };
@@ -233,39 +251,39 @@ export function GamingZoneView({
   const totalLocalBest = Object.values(bestScores).reduce((sum, n) => sum + (Number(n) || 0), 0);
 
   return (
-    <main className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 py-8 lg:py-10 space-y-8">
+    <main className="max-w-[1360px] mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-8 lg:py-10 space-y-6 sm:space-y-8">
       {/* Header Banner */}
-      <section className="rounded-2xl bg-[#003B24] text-white p-6 sm:p-8 border border-[#008A2E]/40">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+      <section className="rounded-2xl bg-[#003B24] text-white p-4 sm:p-8 border border-[#008A2E]/40">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5 sm:gap-6">
           <div className="space-y-2 max-w-2xl">
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#FFD43B]">
-              <Gamepad2 className="w-4 h-4" aria-hidden="true" />
+            <div className="flex items-center gap-2 text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-[#FFD43B]">
+              <Gamepad2 className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>GENIE BAZAR Arcade · 8 Playable HTML5 Games</span>
             </div>
-            <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight">
+            <h1 className="font-display text-xl sm:text-3xl font-bold tracking-tight">
               GENIE BAZAR Gaming Zone
             </h1>
-            <p className="text-sm text-white/80 leading-relaxed">
+            <p className="text-xs sm:text-sm text-white/80 leading-relaxed">
               Take a break between shopping and play 8 fast HTML5 games directly in your browser on mobile or desktop—no downloads required.
             </p>
           </div>
 
-          <div className="grid grid-cols-3 gap-3 sm:gap-4 shrink-0">
-            <div className="rounded-xl bg-white/10 border border-white/15 px-4 py-3">
-              <span className="text-[11px] text-white/70 block">Online Now</span>
-              <span className="font-mono-num text-xl font-bold text-[#FFD43B]">
+          <div className="grid grid-cols-3 gap-2 sm:gap-4 shrink-0">
+            <div className="rounded-xl bg-white/10 border border-white/15 px-2.5 py-2 sm:px-4 sm:py-3">
+              <span className="text-[10px] sm:text-[11px] text-white/70 block">Online Now</span>
+              <span className="font-mono-num text-base sm:text-xl font-bold text-[#FFD43B]">
                 {analyticsSummary?.online_visitors ?? 1}
               </span>
             </div>
-            <div className="rounded-xl bg-white/10 border border-white/15 px-4 py-3">
-              <span className="text-[11px] text-white/70 block">Total Plays</span>
-              <span className="font-mono-num text-xl font-bold text-white">
+            <div className="rounded-xl bg-white/10 border border-white/15 px-2.5 py-2 sm:px-4 sm:py-3">
+              <span className="text-[10px] sm:text-[11px] text-white/70 block">Total Plays</span>
+              <span className="font-mono-num text-base sm:text-xl font-bold text-white">
                 {analyticsSummary?.total_game_plays ?? 0}
               </span>
             </div>
-            <div className="rounded-xl bg-white/10 border border-white/15 px-4 py-3">
-              <span className="text-[11px] text-white/70 block">Your Score Sum</span>
-              <span className="font-mono-num text-xl font-bold text-[#4ADE80]">
+            <div className="rounded-xl bg-white/10 border border-white/15 px-2.5 py-2 sm:px-4 sm:py-3">
+              <span className="text-[10px] sm:text-[11px] text-white/70 block">Best Sum</span>
+              <span className="font-mono-num text-base sm:text-xl font-bold text-[#4ADE80]">
                 {totalLocalBest}
               </span>
             </div>
@@ -275,7 +293,7 @@ export function GamingZoneView({
 
       {/* Active Game Stage */}
       {activeGame ? (
-        <section className="bg-white border border-[#003B24]/15 rounded-2xl p-5 sm:p-7 space-y-6">
+        <section className="bg-white border border-[#003B24]/15 rounded-2xl p-3.5 sm:p-7 space-y-5 sm:space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#003B24]/10 pb-4">
             <div className="flex items-center gap-3">
               <button
@@ -417,6 +435,14 @@ export function GamingZoneView({
               />
             ) : null}
           </div>
+
+          {/* Share Option Below Active Game */}
+          <GameShareBar
+            gameId={activeGame.id}
+            gameName={activeGame.name}
+            lastScore={lastPlayedScore}
+            siteName={siteName}
+          />
         </section>
       ) : (
         /* Game Lobby Grid */
@@ -498,6 +524,9 @@ export function GamingZoneView({
               );
             })}
           </div>
+
+          {/* Share Gaming Zone Option */}
+          <GameShareBar siteName={siteName} />
         </section>
       )}
     </main>

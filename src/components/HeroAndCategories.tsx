@@ -118,13 +118,13 @@ export function HeroAndCategories({
 
         {/* Main Hero Slider */}
         <div
-          className="relative rounded-xl overflow-hidden bg-[#003B24] min-h-[320px] sm:min-h-[400px] lg:min-h-[450px]"
+          className="relative rounded-xl overflow-hidden bg-[#003B24] min-h-[340px] sm:min-h-[410px] lg:min-h-[460px]"
           onMouseEnter={() => setIsPaused(true)}
           onMouseLeave={() => setIsPaused(false)}
         >
           {slideCount === 0 ? (
-            <div className="w-full h-full flex flex-col items-center justify-center p-10 text-center text-white">
-              <h1 className="font-display text-3xl sm:text-4xl font-bold mb-3">
+            <div className="w-full h-full flex flex-col items-center justify-center p-8 sm:p-10 text-center text-white">
+              <h1 className="font-display text-2xl sm:text-4xl font-bold mb-3">
                 Welcome to GENIE BAZAR
               </h1>
               <p className="text-white/80 max-w-lg text-sm sm:text-base">
@@ -152,16 +152,16 @@ export function HeroAndCategories({
                       fallbackLabel={slide.title}
                     />
                     <div
-                      className="absolute inset-0 bg-gradient-to-r from-[#003B24]/90 via-[#003B24]/55 to-transparent"
+                      className="absolute inset-0 bg-gradient-to-r from-[#003B24]/92 via-[#003B24]/65 to-[#003B24]/20 sm:to-transparent"
                       aria-hidden="true"
                     />
-                    <div className="absolute inset-0 flex items-center p-6 sm:p-10 lg:p-14">
+                    <div className="absolute inset-0 flex items-center px-5 pt-6 pb-16 sm:px-14 sm:py-10 lg:px-16 lg:py-14">
                       <div className="max-w-xl text-white">
-                        <h1 className="font-display text-2xl sm:text-4xl lg:text-[44px] font-bold leading-[1.12] tracking-tight text-balance mb-3 sm:mb-4">
+                        <h1 className="font-display text-2xl sm:text-4xl lg:text-[44px] font-bold leading-[1.15] tracking-tight text-balance mb-2.5 sm:mb-4">
                           {slide.title}
                         </h1>
                         {slide.description ? (
-                          <p className="text-sm sm:text-base text-white/90 leading-relaxed mb-6 max-w-lg">
+                          <p className="text-xs sm:text-base text-white/90 leading-relaxed mb-5 sm:mb-6 max-w-lg line-clamp-3 sm:line-clamp-none">
                             {slide.description}
                           </p>
                         ) : null}
@@ -171,7 +171,7 @@ export function HeroAndCategories({
                           <button
                             type="button"
                             onClick={() => onSlideLink(slide.button_link)}
-                            className="inline-flex items-center gap-2 px-6 py-3 rounded-lg bg-[#FFD43B] text-[#003B24] font-semibold text-sm hover:bg-[#ffe066] transition-colors cursor-pointer"
+                            className="inline-flex items-center gap-2 px-5 py-2.5 sm:px-6 sm:py-3 rounded-lg bg-[#FFD43B] text-[#003B24] font-semibold text-xs sm:text-sm hover:bg-[#ffe066] transition-colors cursor-pointer"
                           >
                             <span>{slide.button_text}</span>
                             <ArrowRight className="w-4 h-4" aria-hidden="true" />
@@ -190,23 +190,23 @@ export function HeroAndCategories({
                     onClick={() =>
                       setCurrentIndex((prev) => (prev - 1 + slideCount) % slideCount)
                     }
-                    className="absolute left-3 sm:left-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-white/90 text-[#003B24] hover:bg-[#FFD43B] flex items-center justify-center shadow-sm transition-colors cursor-pointer"
+                    className="absolute right-14 bottom-3 sm:bottom-auto sm:right-auto sm:left-4 sm:top-1/2 sm:-translate-y-1/2 z-20 w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white/90 text-[#003B24] hover:bg-[#FFD43B] flex items-center justify-center shadow-sm transition-colors cursor-pointer"
                     aria-label="Previous slide"
                   >
-                    <ChevronLeft className="w-5 h-5" />
+                    <ChevronLeft className="w-4 h-4 sm:w-5 sm:h-5" />
                   </button>
                   <button
                     type="button"
                     onClick={() =>
                       setCurrentIndex((prev) => (prev + 1) % slideCount)
                     }
-                    className="absolute right-3 sm:right-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-white/90 text-[#003B24] hover:bg-[#FFD43B] flex items-center justify-center shadow-sm transition-colors cursor-pointer"
+                    className="absolute right-3.5 bottom-3 sm:bottom-auto sm:right-4 sm:top-1/2 sm:-translate-y-1/2 z-20 w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white/90 text-[#003B24] hover:bg-[#FFD43B] flex items-center justify-center shadow-sm transition-colors cursor-pointer"
                     aria-label="Next slide"
                   >
-                    <ChevronRight className="w-5 h-5" />
+                    <ChevronRight className="w-4 h-4 sm:w-5 sm:h-5" />
                   </button>
 
-                  <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2">
+                  <div className="absolute bottom-4 left-5 sm:left-1/2 sm:-translate-x-1/2 z-20 flex items-center gap-2">
                     {heroSlides.map((slide, idx) => (
                       <button
                         key={slide.id}

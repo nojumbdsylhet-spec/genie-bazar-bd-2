@@ -149,11 +149,11 @@ export function CheckoutView({
                 href={whatsapp_url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-lg bg-[#FFD43B] text-[#003B24] font-semibold text-sm hover:bg-[#ffe066] transition-colors"
+                className="w-full sm:w-auto inline-flex flex-wrap items-center justify-center gap-2 px-4 sm:px-6 py-3 rounded-lg bg-[#FFD43B] text-[#003B24] font-semibold text-sm text-center hover:bg-[#ffe066] transition-colors"
               >
-                <MessageCircle className="w-4 h-4" aria-hidden="true" />
+                <MessageCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>Send Order on WhatsApp ({whatsapp_number})</span>
-                <ExternalLink className="w-4 h-4" aria-hidden="true" />
+                <ExternalLink className="w-4 h-4 shrink-0" aria-hidden="true" />
               </a>
             ) : null}
           </div>

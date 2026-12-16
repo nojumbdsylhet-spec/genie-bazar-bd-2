@@ -34,7 +34,19 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
 
-  const [activeView, setActiveView] = useState<ActiveView>('home');
+  const [activeView, setActiveView] = useState<ActiveView>(() => {
+    if (typeof window === 'undefined') return 'home';
+    const params = new URLSearchParams(window.location.search);
+    const v = params.get('view');
+    if (v === 'gaming' || v === 'track' || v === 'checkout' || v === 'admin') {
+      return v;
+    }
+    return 'home';
+  });
+  const [initialGameId, setInitialGameId] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    return new URLSearchParams(window.location.search).get('game');
+  });
   const [selectedProductId, setSelectedProductId] = useState<number | null>(null);
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -251,6 +263,12 @@ export default function App() {
 
   const handleNavigate = (view: ActiveView, sectionId?: string) => {
     setActiveView(view);
+    if (view !== 'gaming') {
+      setInitialGameId(null);
+      if (typeof window !== 'undefined' && window.location.search) {
+        window.history.replaceState(null, '', window.location.pathname);
+      }
+    }
     if (sectionId) {
       window.setTimeout(() => {
         const el = document.getElementById(sectionId);
@@ -265,6 +283,10 @@ export default function App() {
   // - If on any other page: navigate to homepage
   // - If already on homepage: refresh the homepage
   const handleLogoClick = () => {
+    if (typeof window !== 'undefined' && window.location.search) {
+      window.history.replaceState(null, '', window.location.pathname);
+    }
+    setInitialGameId(null);
     if (activeView !== 'home') {
       setActiveView('home');
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -550,6 +572,8 @@ export default function App() {
         {activeView === 'gaming' ? (
           <GamingZoneView
             analyticsSummary={analyticsSummary}
+            initialGameId={initialGameId}
+            siteName={storefront.settings.site_name}
             onActiveGameChange={setActiveGameName}
             onGameComplete={handleGameComplete}
             onBackToStore={() => handleNavigate('home', 'featured-products')}

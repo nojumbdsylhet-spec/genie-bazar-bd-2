@@ -596,31 +596,33 @@ export function AdminDashboard({
     <div className="min-h-screen bg-[#EAF7E8]/25 flex flex-col">
       {/* Admin Top Bar */}
       <header className="bg-[#003B24] text-white border-b border-[#008A2E]/40">
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <span className="font-display font-bold text-lg tracking-tight">
+        <div className="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <span className="font-display font-bold text-base sm:text-lg tracking-tight truncate">
               {settings?.site_name || 'GENIE BAZAR'} Admin
             </span>
-            <span className="hidden sm:inline text-xs text-white/65">
+            <span className="hidden md:inline text-xs text-white/65 truncate">
               / {adminEmail}
             </span>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={onBackToStore}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-medium transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
             >
-              <Store className="w-4 h-4" aria-hidden="true" />
-              <span>View Storefront</span>
+              <Store className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>
+                <span className="hidden sm:inline">View </span>Storefront
+              </span>
             </button>
             <button
               type="button"
               onClick={onLogout}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#FFD43B] text-[#003B24] hover:bg-[#ffe066] text-xs font-semibold transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-lg bg-[#FFD43B] text-[#003B24] hover:bg-[#ffe066] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
             >
-              <LogOut className="w-4 h-4" aria-hidden="true" />
+              <LogOut className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>Sign Out</span>
             </button>
           </div>

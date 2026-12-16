@@ -170,7 +170,7 @@ export function AdminAnalyticsPanel({
 
       {/* 7-Day Traffic Chart & Page Views Breakdown */}
       <div className="grid grid-cols-1 xl:grid-cols-[1.3fr_1fr] gap-6">
-        <div className="bg-white border border-[#003B24]/12 rounded-xl p-6 space-y-5">
+        <div className="bg-white border border-[#003B24]/12 rounded-xl p-4 sm:p-6 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <BarChart3 className="w-4 h-4 text-[#008A2E]" aria-hidden="true" />
@@ -178,7 +178,7 @@ export function AdminAnalyticsPanel({
                 7-Day Traffic &amp; Activity Trend
               </h2>
             </div>
-            <div className="flex items-center gap-4 text-[11px] text-[#003B24]/75">
+            <div className="flex flex-wrap items-center gap-3 sm:gap-4 text-[11px] text-[#003B24]/75">
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-xs bg-[#003B24]" /> Visitors
               </span>
@@ -191,42 +191,44 @@ export function AdminAnalyticsPanel({
             </div>
           </div>
 
-          <div className="grid grid-cols-7 gap-2.5 items-end pt-4 h-52 border-b border-[#003B24]/12 pb-3">
-            {daily_traffic.map((day) => {
-              const vPct = Math.max(4, Math.round((day.visitors / maxDailyMetric) * 100));
-              const pvPct = Math.max(4, Math.round((day.page_views / maxDailyMetric) * 100));
-              const gpPct = Math.max(4, Math.round((day.game_plays / maxDailyMetric) * 100));
-              return (
-                <div
-                  key={day.date}
-                  className="flex flex-col items-center h-full justify-end gap-2"
-                  title={`${day.date}: ${day.visitors} visitors, ${day.page_views} views, ${day.game_plays} game plays`}
-                >
-                  <div className="w-full flex items-end justify-center gap-1 h-36">
-                    <div
-                      className="w-2.5 sm:w-3 rounded-t bg-[#003B24] transition-all"
-                      style={{ height: `${day.visitors > 0 ? vPct : 3}%` }}
-                    />
-                    <div
-                      className="w-2.5 sm:w-3 rounded-t bg-[#008A2E] transition-all"
-                      style={{ height: `${day.page_views > 0 ? pvPct : 3}%` }}
-                    />
-                    <div
-                      className="w-2.5 sm:w-3 rounded-t bg-[#FFD43B] transition-all"
-                      style={{ height: `${day.game_plays > 0 ? gpPct : 3}%` }}
-                    />
+          <div className="overflow-x-auto pb-1">
+            <div className="min-w-[440px] sm:min-w-0 grid grid-cols-7 gap-2.5 items-end pt-4 h-52 border-b border-[#003B24]/12 pb-3">
+              {daily_traffic.map((day) => {
+                const vPct = Math.max(4, Math.round((day.visitors / maxDailyMetric) * 100));
+                const pvPct = Math.max(4, Math.round((day.page_views / maxDailyMetric) * 100));
+                const gpPct = Math.max(4, Math.round((day.game_plays / maxDailyMetric) * 100));
+                return (
+                  <div
+                    key={day.date}
+                    className="flex flex-col items-center h-full justify-end gap-2"
+                    title={`${day.date}: ${day.visitors} visitors, ${day.page_views} views, ${day.game_plays} game plays`}
+                  >
+                    <div className="w-full flex items-end justify-center gap-1 h-36">
+                      <div
+                        className="w-2.5 sm:w-3 rounded-t bg-[#003B24] transition-all"
+                        style={{ height: `${day.visitors > 0 ? vPct : 3}%` }}
+                      />
+                      <div
+                        className="w-2.5 sm:w-3 rounded-t bg-[#008A2E] transition-all"
+                        style={{ height: `${day.page_views > 0 ? pvPct : 3}%` }}
+                      />
+                      <div
+                        className="w-2.5 sm:w-3 rounded-t bg-[#FFD43B] transition-all"
+                        style={{ height: `${day.game_plays > 0 ? gpPct : 3}%` }}
+                      />
+                    </div>
+                    <div className="text-center leading-tight">
+                      <span className="font-mono-num text-[10px] text-[#003B24]/65 block">
+                        {day.date.slice(5)}
+                      </span>
+                      <span className="font-mono-num text-[10px] font-semibold text-[#003B24]">
+                        {day.visitors}/{day.page_views}
+                      </span>
+                    </div>
                   </div>
-                  <div className="text-center leading-tight">
-                    <span className="font-mono-num text-[10px] text-[#003B24]/65 block">
-                      {day.date.slice(5)}
-                    </span>
-                    <span className="font-mono-num text-[10px] font-semibold text-[#003B24]">
-                      {day.visitors}/{day.page_views}
-                    </span>
-                  </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
         </div>
 
@@ -269,8 +271,8 @@ export function AdminAnalyticsPanel({
       </div>
 
       {/* Real-Time Active Visitors Table */}
-      <div className="bg-white border border-[#003B24]/12 rounded-xl p-6 space-y-4">
-        <div className="flex items-center justify-between gap-4">
+      <div className="bg-white border border-[#003B24]/12 rounded-xl p-4 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="font-display font-bold text-base text-[#003B24]">
               Real-Time Visitor Tracking
@@ -279,7 +281,7 @@ export function AdminAnalyticsPanel({
               Live sessions currently active across the store and Gaming Zone.
             </p>
           </div>
-          <span className="font-mono-num text-xs font-bold text-[#008A2E]">
+          <span className="font-mono-num text-xs font-bold text-[#008A2E] whitespace-nowrap">
             {active_sessions.length} Active Session(s)
           </span>
         </div>
@@ -290,7 +292,7 @@ export function AdminAnalyticsPanel({
           </p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm text-left">
+            <table className="w-full text-sm text-left whitespace-nowrap">
               <thead>
                 <tr className="border-b border-[#003B24]/10 text-xs text-[#003B24]/60">
                   <th className="py-2.5 pr-4">Visitor ID</th>
@@ -334,7 +336,7 @@ export function AdminAnalyticsPanel({
       </div>
 
       {/* Game Play Statistics Table */}
-      <div className="bg-white border border-[#003B24]/12 rounded-xl p-6 space-y-4">
+      <div className="bg-white border border-[#003B24]/12 rounded-xl p-4 sm:p-6 space-y-4">
         <div className="flex items-center gap-2">
           <Gamepad2 className="w-5 h-5 text-[#008A2E]" aria-hidden="true" />
           <h2 className="font-display font-bold text-base text-[#003B24]">
@@ -343,7 +345,7 @@ export function AdminAnalyticsPanel({
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-sm text-left">
+          <table className="w-full text-sm text-left whitespace-nowrap">
             <thead>
               <tr className="border-b border-[#003B24]/10 text-xs text-[#003B24]/60">
                 <th className="py-2.5 pr-4">Game Title</th>
@@ -387,7 +389,7 @@ export function AdminAnalyticsPanel({
       </div>
 
       {/* Recent Completed Game Plays */}
-      <div className="bg-white border border-[#003B24]/12 rounded-xl p-6 space-y-4">
+      <div className="bg-white border border-[#003B24]/12 rounded-xl p-4 sm:p-6 space-y-4">
         <h2 className="font-display font-bold text-base text-[#003B24]">
           Recent Game Sessions
         </h2>
@@ -398,7 +400,7 @@ export function AdminAnalyticsPanel({
           </p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm text-left">
+            <table className="w-full text-sm text-left whitespace-nowrap">
               <thead>
                 <tr className="border-b border-[#003B24]/10 text-xs text-[#003B24]/60">
                   <th className="py-2.5 pr-4">Player ID</th>

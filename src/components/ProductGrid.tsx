@@ -173,14 +173,14 @@ export function ProductGrid({
                     ) : null}
                   </div>
 
-                  <div className="pt-3 border-t border-[#003B24]/10 flex items-center justify-between gap-3">
-                    <div className="flex flex-col">
-                      <span className="font-mono-num font-bold text-base text-[#003B24]">
+                  <div className="pt-3 border-t border-[#003B24]/10 flex items-center justify-between gap-2.5">
+                    <div className="flex flex-col min-w-0">
+                      <span className="font-mono-num font-bold text-base text-[#003B24] truncate">
                         {formatPrice(product.price, currencySymbol)}
                       </span>
                       {product.compare_at_price &&
                       product.compare_at_price > product.price ? (
-                        <span className="font-mono-num text-xs text-[#003B24]/45 line-through">
+                        <span className="font-mono-num text-xs text-[#003B24]/45 line-through truncate">
                           {formatPrice(product.compare_at_price, currencySymbol)}
                         </span>
                       ) : null}
@@ -193,7 +193,7 @@ export function ProductGrid({
                           href={product.external_url}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg bg-[#FFD43B] text-[#003B24] font-semibold text-xs sm:text-sm hover:bg-[#f7c824] transition-colors whitespace-nowrap shrink-0"
+                          className="inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-lg bg-[#FFD43B] text-[#003B24] font-semibold text-xs sm:text-sm hover:bg-[#f7c824] transition-colors whitespace-nowrap shrink-0"
                         >
                           <span>Shop Now</span>
                           <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
@@ -206,7 +206,7 @@ export function ProductGrid({
                         type="button"
                         disabled={isOutOfStock}
                         onClick={() => onOrderNow(product)}
-                        className={`inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg font-semibold text-xs sm:text-sm transition-colors whitespace-nowrap shrink-0 ${
+                        className={`inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-lg font-semibold text-xs sm:text-sm transition-colors whitespace-nowrap shrink-0 ${
                           isOutOfStock
                             ? 'bg-neutral-200 text-neutral-500 cursor-not-allowed'
                             : 'bg-[#008A2E] text-white hover:bg-[#003B24] cursor-pointer'

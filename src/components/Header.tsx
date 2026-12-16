@@ -52,33 +52,33 @@ export function Header({
 
   return (
     <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-[#003B24]/10">
-      <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between gap-4 h-16">
+      <div className="max-w-[1360px] mx-auto px-3 sm:px-6 lg:px-8">
+        <div className="flex items-center justify-between gap-2 sm:gap-4 h-14 sm:h-16">
           {/* Logo (clicking navigates home or refreshes home if already on home) */}
           <button
             type="button"
             onClick={onLogoClick}
-            className="flex items-center gap-2.5 text-left shrink-0 group cursor-pointer focus-visible:outline-2 focus-visible:outline-[#008A2E] rounded-md"
+            className="flex items-center gap-2 text-left min-w-0 shrink group cursor-pointer focus-visible:outline-2 focus-visible:outline-[#008A2E] rounded-md"
             aria-label={`${settings.site_name} home`}
           >
             {settings.site_logo ? (
               <ResilientImage
                 src={settings.site_logo}
                 alt={settings.site_name}
-                className="h-9 w-auto max-w-[140px] object-contain"
+                className="h-8 sm:h-9 w-auto max-w-[110px] sm:max-w-[140px] object-contain shrink-0"
               />
             ) : (
-              <span className="inline-flex items-center justify-center w-9 h-9 rounded-lg bg-[#008A2E] text-white font-display font-bold text-lg tracking-tight group-hover:bg-[#003B24] transition-colors">
+              <span className="inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-[#008A2E] text-white font-display font-bold text-base sm:text-lg tracking-tight group-hover:bg-[#003B24] transition-colors shrink-0">
                 G
               </span>
             )}
-            <span className="font-display font-bold text-lg sm:text-xl tracking-tight text-[#003B24] whitespace-nowrap">
+            <span className="font-display font-bold text-base sm:text-xl tracking-tight text-[#003B24] truncate">
               {settings.site_name}
             </span>
           </button>
 
-          {/* Search Bar (Desktop) */}
-          <div className="hidden md:flex flex-1 max-w-md mx-4">
+          {/* Search Bar (Tablet & Desktop) */}
+          <div className="hidden md:flex flex-1 max-w-sm lg:max-w-md mx-2 lg:mx-4">
             <label htmlFor="gb-desktop-search" className="sr-only">
               Search products
             </label>
@@ -104,11 +104,11 @@ export function Header({
           </div>
 
           {/* Account + Cart + Mobile Menu */}
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             <button
               type="button"
               onClick={() => handleNavClick('track')}
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-[#003B24] hover:text-[#008A2E] rounded-lg hover:bg-[#EAF7E8] transition-colors whitespace-nowrap cursor-pointer"
+              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 lg:px-3 py-2 text-xs lg:text-sm font-medium text-[#003B24] hover:text-[#008A2E] rounded-lg hover:bg-[#EAF7E8] transition-colors whitespace-nowrap cursor-pointer"
             >
               Track Order
             </button>
@@ -116,11 +116,11 @@ export function Header({
             <button
               type="button"
               onClick={() => handleNavClick('admin')}
-              className="inline-flex items-center justify-center gap-1.5 h-10 px-2.5 sm:px-3 rounded-lg text-sm font-medium text-[#003B24] hover:bg-[#EAF7E8] hover:text-[#008A2E] transition-colors cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 h-9 sm:h-10 px-2 sm:px-3 rounded-lg text-sm font-medium text-[#003B24] hover:bg-[#EAF7E8] hover:text-[#008A2E] transition-colors cursor-pointer"
               aria-label={isAdminLoggedIn ? 'Open Admin Dashboard' : 'Admin Account'}
               title={isAdminLoggedIn ? 'Admin Dashboard' : 'Admin Login'}
             >
-              <User className="w-5 h-5" aria-hidden="true" />
+              <User className="w-4 h-4 sm:w-5 sm:h-5" aria-hidden="true" />
               <span className="hidden lg:inline whitespace-nowrap">
                 {isAdminLoggedIn ? 'Dashboard' : 'Account'}
               </span>
@@ -129,12 +129,12 @@ export function Header({
             <button
               type="button"
               onClick={onOpenCart}
-              className="relative inline-flex items-center justify-center gap-2 h-10 px-3 rounded-lg bg-[#008A2E] text-white hover:bg-[#003B24] transition-colors cursor-pointer"
+              className="relative inline-flex items-center justify-center gap-1.5 sm:gap-2 h-9 sm:h-10 px-2.5 sm:px-3 rounded-lg bg-[#008A2E] text-white hover:bg-[#003B24] transition-colors cursor-pointer"
               aria-label={`Shopping cart with ${cartCount} items`}
             >
               <ShoppingBag className="w-4 h-4" aria-hidden="true" />
               <span className="text-sm font-medium hidden sm:inline">Cart</span>
-              <span className="min-w-[20px] h-5 px-1 inline-flex items-center justify-center rounded bg-[#FFD43B] text-[#003B24] font-mono-num text-xs font-bold">
+              <span className="min-w-[18px] sm:min-w-[20px] h-5 px-1 inline-flex items-center justify-center rounded bg-[#FFD43B] text-[#003B24] font-mono-num text-xs font-bold">
                 {cartCount}
               </span>
             </button>
@@ -142,7 +142,7 @@ export function Header({
             <button
               type="button"
               onClick={() => setMobileMenuOpen((v) => !v)}
-              className="md:hidden inline-flex items-center justify-center w-10 h-10 rounded-lg text-[#003B24] hover:bg-[#EAF7E8] cursor-pointer"
+              className="md:hidden inline-flex items-center justify-center w-9 h-9 rounded-lg text-[#003B24] hover:bg-[#EAF7E8] cursor-pointer"
               aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
               aria-expanded={mobileMenuOpen}
             >
@@ -152,10 +152,10 @@ export function Header({
         </div>
 
         {/* Mobile Search Bar + Live Online Readout */}
-        <div className="md:hidden pb-3 space-y-2">
+        <div className="md:hidden pb-2.5 space-y-1.5">
           <div className="relative w-full">
             <Search
-              className="w-4 h-4 text-[#003B24]/50 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              className="w-4 h-4 text-[#003B24]/50 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
               aria-hidden="true"
             />
             <input
@@ -168,36 +168,38 @@ export function Header({
                 }
               }}
               placeholder="Search products..."
-              className="w-full h-10 pl-10 pr-4 text-sm bg-[#EAF7E8]/55 border border-[#003B24]/15 rounded-lg text-[#003B24] placeholder:text-[#003B24]/45 focus:bg-white focus:border-[#008A2E] focus:outline-none"
+              className="w-full h-9 pl-9 pr-3 text-sm bg-[#EAF7E8]/55 border border-[#003B24]/15 rounded-lg text-[#003B24] placeholder:text-[#003B24]/45 focus:bg-white focus:border-[#008A2E] focus:outline-none"
             />
           </div>
-          {analyticsSummary ? (
-            <div className="flex items-center justify-between text-[11px] text-[#003B24]/75 font-mono-num px-0.5">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-[#008A2E] animate-pulse" aria-hidden="true" />
+          <div className="flex items-center justify-between gap-2 text-[11px] text-[#003B24]/80 font-mono-num px-0.5">
+            {analyticsSummary ? (
+              <span className="inline-flex items-center gap-1.5 truncate">
+                <span className="w-2 h-2 rounded-full bg-[#008A2E] animate-pulse shrink-0" aria-hidden="true" />
                 Online: {analyticsSummary.online_visitors} · Today:{' '}
                 {analyticsSummary.today_visitors.toLocaleString('en-US')}
               </span>
-              <button
-                type="button"
-                onClick={() => handleNavClick('gaming')}
-                className="inline-flex items-center gap-1 font-sans font-semibold text-[#008A2E] hover:underline cursor-pointer"
-              >
-                <Gamepad2 className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Gaming Zone</span>
-              </button>
-            </div>
-          ) : null}
+            ) : (
+              <span />
+            )}
+            <button
+              type="button"
+              onClick={() => handleNavClick('gaming')}
+              className="inline-flex items-center gap-1 font-sans font-semibold text-[#008A2E] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Gamepad2 className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Gaming Zone</span>
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* Desktop Navigation Menu Row */}
+      {/* Tablet & Desktop Navigation Menu Row */}
       <nav
         aria-label="Primary navigation"
         className="hidden md:block bg-[#EAF7E8]/60 border-t border-[#003B24]/10"
       >
-        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 h-11 flex items-center justify-between gap-6">
-          <div className="flex items-center gap-6 text-sm font-medium text-[#003B24] overflow-x-auto">
+        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 h-11 flex items-center justify-between gap-4">
+          <div className="flex items-center md:gap-4 lg:gap-6 text-[13px] lg:text-sm font-medium text-[#003B24]">
             <button
               type="button"
               onClick={() => handleNavClick('home')}
@@ -266,8 +268,10 @@ export function Header({
                 title={`Online: ${analyticsSummary.online_visitors} | Unique Visitors: ${analyticsSummary.total_unique_visitors} | Page Views: ${analyticsSummary.total_page_views}`}
               >
                 <span className="w-2 h-2 rounded-full bg-[#008A2E] animate-pulse" aria-hidden="true" />
-                Online: {analyticsSummary.online_visitors} · Visitors:{' '}
-                {analyticsSummary.total_unique_visitors.toLocaleString('en-US')}
+                <span>Online: {analyticsSummary.online_visitors}</span>
+                <span className="hidden lg:inline">
+                  · Visitors: {analyticsSummary.total_unique_visitors.toLocaleString('en-US')}
+                </span>
               </span>
             ) : null}
             <span className="hidden xl:inline text-[#003B24]/65">
@@ -282,7 +286,7 @@ export function Header({
       {mobileMenuOpen ? (
         <nav
           aria-label="Mobile navigation"
-          className="md:hidden bg-white border-t border-[#003B24]/10 px-4 py-3 space-y-1"
+          className="md:hidden bg-white border-t border-[#003B24]/10 px-4 py-3 space-y-1 shadow-lg"
         >
           <button
             type="button"

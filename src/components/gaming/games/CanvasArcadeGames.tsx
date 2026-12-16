@@ -235,7 +235,7 @@ export function SnakeGame({
       </div>
 
       <div
-        className="relative mx-auto w-full max-w-[400px] aspect-square rounded-xl overflow-hidden border border-[#003B24]/20 bg-[#062619]"
+        className="relative mx-auto w-full max-w-[400px] aspect-square rounded-xl overflow-hidden border border-[#003B24]/20 bg-[#062619] touch-none select-none"
         onTouchStart={(e) => {
           const t = e.touches[0];
           touchStartRef.current = { x: t.clientX, y: t.clientY };
@@ -286,16 +286,16 @@ export function SnakeGame({
           type="button"
           onClick={() => setDirection(0, -1)}
           aria-label="Move Up"
-          className="w-12 h-11 rounded-lg bg-[#EAF7E8] border border-[#003B24]/15 flex items-center justify-center text-[#003B24] active:bg-[#008A2E] active:text-white cursor-pointer"
+          className="w-13 h-11 rounded-lg bg-[#EAF7E8] border border-[#003B24]/15 flex items-center justify-center text-[#003B24] active:bg-[#008A2E] active:text-white cursor-pointer touch-manipulation"
         >
           <ArrowUp className="w-5 h-5" />
         </button>
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => setDirection(-1, 0)}
             aria-label="Move Left"
-            className="w-12 h-11 rounded-lg bg-[#EAF7E8] border border-[#003B24]/15 flex items-center justify-center text-[#003B24] active:bg-[#008A2E] active:text-white cursor-pointer"
+            className="w-13 h-11 rounded-lg bg-[#EAF7E8] border border-[#003B24]/15 flex items-center justify-center text-[#003B24] active:bg-[#008A2E] active:text-white cursor-pointer touch-manipulation"
           >
             <ArrowLeft className="w-5 h-5" />
           </button>
@@ -303,7 +303,7 @@ export function SnakeGame({
             type="button"
             onClick={() => setDirection(0, 1)}
             aria-label="Move Down"
-            className="w-12 h-11 rounded-lg bg-[#EAF7E8] border border-[#003B24]/15 flex items-center justify-center text-[#003B24] active:bg-[#008A2E] active:text-white cursor-pointer"
+            className="w-13 h-11 rounded-lg bg-[#EAF7E8] border border-[#003B24]/15 flex items-center justify-center text-[#003B24] active:bg-[#008A2E] active:text-white cursor-pointer touch-manipulation"
           >
             <ArrowDown className="w-5 h-5" />
           </button>
@@ -311,7 +311,7 @@ export function SnakeGame({
             type="button"
             onClick={() => setDirection(1, 0)}
             aria-label="Move Right"
-            className="w-12 h-11 rounded-lg bg-[#EAF7E8] border border-[#003B24]/15 flex items-center justify-center text-[#003B24] active:bg-[#008A2E] active:text-white cursor-pointer"
+            className="w-13 h-11 rounded-lg bg-[#EAF7E8] border border-[#003B24]/15 flex items-center justify-center text-[#003B24] active:bg-[#008A2E] active:text-white cursor-pointer touch-manipulation"
           >
             <ArrowRight className="w-5 h-5" />
           </button>
@@ -587,12 +587,15 @@ export function BrickBreakerGame({
         </button>
       </div>
 
-      <div className="relative mx-auto w-full max-w-[520px] aspect-[4/3] rounded-xl overflow-hidden border border-[#003B24]/20 bg-[#062619] touch-none">
+      <div className="relative mx-auto w-full max-w-[520px] aspect-[4/3] rounded-xl overflow-hidden border border-[#003B24]/20 bg-[#062619] touch-none select-none">
         <canvas
           ref={canvasRef}
           width={480}
           height={360}
           onMouseMove={(e) => movePaddlePointer(e.clientX)}
+          onTouchStart={(e) => {
+            if (e.touches[0]) movePaddlePointer(e.touches[0].clientX);
+          }}
           onTouchMove={(e) => {
             if (e.touches[0]) movePaddlePointer(e.touches[0].clientX);
           }}
@@ -610,7 +613,7 @@ export function BrickBreakerGame({
             <p className="text-xs text-white/80 mb-5 max-w-xs">
               {phase === 'GAME_OVER'
                 ? `Final Score: ${score}.`
-                : 'Slide with mouse, finger, or Left/Right arrow keys to bounce the orb.'}
+                : 'Slide with mouse, finger, Left/Right buttons, or arrow keys to bounce the orb.'}
             </p>
             <button
               type="button"
@@ -621,6 +624,50 @@ export function BrickBreakerGame({
             </button>
           </div>
         ) : null}
+      </div>
+
+      {/* Mobile & Tablet Left/Right Paddle Controls */}
+      <div className="flex items-center justify-center gap-4 select-none lg:hidden">
+        <button
+          type="button"
+          onPointerDown={() => {
+            stateRef.current.keys.left = true;
+          }}
+          onPointerUp={() => {
+            stateRef.current.keys.left = false;
+          }}
+          onPointerLeave={() => {
+            stateRef.current.keys.left = false;
+          }}
+          onPointerCancel={() => {
+            stateRef.current.keys.left = false;
+          }}
+          aria-label="Move Paddle Left"
+          className="flex-1 max-w-[160px] h-12 rounded-xl bg-[#EAF7E8] border border-[#003B24]/15 flex items-center justify-center gap-2 text-xs font-semibold text-[#003B24] active:bg-[#008A2E] active:text-white touch-manipulation cursor-pointer"
+        >
+          <ArrowLeft className="w-5 h-5" />
+          <span>Left</span>
+        </button>
+        <button
+          type="button"
+          onPointerDown={() => {
+            stateRef.current.keys.right = true;
+          }}
+          onPointerUp={() => {
+            stateRef.current.keys.right = false;
+          }}
+          onPointerLeave={() => {
+            stateRef.current.keys.right = false;
+          }}
+          onPointerCancel={() => {
+            stateRef.current.keys.right = false;
+          }}
+          aria-label="Move Paddle Right"
+          className="flex-1 max-w-[160px] h-12 rounded-xl bg-[#EAF7E8] border border-[#003B24]/15 flex items-center justify-center gap-2 text-xs font-semibold text-[#003B24] active:bg-[#008A2E] active:text-white touch-manipulation cursor-pointer"
+        >
+          <span>Right</span>
+          <ArrowRight className="w-5 h-5" />
+        </button>
       </div>
     </div>
   );
@@ -812,8 +859,12 @@ export function FlappyGenieGame({
       </div>
 
       <div
-        onClick={flap}
-        className="relative mx-auto w-full max-w-[520px] aspect-[4/3] rounded-xl overflow-hidden border border-[#003B24]/20 bg-[#072E1F] cursor-pointer select-none"
+        onPointerDown={() => {
+          if (phaseRef.current === 'PLAYING') {
+            flap();
+          }
+        }}
+        className="relative mx-auto w-full max-w-[520px] aspect-[4/3] rounded-xl overflow-hidden border border-[#003B24]/20 bg-[#072E1F] cursor-pointer select-none touch-none"
       >
         <canvas ref={canvasRef} width={480} height={360} className="w-full h-full block" />
         {phase !== 'PLAYING' ? (
@@ -828,6 +879,7 @@ export function FlappyGenieGame({
             </p>
             <button
               type="button"
+              onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation();
                 startGame();
@@ -1081,12 +1133,15 @@ export function SpaceShooterGame({
         </button>
       </div>
 
-      <div className="relative mx-auto w-full max-w-[520px] aspect-[4/3] rounded-xl overflow-hidden border border-[#003B24]/20 bg-[#041C12] touch-none">
+      <div className="relative mx-auto w-full max-w-[520px] aspect-[4/3] rounded-xl overflow-hidden border border-[#003B24]/20 bg-[#041C12] touch-none select-none">
         <canvas
           ref={canvasRef}
           width={480}
           height={360}
           onMouseMove={(e) => moveShipPointer(e.clientX)}
+          onTouchStart={(e) => {
+            if (e.touches[0]) moveShipPointer(e.touches[0].clientX);
+          }}
           onTouchMove={(e) => {
             if (e.touches[0]) moveShipPointer(e.touches[0].clientX);
           }}
@@ -1100,7 +1155,7 @@ export function SpaceShooterGame({
             <p className="text-xs text-white/80 mb-5 max-w-xs">
               {phase === 'GAME_OVER'
                 ? `Final Score: ${score}.`
-                : 'Move your starfighter with Arrow Keys, mouse, or touch drag. Laser pulse fires automatically.'}
+                : 'Move your starfighter with Arrow Keys, mouse, touch drag, or Left/Right buttons.'}
             </p>
             <button
               type="button"
@@ -1111,6 +1166,50 @@ export function SpaceShooterGame({
             </button>
           </div>
         ) : null}
+      </div>
+
+      {/* Mobile & Tablet Left/Right Ship Controls */}
+      <div className="flex items-center justify-center gap-4 select-none lg:hidden">
+        <button
+          type="button"
+          onPointerDown={() => {
+            ref.current.keys.left = true;
+          }}
+          onPointerUp={() => {
+            ref.current.keys.left = false;
+          }}
+          onPointerLeave={() => {
+            ref.current.keys.left = false;
+          }}
+          onPointerCancel={() => {
+            ref.current.keys.left = false;
+          }}
+          aria-label="Steer Left"
+          className="flex-1 max-w-[160px] h-12 rounded-xl bg-[#EAF7E8] border border-[#003B24]/15 flex items-center justify-center gap-2 text-xs font-semibold text-[#003B24] active:bg-[#008A2E] active:text-white touch-manipulation cursor-pointer"
+        >
+          <ArrowLeft className="w-5 h-5" />
+          <span>Left</span>
+        </button>
+        <button
+          type="button"
+          onPointerDown={() => {
+            ref.current.keys.right = true;
+          }}
+          onPointerUp={() => {
+            ref.current.keys.right = false;
+          }}
+          onPointerLeave={() => {
+            ref.current.keys.right = false;
+          }}
+          onPointerCancel={() => {
+            ref.current.keys.right = false;
+          }}
+          aria-label="Steer Right"
+          className="flex-1 max-w-[160px] h-12 rounded-xl bg-[#EAF7E8] border border-[#003B24]/15 flex items-center justify-center gap-2 text-xs font-semibold text-[#003B24] active:bg-[#008A2E] active:text-white touch-manipulation cursor-pointer"
+        >
+          <span>Right</span>
+          <ArrowRight className="w-5 h-5" />
+        </button>
       </div>
     </div>
   );

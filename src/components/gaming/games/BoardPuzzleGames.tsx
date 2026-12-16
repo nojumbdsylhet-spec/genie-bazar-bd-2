@@ -249,16 +249,16 @@ export function Game2048({
           type="button"
           onClick={() => move('up')}
           aria-label="Slide Up"
-          className="w-12 h-11 rounded-lg bg-[#EAF7E8] border border-[#003B24]/15 flex items-center justify-center text-[#003B24] active:bg-[#008A2E] active:text-white cursor-pointer"
+          className="w-13 h-11 rounded-lg bg-[#EAF7E8] border border-[#003B24]/15 flex items-center justify-center text-[#003B24] active:bg-[#008A2E] active:text-white cursor-pointer touch-manipulation"
         >
           <ArrowUp className="w-5 h-5" />
         </button>
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => move('left')}
             aria-label="Slide Left"
-            className="w-12 h-11 rounded-lg bg-[#EAF7E8] border border-[#003B24]/15 flex items-center justify-center text-[#003B24] active:bg-[#008A2E] active:text-white cursor-pointer"
+            className="w-13 h-11 rounded-lg bg-[#EAF7E8] border border-[#003B24]/15 flex items-center justify-center text-[#003B24] active:bg-[#008A2E] active:text-white cursor-pointer touch-manipulation"
           >
             <ArrowLeft className="w-5 h-5" />
           </button>
@@ -266,7 +266,7 @@ export function Game2048({
             type="button"
             onClick={() => move('down')}
             aria-label="Slide Down"
-            className="w-12 h-11 rounded-lg bg-[#EAF7E8] border border-[#003B24]/15 flex items-center justify-center text-[#003B24] active:bg-[#008A2E] active:text-white cursor-pointer"
+            className="w-13 h-11 rounded-lg bg-[#EAF7E8] border border-[#003B24]/15 flex items-center justify-center text-[#003B24] active:bg-[#008A2E] active:text-white cursor-pointer touch-manipulation"
           >
             <ArrowDown className="w-5 h-5" />
           </button>
@@ -274,7 +274,7 @@ export function Game2048({
             type="button"
             onClick={() => move('right')}
             aria-label="Slide Right"
-            className="w-12 h-11 rounded-lg bg-[#EAF7E8] border border-[#003B24]/15 flex items-center justify-center text-[#003B24] active:bg-[#008A2E] active:text-white cursor-pointer"
+            className="w-13 h-11 rounded-lg bg-[#EAF7E8] border border-[#003B24]/15 flex items-center justify-center text-[#003B24] active:bg-[#008A2E] active:text-white cursor-pointer touch-manipulation"
           >
             <ArrowRight className="w-5 h-5" />
           </button>
@@ -440,7 +440,7 @@ export function MemoryMatchGame({
               type="button"
               onClick={() => handleCardClick(card.uid)}
               aria-label={isRevealed ? meta.label : 'Hidden memory card'}
-              className={`aspect-square rounded-xl border flex items-center justify-center transition-all cursor-pointer ${
+              className={`aspect-square rounded-xl border flex items-center justify-center transition-all cursor-pointer touch-manipulation ${
                 card.matched
                   ? 'bg-[#EAF7E8] border-[#008A2E] text-[#008A2E]'
                   : isRevealed
@@ -689,7 +689,7 @@ export function TicTacToeGame({
               type="button"
               onClick={() => handleCellClick(idx)}
               aria-label={`Square ${idx + 1} ${cell || 'empty'}`}
-              className={`aspect-square rounded-xl border text-3xl font-display font-bold flex items-center justify-center transition-colors cursor-pointer ${
+              className={`aspect-square rounded-xl border text-3xl font-display font-bold flex items-center justify-center transition-colors cursor-pointer touch-manipulation ${
                 isWinCell
                   ? 'bg-[#FFD43B] border-[#003B24] text-[#003B24]'
                   : cell === 'X'
@@ -819,9 +819,9 @@ export function WhackAMoleGame({
             <button
               key={idx}
               type="button"
-              onClick={() => strikeSlot(idx)}
+              onPointerDown={() => strikeSlot(idx)}
               aria-label={isActive ? 'Hit active target' : `Slot ${idx + 1}`}
-              className={`aspect-square rounded-xl border-2 flex flex-col items-center justify-center transition-transform cursor-pointer ${
+              className={`aspect-square rounded-xl border-2 flex flex-col items-center justify-center transition-transform cursor-pointer touch-manipulation select-none ${
                 isActive
                   ? isGoldTarget
                     ? 'bg-[#FFD43B] border-[#003B24] text-[#003B24] scale-95'
