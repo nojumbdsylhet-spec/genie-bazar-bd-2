@@ -27,6 +27,7 @@ import {
 } from './auth.ts';
 import * as localDb from './db.ts';
 import {
+  getLastSchemaDiagnostic,
   hasSupabaseServiceRole,
   isSupabaseConfigured,
   isSupabaseSchemaReady,
@@ -48,11 +49,13 @@ export async function getPersistenceInfo(forceCheck = false): Promise<{
   supabaseConfigured: boolean;
   supabaseServiceRoleConfigured: boolean;
   schemaPending: boolean;
+  schemaDiagnostic: string;
 }> {
   const supabaseConfigured = isSupabaseConfigured();
   const supabaseServiceRoleConfigured = hasSupabaseServiceRole();
   const schemaReady = supabaseConfigured ? await isSupabaseSchemaReady(forceCheck) : false;
   const schemaPending = supabaseConfigured && !schemaReady;
+  const schemaDiagnostic = schemaPending ? getLastSchemaDiagnostic() : '';
 
   if (supabaseConfigured && schemaReady) {
     const missingServiceRole = !supabaseServiceRoleConfigured;
@@ -63,6 +66,7 @@ export async function getPersistenceInfo(forceCheck = false): Promise<{
       supabaseConfigured: true,
       supabaseServiceRoleConfigured,
       schemaPending: false,
+      schemaDiagnostic: '',
     };
   }
 
@@ -74,6 +78,7 @@ export async function getPersistenceInfo(forceCheck = false): Promise<{
       supabaseConfigured: true,
       supabaseServiceRoleConfigured,
       schemaPending: true,
+      schemaDiagnostic,
     };
   }
 
@@ -88,6 +93,7 @@ export async function getPersistenceInfo(forceCheck = false): Promise<{
     supabaseConfigured: false,
     supabaseServiceRoleConfigured: false,
     schemaPending: false,
+    schemaDiagnostic: '',
   };
 }
 

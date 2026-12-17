@@ -1323,13 +1323,35 @@ function getSupabaseEnv() {
   const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || "").trim();
   return { url, anonKey, serviceRoleKey };
 }
+function detectSupabaseKeyRole(key) {
+  if (!key) return "missing";
+  if (key.startsWith("sb_publishable_")) return "publishable";
+  if (key.startsWith("sb_secret_")) return "secret";
+  const parts = key.split(".");
+  if (parts.length === 3) {
+    try {
+      const payload = JSON.parse(
+        Buffer.from(parts[1], "base64url").toString("utf8")
+      );
+      if (payload?.role) return String(payload.role);
+    } catch {
+    }
+  }
+  return "unknown";
+}
+function isServiceRoleKeyMismatched() {
+  const { serviceRoleKey } = getSupabaseEnv();
+  if (!serviceRoleKey) return false;
+  const role = detectSupabaseKeyRole(serviceRoleKey);
+  return role === "anon" || role === "publishable";
+}
 function isSupabaseConfigured() {
   const { url, anonKey, serviceRoleKey } = getSupabaseEnv();
   return Boolean(url && (serviceRoleKey || anonKey));
 }
 function hasSupabaseServiceRole() {
   const { url, serviceRoleKey } = getSupabaseEnv();
-  return Boolean(url && serviceRoleKey);
+  return Boolean(url && serviceRoleKey && !isServiceRoleKeyMismatched());
 }
 function getSupabaseAnon() {
   const { url, anonKey } = getSupabaseEnv();
@@ -1349,6 +1371,11 @@ function getSupabaseAdmin() {
   if (!url || !serviceRoleKey) {
     throw new Error(
       "Supabase server credentials (SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY) are required for database writes."
+    );
+  }
+  if (isServiceRoleKeyMismatched()) {
+    throw new Error(
+      "SUPABASE_SERVICE_ROLE_KEY is currently set to an anon/publishable key. Replace it with your Supabase Secret / service_role key from Project Settings \u2192 API."
     );
   }
   if (!cachedAdminClient) {
@@ -1375,6 +1402,10 @@ function getSupabaseReader() {
 }
 var schemaReadyCached = false;
 var lastSchemaCheckAt = 0;
+var lastSchemaDiagnostic = "";
+function getLastSchemaDiagnostic() {
+  return lastSchemaDiagnostic;
+}
 async function isSupabaseSchemaReady(force = false) {
   if (!isSupabaseConfigured()) return false;
   if (schemaReadyCached) return true;
@@ -1383,41 +1414,56 @@ async function isSupabaseSchemaReady(force = false) {
     return false;
   }
   lastSchemaCheckAt = now;
+  if (isServiceRoleKeyMismatched()) {
+    lastSchemaDiagnostic = "SUPABASE_SERVICE_ROLE_KEY is set to a Publishable/Anon key instead of the Secret/service_role key.";
+    return false;
+  }
   try {
     if (hasSupabaseServiceRole()) {
       const admin = getSupabaseAdmin();
-      const results2 = await Promise.all([
-        admin.from("store_settings").select("key").limit(1),
-        admin.from("categories").select("id").limit(1),
-        admin.from("banners").select("id").limit(1),
-        admin.from("products").select("id").limit(1),
-        admin.from("orders").select("id").limit(1),
-        admin.from("admins").select("id").limit(1)
-      ]);
-      const allOk2 = results2.every(
-        (r) => !r.error && r.status >= 200 && r.status < 300
+      const tables2 = [
+        { name: "store_settings", col: "key" },
+        { name: "categories", col: "id" },
+        { name: "banners", col: "id" },
+        { name: "products", col: "id" },
+        { name: "orders", col: "id" },
+        { name: "admins", col: "id" }
+      ];
+      const results2 = await Promise.all(
+        tables2.map((t) => admin.from(t.name).select(t.col).limit(1))
       );
-      if (allOk2) {
+      const failures2 = results2.map(
+        (r, i) => r.error || r.status < 200 || r.status >= 300 ? `${tables2[i].name}: ${r.error?.message || `HTTP ${r.status}`}` : null
+      ).filter((x) => Boolean(x));
+      if (failures2.length === 0) {
         schemaReadyCached = true;
+        lastSchemaDiagnostic = "";
         return true;
       }
+      lastSchemaDiagnostic = failures2[0];
       return false;
     }
     const reader = getSupabaseReader();
-    const results = await Promise.all([
-      reader.from("store_settings").select("key").limit(1),
-      reader.from("categories").select("id").limit(1),
-      reader.from("banners").select("id").limit(1),
-      reader.from("products").select("id").limit(1)
-    ]);
-    const allOk = results.every(
-      (r) => !r.error && r.status >= 200 && r.status < 300
+    const tables = [
+      { name: "store_settings", col: "key" },
+      { name: "categories", col: "id" },
+      { name: "banners", col: "id" },
+      { name: "products", col: "id" }
+    ];
+    const results = await Promise.all(
+      tables.map((t) => reader.from(t.name).select(t.col).limit(1))
     );
-    if (allOk) {
+    const failures = results.map(
+      (r, i) => r.error || r.status < 200 || r.status >= 300 ? `${tables[i].name}: ${r.error?.message || `HTTP ${r.status}`}` : null
+    ).filter((x) => Boolean(x));
+    if (failures.length === 0) {
       schemaReadyCached = true;
+      lastSchemaDiagnostic = "";
       return true;
     }
-  } catch {
+    lastSchemaDiagnostic = failures[0];
+  } catch (err) {
+    lastSchemaDiagnostic = err instanceof Error ? err.message : "Unable to reach Supabase.";
   }
   return false;
 }
@@ -2557,6 +2603,7 @@ async function getPersistenceInfo(forceCheck = false) {
   const supabaseServiceRoleConfigured = hasSupabaseServiceRole();
   const schemaReady = supabaseConfigured ? await isSupabaseSchemaReady(forceCheck) : false;
   const schemaPending = supabaseConfigured && !schemaReady;
+  const schemaDiagnostic = schemaPending ? getLastSchemaDiagnostic() : "";
   if (supabaseConfigured && schemaReady) {
     const missingServiceRole = !supabaseServiceRoleConfigured;
     return {
@@ -2565,7 +2612,8 @@ async function getPersistenceInfo(forceCheck = false) {
       storageProvider: "supabase",
       supabaseConfigured: true,
       supabaseServiceRoleConfigured,
-      schemaPending: false
+      schemaPending: false,
+      schemaDiagnostic: ""
     };
   }
   if (schemaPending) {
@@ -2575,7 +2623,8 @@ async function getPersistenceInfo(forceCheck = false) {
       storageProvider: "supabase-pending",
       supabaseConfigured: true,
       supabaseServiceRoleConfigured,
-      schemaPending: true
+      schemaPending: true,
+      schemaDiagnostic
     };
   }
   const ephemeral = isEphemeralVercelMode();
@@ -2586,7 +2635,8 @@ async function getPersistenceInfo(forceCheck = false) {
     storageProvider,
     supabaseConfigured: false,
     supabaseServiceRoleConfigured: false,
-    schemaPending: false
+    schemaPending: false,
+    schemaDiagnostic: ""
   };
 }
 async function syncBeforeRead() {
@@ -3184,7 +3234,8 @@ function createApp() {
         ok: true,
         storageProvider: info.storageProvider,
         supabaseConfigured: info.supabaseConfigured,
-        schemaPending: info.schemaPending
+        schemaPending: info.schemaPending,
+        schemaDiagnostic: info.schemaDiagnostic
       });
     })
   );
@@ -3736,7 +3787,8 @@ ${itemLines}`,
         analyticsSummary,
         persistenceMode: persistence.persistenceMode,
         storageProvider: persistence.storageProvider,
-        schemaPending: persistence.schemaPending
+        schemaPending: persistence.schemaPending,
+        schemaDiagnostic: persistence.schemaDiagnostic
       });
     })
   );

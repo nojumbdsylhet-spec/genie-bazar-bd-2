@@ -106,6 +106,7 @@ export function createApp(): express.Express {
         storageProvider: info.storageProvider,
         supabaseConfigured: info.supabaseConfigured,
         schemaPending: info.schemaPending,
+        schemaDiagnostic: info.schemaDiagnostic,
       });
     })
   );
@@ -778,6 +779,7 @@ export function createApp(): express.Express {
         persistenceMode: persistence.persistenceMode,
         storageProvider: persistence.storageProvider,
         schemaPending: persistence.schemaPending,
+        schemaDiagnostic: persistence.schemaDiagnostic,
       });
     })
   );

@@ -573,3 +573,15 @@ CREATE POLICY "Admins can read own record"
   ON public.admins FOR SELECT
   TO authenticated
   USING (public.is_geniebazar_admin() AND (auth_user_id = auth.uid() OR LOWER(email) = LOWER(COALESCE(auth.jwt() ->> 'email', ''))));
+
+-- Explicit PostgreSQL role grants (prevents "permission denied for table ..." errors)
+GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+GRANT SELECT ON public.store_settings, public.categories, public.banners, public.products, public.media TO anon, authenticated;
+GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO service_role;
+GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO service_role;
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO service_role;
+
+-- Reload Supabase PostgREST schema cache immediately
+NOTIFY pgrst, 'reload schema';
+
+

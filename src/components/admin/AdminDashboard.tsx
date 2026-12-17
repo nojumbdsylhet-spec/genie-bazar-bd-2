@@ -85,6 +85,7 @@ export function AdminDashboard({
     'persistent'
   );
   const [schemaPending, setSchemaPending] = useState(false);
+  const [schemaDiagnostic, setSchemaDiagnostic] = useState('');
   const [copiedSchemaSql, setCopiedSchemaSql] = useState(false);
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [settings, setSettings] = useState<AdminSettings | null>(null);
@@ -175,8 +176,11 @@ export function AdminDashboard({
         setPersistenceMode(data.persistenceMode);
       }
       setSchemaPending(Boolean(data.schemaPending));
+      setSchemaDiagnostic(String(data.schemaDiagnostic || ''));
+      return data;
     } catch (err) {
       showMsg('err', err instanceof Error ? err.message : 'Failed to load dashboard.');
+      return null;
     } finally {
       setLoading(false);
     }
@@ -669,6 +673,11 @@ export function AdminDashboard({
                   <p>
                     Your Supabase URL and keys are configured, but the PostgreSQL tables are not created in Supabase yet. Copy the schema below, paste &amp; click <strong>Run</strong> in your <strong>Supabase Dashboard → SQL Editor</strong>, then click <strong>Verify Connection</strong>.
                   </p>
+                  {schemaDiagnostic ? (
+                    <p className="font-mono-num text-[11px] text-[#003B24]/75">
+                      Status detail: {schemaDiagnostic}
+                    </p>
+                  ) : null}
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -692,8 +701,13 @@ export function AdminDashboard({
                 <button
                   type="button"
                   onClick={async () => {
-                    await loadOverview();
+                    const fresh = await loadOverview();
                     _onRefreshStorefront();
+                    if (fresh && !fresh.schemaPending) {
+                      showMsg('ok', 'Supabase PostgreSQL is connected and active!');
+                    } else if (fresh?.schemaDiagnostic) {
+                      showMsg('err', `Still waiting for tables: ${fresh.schemaDiagnostic}`);
+                    }
                   }}
                   className="px-3 py-2 rounded-lg border border-[#003B24]/25 bg-white text-[#003B24] text-xs font-semibold hover:bg-[#EAF7E8] cursor-pointer"
                 >
