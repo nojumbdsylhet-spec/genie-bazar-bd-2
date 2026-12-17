@@ -440,7 +440,10 @@ seedDefaults(db);
 
 // ================= OPTIONAL VERCEL KV / UPSTASH REDIS SYNC =================
 
+let kvAuthFailed = false;
+
 function getKvConfig(): { url: string; token: string } | null {
+  if (kvAuthFailed) return null;
   const url =
     process.env.KV_REST_API_URL?.trim() ||
     process.env.UPSTASH_REDIS_REST_URL?.trim();
@@ -468,6 +471,15 @@ async function kvCommand(commands: Array<Array<string>>): Promise<Array<{ result
     },
     body: JSON.stringify(commands),
   });
+  if (res.status === 401 || res.status === 403) {
+    if (!kvAuthFailed) {
+      kvAuthFailed = true;
+      console.warn(
+        `KV sync disabled: authentication rejected (${res.status}). Check KV_REST_API_URL / KV_REST_API_TOKEN.`
+      );
+    }
+    return [];
+  }
   if (!res.ok) {
     throw new Error(`KV sync error (${res.status})`);
   }
@@ -480,6 +492,7 @@ export async function syncDbBeforeRead(): Promise<void> {
 
   try {
     const verResp = await kvCommand([['GET', 'geniebazar:sqlite_ver']]);
+    if (kvAuthFailed || verResp.length === 0) return;
     const remoteVer = verResp[0]?.result ? String(verResp[0].result) : '';
 
     if (!remoteVer) {
@@ -493,6 +506,7 @@ export async function syncDbBeforeRead(): Promise<void> {
     }
 
     const snapResp = await kvCommand([['GET', 'geniebazar:sqlite_v1']]);
+    if (kvAuthFailed || snapResp.length === 0) return;
     const b64 = snapResp[0]?.result ? String(snapResp[0].result) : '';
     if (!b64) return;
 
@@ -507,7 +521,7 @@ export async function syncDbBeforeRead(): Promise<void> {
     initSchema(db);
     loadedKvVersion = remoteVer;
   } catch (err) {
-    console.error('KV read sync warning:', err);
+    console.warn('KV read sync warning:', err);
   }
 }
 
@@ -530,9 +544,11 @@ export async function persistDbAfterWrite(): Promise<void> {
       ['SET', 'geniebazar:sqlite_v1', gzBase64],
       ['SET', 'geniebazar:sqlite_ver', nextVer],
     ]);
-    loadedKvVersion = nextVer;
+    if (!kvAuthFailed) {
+      loadedKvVersion = nextVer;
+    }
   } catch (err) {
-    console.error('KV write sync warning:', err);
+    console.warn('KV write sync warning:', err);
   }
 }
 
@@ -548,11 +564,15 @@ export async function saveMediaAsset(
 
   const cfg = getKvConfig();
   if (cfg) {
-    const payload = JSON.stringify({
-      mimeType,
-      b64: buffer.toString('base64'),
-    });
-    await kvCommand([['SET', `geniebazar:media:${id}`, payload]]);
+    try {
+      const payload = JSON.stringify({
+        mimeType,
+        b64: buffer.toString('base64'),
+      });
+      await kvCommand([['SET', `geniebazar:media:${id}`, payload]]);
+    } catch (err) {
+      console.warn('KV media write warning:', err);
+    }
   }
 }
 

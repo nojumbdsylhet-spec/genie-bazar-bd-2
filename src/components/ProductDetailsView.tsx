@@ -60,7 +60,12 @@ export function ProductDetailsView({
         </button>
 
         <div className="hidden sm:flex items-center gap-2 text-xs text-[#003B24]/65">
-          <span>Home</span>
+          <a
+            href="https://genie-bazar-bd.vercel.app/"
+            className="hover:text-[#008A2E] transition-colors"
+          >
+            Home
+          </a>
           <span aria-hidden="true">/</span>
           <span>{product.category_name || 'Catalog'}</span>
           <span aria-hidden="true">/</span>

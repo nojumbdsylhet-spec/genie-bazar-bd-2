@@ -9,6 +9,7 @@ import { HeroAndCategories } from './components/HeroAndCategories.tsx';
 import { ProductDetailsView } from './components/ProductDetailsView.tsx';
 import { ProductGrid } from './components/ProductGrid.tsx';
 import { PromoBanner } from './components/PromoBanner.tsx';
+import { PromoVideoSection } from './components/PromoVideoSection.tsx';
 import { TrackOrderView } from './components/TrackOrderView.tsx';
 import { AdminAuthView } from './components/admin/AdminAuthView.tsx';
 import { AdminDashboard } from './components/admin/AdminDashboard.tsx';
@@ -519,13 +520,13 @@ export default function App() {
               onSlideLink={handleSlideLink}
             />
 
-            {/* 6. Promotional Offer Banner (single wide unified banner) */}
+            {/* 6. Separate Promotional Offer Slider Banner */}
             <PromoBanner
               promoSlides={storefront.promoSlides}
               onSlideLink={handleSlideLink}
             />
 
-            {/* 7. Featured Products */}
+            {/* 7. Featured / All Products */}
             <ProductGrid
               products={filteredProducts}
               categories={storefront.categories}
@@ -542,6 +543,9 @@ export default function App() {
               }}
               onOrderNow={(product) => handleAddToCart(product, 1, false)}
             />
+
+            {/* 8. Dedicated Advertisement Video Tab at Bottom Below Products */}
+            <PromoVideoSection />
           </main>
         ) : null}
 

@@ -25,10 +25,10 @@ export function Footer({
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-10">
           {/* Brand & About */}
           <div className="space-y-4">
-            <button
-              type="button"
-              onClick={onLogoClick}
+            <a
+              href="https://genie-bazar-bd.vercel.app/"
               className="flex items-center gap-2.5 text-left cursor-pointer"
+              aria-label={`${settings.site_name} home`}
             >
               {settings.site_logo ? (
                 <ResilientImage
@@ -44,7 +44,7 @@ export function Footer({
               <span className="font-display font-bold text-xl tracking-tight text-white">
                 {settings.site_name}
               </span>
-            </button>
+            </a>
             <p className="text-sm text-white/80 leading-relaxed">
               {settings.about_text}
             </p>
@@ -57,13 +57,12 @@ export function Footer({
             </h3>
             <ul className="space-y-2.5 text-sm text-white/80">
               <li>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('home')}
+                <a
+                  href="https://genie-bazar-bd.vercel.app/"
                   className="hover:text-[#FFD43B] transition-colors cursor-pointer"
                 >
                   Home
-                </button>
+                </a>
               </li>
               <li>
                 <button

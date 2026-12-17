@@ -1,178 +1,172 @@
-import { Pause, Play, Volume2, VolumeX } from 'lucide-react';
-import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { isSafeHttpOrLocalUrl } from '../lib/format.ts';
 import type { PromoSlide } from '../types.ts';
+import { ResilientImage } from './ResilientImage.tsx';
 
 interface PromoBannerProps {
-  promoSlides?: PromoSlide[];
-  onSlideLink?: (link: string) => void;
+  promoSlides: PromoSlide[];
+  onSlideLink: (link: string) => void;
 }
 
-const PROMO_VIDEO_SRC = '/assets/aistudio/Genie_Bazar_promo_script_32b4ba02_27161e07.mp4';
+const DEFAULT_PROMO_LINK = 'https://genie-bazar-bd.vercel.app/';
 
-export function PromoBanner(_props: PromoBannerProps) {
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const userPausedRef = useRef(false);
-  const mutedRef = useRef(false);
+export function PromoBanner({ promoSlides, onSlideLink }: PromoBannerProps) {
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [isPaused, setIsPaused] = useState(false);
 
-  const [isMuted, setIsMuted] = useState(false);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [needsGesture, setNeedsGesture] = useState(false);
+  const slideCount = promoSlides.length;
+  const safeIndex = slideCount > 0 ? currentIndex % slideCount : 0;
 
   useEffect(() => {
-    const video = videoRef.current;
-    if (!video) return;
+    if (slideCount <= 1 || isPaused) return;
+    const timer = window.setInterval(() => {
+      setCurrentIndex((prev) => (prev + 1) % slideCount);
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [slideCount, isPaused]);
 
-    const tryPlayUnmuted = async () => {
-      if (userPausedRef.current) return;
-      try {
-        video.muted = mutedRef.current;
-        await video.play();
-        setIsPlaying(true);
-        setNeedsGesture(false);
-      } catch {
-        setIsPlaying(false);
-        setNeedsGesture(true);
-      }
-    };
+  const renderSlideAction = (rawLink: string, rawText: string) => {
+    const href =
+      rawLink && isSafeHttpOrLocalUrl(rawLink.trim())
+        ? rawLink.trim()
+        : DEFAULT_PROMO_LINK;
+    const label = rawText.trim() || 'Explore Offer';
+    const isInternal =
+      href.startsWith('#') || (href.startsWith('/') && !href.startsWith('//'));
 
-    tryPlayUnmuted();
-
-    const onFirstInteraction = () => {
-      if (userPausedRef.current || !video.paused) return;
-      video.muted = mutedRef.current;
-      video
-        .play()
-        .then(() => {
-          setIsPlaying(true);
-          setNeedsGesture(false);
-        })
-        .catch(() => {
-          // Wait for explicit click on Play button if browser still blocks
-        });
-    };
-
-    window.addEventListener('pointerdown', onFirstInteraction, { passive: true });
-    window.addEventListener('keydown', onFirstInteraction, { passive: true });
-
-    return () => {
-      window.removeEventListener('pointerdown', onFirstInteraction);
-      window.removeEventListener('keydown', onFirstInteraction);
-    };
-  }, []);
-
-  const handleTogglePlay = async (e?: MouseEvent) => {
-    e?.stopPropagation();
-    const video = videoRef.current;
-    if (!video) return;
-
-    if (video.paused) {
-      userPausedRef.current = false;
-      video.muted = mutedRef.current;
-      try {
-        await video.play();
-        setIsPlaying(true);
-        setNeedsGesture(false);
-      } catch {
-        setNeedsGesture(true);
-      }
-    } else {
-      userPausedRef.current = true;
-      video.pause();
-      setIsPlaying(false);
+    if (isInternal) {
+      return (
+        <button
+          type="button"
+          onClick={() => onSlideLink(href)}
+          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#FFD43B] text-[#003B24] font-semibold text-xs sm:text-sm hover:bg-[#ffe066] transition-colors cursor-pointer shrink-0"
+        >
+          <span>{label}</span>
+          <ArrowRight className="w-4 h-4" aria-hidden="true" />
+        </button>
+      );
     }
-  };
 
-  const handleToggleMute = (e: MouseEvent) => {
-    e.stopPropagation();
-    const nextMuted = !mutedRef.current;
-    mutedRef.current = nextMuted;
-    setIsMuted(nextMuted);
-    if (videoRef.current) {
-      videoRef.current.muted = nextMuted;
-    }
+    return (
+      <a
+        href={href}
+        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#FFD43B] text-[#003B24] font-semibold text-xs sm:text-sm hover:bg-[#ffe066] transition-colors shrink-0"
+      >
+        <span>{label}</span>
+        <ArrowRight className="w-4 h-4" aria-hidden="true" />
+      </a>
+    );
   };
 
   return (
     <section
-      aria-label="Promotional Video Banner"
+      aria-label="Promotional Offer Slider Banner"
       className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 pb-10"
     >
       <div
-        onClick={() => handleTogglePlay()}
-        className="relative w-full aspect-video max-h-[520px] rounded-xl overflow-hidden bg-[#003B24] border border-[#003B24]/15 shadow-sm cursor-pointer group"
+        className="relative rounded-xl overflow-hidden bg-[#003B24] border border-[#003B24]/15 min-h-[190px] sm:min-h-[230px] lg:min-h-[250px]"
+        onMouseEnter={() => setIsPaused(true)}
+        onMouseLeave={() => setIsPaused(false)}
       >
-        <video
-          ref={videoRef}
-          src={PROMO_VIDEO_SRC}
-          autoPlay
-          loop
-          playsInline
-          preload="auto"
-          muted={isMuted}
-          onPlay={() => {
-            setIsPlaying(true);
-            setNeedsGesture(false);
-          }}
-          onPause={() => setIsPlaying(false)}
-          className="w-full h-full object-contain bg-[#003B24] block"
-        />
-
-        {/* Center Play Prompt if browser blocked unmuted autoplay before first interaction */}
-        {!isPlaying && needsGesture ? (
-          <div className="absolute inset-0 bg-[#003B24]/45 flex items-center justify-center p-4">
-            <button
-              type="button"
-              onClick={handleTogglePlay}
-              className="inline-flex items-center gap-2.5 px-5 py-3 rounded-full bg-[#FFD43B] text-[#003B24] font-display font-bold text-sm sm:text-base shadow-lg hover:bg-white transition-colors cursor-pointer touch-manipulation"
-              aria-label="Play promotional video with sound"
-            >
-              <Play className="w-5 h-5 fill-current" aria-hidden="true" />
-              <span>Play Video</span>
-            </button>
+        {slideCount === 0 ? (
+          <div className="w-full h-full min-h-[190px] sm:min-h-[230px] lg:min-h-[250px] bg-gradient-to-r from-[#003B24] via-[#005828] to-[#008A2E] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5 px-6 py-8 sm:px-12">
+            <div className="max-w-2xl text-white">
+              <span className="inline-block text-[11px] font-semibold uppercase tracking-wider text-[#FFD43B] mb-2">
+                Promotional Slider Banner
+              </span>
+              <h2 className="font-display text-xl sm:text-3xl font-bold leading-tight mb-2">
+                Special Deals &amp; Storewide Offers
+              </h2>
+              <p className="text-xs sm:text-sm text-white/85 leading-relaxed max-w-xl">
+                Add promotional slides from Admin Dashboard &rarr; Promo Banner to display rotating offer banners separately from the Main Hero Slider.
+              </p>
+            </div>
+            {renderSlideAction('#featured-products', 'Browse Products')}
           </div>
-        ) : null}
+        ) : (
+          <>
+            {promoSlides.map((slide, idx) => {
+              const isActive = idx === safeIndex;
+              return (
+                <div
+                  key={slide.id}
+                  aria-hidden={!isActive}
+                  className={`absolute inset-0 transition-all duration-700 ease-out ${
+                    isActive
+                      ? 'opacity-100 translate-x-0 z-10 pointer-events-auto'
+                      : 'opacity-0 translate-x-4 z-0 pointer-events-none'
+                  }`}
+                >
+                  <ResilientImage
+                    src={slide.image_url}
+                    alt={slide.title}
+                    className="w-full h-full object-cover"
+                    fallbackLabel={slide.title}
+                  />
+                  <div
+                    className="absolute inset-0 bg-gradient-to-r from-[#003B24]/92 via-[#003B24]/65 to-[#003B24]/20"
+                    aria-hidden="true"
+                  />
+                  <div className="absolute inset-0 flex flex-col sm:flex-row sm:items-center justify-between gap-4 px-5 py-6 sm:px-14">
+                    <div className="max-w-xl text-white">
+                      <h2 className="font-display text-xl sm:text-3xl font-bold leading-tight mb-1.5 sm:mb-2">
+                        {slide.title}
+                      </h2>
+                      {slide.subtitle ? (
+                        <p className="text-xs sm:text-sm text-white/90 leading-relaxed line-clamp-2 sm:line-clamp-none">
+                          {slide.subtitle}
+                        </p>
+                      ) : null}
+                    </div>
+                    <div>{renderSlideAction(slide.link_url, slide.link_text)}</div>
+                  </div>
+                </div>
+              );
+            })}
 
-        {/* Bottom-Right Controls: Play/Pause & Mute/Unmute (Unmuted by default) */}
-        <div
-          onClick={(e) => e.stopPropagation()}
-          className="absolute bottom-3 right-3 sm:bottom-4 sm:right-4 z-20 flex items-center gap-2"
-        >
-          <button
-            type="button"
-            onClick={handleTogglePlay}
-            aria-label={isPlaying ? 'Pause video' : 'Play video'}
-            className="inline-flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#003B24]/85 text-white border border-white/20 hover:bg-[#008A2E] transition-colors cursor-pointer touch-manipulation"
-          >
-            {isPlaying ? (
-              <Pause className="w-4 h-4" aria-hidden="true" />
-            ) : (
-              <Play className="w-4 h-4 fill-current" aria-hidden="true" />
-            )}
-          </button>
+            {slideCount > 1 ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCurrentIndex((prev) => (prev - 1 + slideCount) % slideCount)
+                  }
+                  className="absolute left-3 sm:left-4 top-1/2 -translate-y-1/2 z-20 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-white/90 text-[#003B24] hover:bg-[#FFD43B] flex items-center justify-center shadow-sm transition-colors cursor-pointer"
+                  aria-label="Previous promotional slide"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCurrentIndex((prev) => (prev + 1) % slideCount)
+                  }
+                  className="absolute right-3 sm:right-4 top-1/2 -translate-y-1/2 z-20 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-white/90 text-[#003B24] hover:bg-[#FFD43B] flex items-center justify-center shadow-sm transition-colors cursor-pointer"
+                  aria-label="Next promotional slide"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
 
-          <button
-            type="button"
-            onClick={handleToggleMute}
-            aria-label={isMuted ? 'Unmute video' : 'Mute video'}
-            className={`inline-flex items-center gap-1.5 h-9 sm:h-10 px-3 rounded-full border text-xs font-semibold transition-colors cursor-pointer touch-manipulation ${
-              isMuted
-                ? 'bg-[#003B24]/85 text-white/85 border-white/20 hover:bg-[#003B24]'
-                : 'bg-[#FFD43B] text-[#003B24] border-[#FFD43B] hover:bg-white'
-            }`}
-          >
-            {isMuted ? (
-              <>
-                <VolumeX className="w-4 h-4" aria-hidden="true" />
-                <span className="hidden sm:inline">Muted</span>
+                <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2">
+                  {promoSlides.map((slide, idx) => (
+                    <button
+                      key={slide.id}
+                      type="button"
+                      onClick={() => setCurrentIndex(idx)}
+                      aria-label={`Go to promotional slide ${idx + 1}`}
+                      className={`h-2 rounded-full transition-all cursor-pointer ${
+                        idx === safeIndex
+                          ? 'w-6 bg-[#FFD43B]'
+                          : 'w-2 bg-white/60 hover:bg-white'
+                      }`}
+                    />
+                  ))}
+                </div>
               </>
-            ) : (
-              <>
-                <Volume2 className="w-4 h-4" aria-hidden="true" />
-                <span className="hidden sm:inline">Sound On</span>
-              </>
-            )}
-          </button>
-        </div>
+            ) : null}
+          </>
+        )}
       </div>
     </section>
   );

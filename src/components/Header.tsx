@@ -54,10 +54,10 @@ export function Header({
     <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-[#003B24]/10">
       <div className="max-w-[1360px] mx-auto px-3 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between gap-2 sm:gap-4 h-14 sm:h-16">
-          {/* Logo (clicking navigates home or refreshes home if already on home) */}
-          <button
-            type="button"
-            onClick={onLogoClick}
+          {/* Logo (navigates and refreshes directly to domain home) */}
+          <a
+            href="https://genie-bazar-bd.vercel.app/"
+            onClick={() => setMobileMenuOpen(false)}
             className="flex items-center gap-2 text-left min-w-0 shrink group cursor-pointer focus-visible:outline-2 focus-visible:outline-[#008A2E] rounded-md"
             aria-label={`${settings.site_name} home`}
           >
@@ -75,7 +75,7 @@ export function Header({
             <span className="font-display font-bold text-base sm:text-xl tracking-tight text-[#003B24] truncate">
               {settings.site_name}
             </span>
-          </button>
+          </a>
 
           {/* Search Bar (Tablet & Desktop) */}
           <div className="hidden md:flex flex-1 max-w-sm lg:max-w-md mx-2 lg:mx-4">
@@ -200,9 +200,9 @@ export function Header({
       >
         <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 h-11 flex items-center justify-between gap-4">
           <div className="flex items-center md:gap-4 lg:gap-6 text-[13px] lg:text-sm font-medium text-[#003B24]">
-            <button
-              type="button"
-              onClick={() => handleNavClick('home')}
+            <a
+              href="https://genie-bazar-bd.vercel.app/"
+              onClick={() => setMobileMenuOpen(false)}
               className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
                 activeView === 'home'
                   ? 'border-[#008A2E] text-[#008A2E] font-semibold'
@@ -210,7 +210,7 @@ export function Header({
               }`}
             >
               Home
-            </button>
+            </a>
             <button
               type="button"
               onClick={() => handleNavClick('home', 'featured-products')}
@@ -288,13 +288,13 @@ export function Header({
           aria-label="Mobile navigation"
           className="md:hidden bg-white border-t border-[#003B24]/10 px-4 py-3 space-y-1 shadow-lg"
         >
-          <button
-            type="button"
-            onClick={() => handleNavClick('home')}
-            className="w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium text-[#003B24] hover:bg-[#EAF7E8] cursor-pointer"
+          <a
+            href="https://genie-bazar-bd.vercel.app/"
+            onClick={() => setMobileMenuOpen(false)}
+            className="block w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium text-[#003B24] hover:bg-[#EAF7E8] cursor-pointer"
           >
             Home
-          </button>
+          </a>
           <button
             type="button"
             onClick={() => handleNavClick('home', 'featured-products')}
