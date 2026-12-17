@@ -31,6 +31,7 @@ export interface PublicSettings {
   currency_symbol: string;
   delivery_fee: number;
   free_delivery_threshold: number;
+  gaming_zone_locked: boolean;
 }
 
 export interface AdminSettings extends PublicSettings {
@@ -203,6 +204,46 @@ export const GAMING_ZONE_GAMES: GameMeta[] = [
       'Outrun relentless prehistoric dinosaur waves, auto-fire plasma bolts, collect XP gems, and unlock stacked survival upgrades.',
     controlsHint: 'WASD / Arrow Keys or Touch Pad · Auto-Fire Enabled',
   },
+  {
+    id: 'ludo-king',
+    name: 'Ludo King',
+    genre: 'Board',
+    description:
+      'Roll the lucky dice, sprint 4 tokens around the classic 4-corner board, capture opponents, and race all tokens safely home.',
+    controlsHint: 'Click / Tap Dice to Roll · Click Highlighted Token to Move',
+  },
+  {
+    id: 'arrow-puzzle',
+    name: 'Arrow Escape Puzzle',
+    genre: 'Puzzle',
+    description:
+      'Spot arrows with a clear path to the edge and tap them in the right order to untangle every vibrant level.',
+    controlsHint: 'Tap / Click Any Clear Arrow · Use Hint When Stuck',
+  },
+  {
+    id: 'cooking-fever',
+    name: 'Cooking Fever: Bistro',
+    genre: 'Arcade',
+    description:
+      'Grill sizzling patties, cook golden fries, pour chilled sodas, and serve counter guests before their patience runs out.',
+    controlsHint: 'Tap Grill / Drink Stations · Tap Ready Plates to Serve',
+  },
+  {
+    id: 'word-search',
+    name: 'Word Search Quest',
+    genre: 'Word',
+    description:
+      'Swipe or drag across hidden horizontal, vertical, and diagonal words across themed puzzles before the clock runs down.',
+    controlsHint: 'Click & Drag (or Touch Drag) Letters · Tap Hint to Reveal',
+  },
+  {
+    id: 'vlinder-dressup',
+    name: 'Vlinder Avatar Dress Up',
+    genre: 'Fashion',
+    description:
+      'Mix hairstyles, expressions, outfits, shoes, wings, and magical props to style your avatar and score on the Runway!',
+    controlsHint: 'Tap Style Categories & Colors · Click Score Look for Points',
+  },
 ];
 
 export interface PublicAnalyticsSummary {
@@ -268,4 +309,139 @@ export interface AdminAnalyticsPayload {
   daily_traffic: DailyTrafficPoint[];
   recent_game_plays: RecentGamePlayItem[];
 }
+
+export interface CommunityFeatureFlags {
+  prayer_times_enabled: boolean;
+  daily_quiz_enabled: boolean;
+  weather_update_enabled: boolean;
+  puzzle_zone_enabled: boolean;
+  daily_news_enabled: boolean;
+}
+
+export interface DailyQuizQuestion {
+  id: string;
+  category: 'Islamic' | 'General Knowledge';
+  question: string;
+  options: string[];
+  correctIndex: number;
+  explanation: string;
+}
+
+export interface DailyQuizDay {
+  date: string;
+  publishedAt: string;
+  questions: DailyQuizQuestion[];
+  sourceNote: string;
+}
+
+export interface DailyQuizPayload {
+  enabled: boolean;
+  today: DailyQuizDay;
+  archive: DailyQuizDay[];
+  retentionDays: number;
+}
+
+export interface PuzzleMathItem {
+  id: string;
+  prompt: string;
+  answer: number;
+  hint: string;
+}
+
+export interface PuzzleWordItem {
+  id: string;
+  scrambled: string;
+  answer: string;
+  category: string;
+  hint: string;
+}
+
+export interface PuzzleSudokuBoard {
+  size: 6;
+  given: number[][];
+  solution: number[][];
+}
+
+export interface DailyPuzzleDay {
+  date: string;
+  publishedAt: string;
+  sudoku: PuzzleSudokuBoard;
+  math: PuzzleMathItem[];
+  wordPuzzle: PuzzleWordItem[];
+}
+
+export interface DailyPuzzlePayload {
+  enabled: boolean;
+  today: DailyPuzzleDay;
+  archive: DailyPuzzleDay[];
+  retentionDays: number;
+}
+
+export interface NewsSource {
+  id: string;
+  name: string;
+  url: string;
+  trusted: boolean;
+  is_active: boolean;
+  last_checked_at: string | null;
+  last_status: 'ok' | 'error' | 'pending';
+  last_message: string;
+  created_at: string;
+}
+
+export interface NewsArticle {
+  id: string;
+  source_id: string;
+  source_name: string;
+  source_url: string;
+  title: string;
+  link: string;
+  summary: string;
+  body?: string;
+  published_at: string;
+  collected_at: string;
+  verified: boolean;
+  verification_note: string;
+  status: 'pending' | 'published' | 'archived';
+  archived_at: string | null;
+  expires_at: string;
+}
+
+export interface PublicNewsArticle {
+  id: string;
+  title: string;
+  summary: string;
+  body: string;
+  published_at: string;
+  expires_at: string;
+}
+
+export interface DailyNewsConfig {
+  auto_collect: boolean;
+  auto_publish_verified: boolean;
+  expiry_hours: number;
+  archive_retention_days: number;
+}
+
+export interface PublicDailyNewsPayload {
+  enabled: boolean;
+  latest: PublicNewsArticle[];
+  expiryHours: number;
+  lastUpdatedAt: string | null;
+}
+
+export interface AdminCommunityPayload {
+  flags: CommunityFeatureFlags;
+  quiz: DailyQuizPayload;
+  puzzle: DailyPuzzlePayload;
+  news: {
+    config: DailyNewsConfig;
+    sources: NewsSource[];
+    pending: NewsArticle[];
+    latest: NewsArticle[];
+    archived: NewsArticle[];
+    lastCollectedAt: string | null;
+  };
+}
+
 

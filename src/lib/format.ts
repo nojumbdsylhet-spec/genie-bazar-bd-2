@@ -1,6 +1,12 @@
+export function safeCurrencySymbol(currencySymbol = '৳'): string {
+  const trimmedSymbol = typeof currencySymbol === 'string' ? currencySymbol.trim() : '';
+  return !trimmedSymbol || /^[\d.,+\-\s]+$/.test(trimmedSymbol) ? '৳' : trimmedSymbol;
+}
+
 export function formatPrice(amount: number, currencySymbol = '৳'): string {
   const num = Number.isFinite(amount) ? amount : 0;
-  return `${currencySymbol}${num.toLocaleString('en-US', {
+  const symbol = safeCurrencySymbol(currencySymbol);
+  return `${symbol}${num.toLocaleString('en-US', {
     minimumFractionDigits: num % 1 === 0 ? 0 : 2,
     maximumFractionDigits: 2,
   })}`;

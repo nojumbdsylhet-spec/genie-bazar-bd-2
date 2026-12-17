@@ -54,6 +54,7 @@ const DEFAULT_SETTINGS: Record<string, string> = {
   currency_symbol: '৳',
   delivery_fee: '80',
   free_delivery_threshold: '2500',
+  gaming_zone_locked: 'false',
 };
 
 function throwSupabaseError(context: string, err: unknown): never {
@@ -185,6 +186,14 @@ export async function getRawSettingsMap(includePrivate = false): Promise<Record<
   return map;
 }
 
+function sanitizeCurrencySymbol(raw: unknown): string {
+  const trimmed = typeof raw === 'string' ? raw.trim() : '';
+  if (!trimmed || /^[\d.,+\-\s]+$/.test(trimmed)) {
+    return '৳';
+  }
+  return trimmed;
+}
+
 export async function getPublicSettings(): Promise<PublicSettings> {
   const m = await getRawSettingsMap(false);
   return {
@@ -198,9 +207,10 @@ export async function getPublicSettings(): Promise<PublicSettings> {
     about_text: m.about_text || '',
     support_hours: m.support_hours || '',
     copyright_text: m.copyright_text || '',
-    currency_symbol: m.currency_symbol || '৳',
+    currency_symbol: sanitizeCurrencySymbol(m.currency_symbol),
     delivery_fee: Number(m.delivery_fee) || 0,
     free_delivery_threshold: Number(m.free_delivery_threshold) || 0,
+    gaming_zone_locked: m.gaming_zone_locked === 'true',
   };
 }
 
@@ -217,9 +227,10 @@ export async function getAdminSettings(): Promise<AdminSettings> {
     about_text: m.about_text || '',
     support_hours: m.support_hours || '',
     copyright_text: m.copyright_text || '',
-    currency_symbol: m.currency_symbol || '৳',
+    currency_symbol: sanitizeCurrencySymbol(m.currency_symbol),
     delivery_fee: Number(m.delivery_fee) || 0,
     free_delivery_threshold: Number(m.free_delivery_threshold) || 0,
+    gaming_zone_locked: m.gaming_zone_locked === 'true',
     whatsapp_number: m.whatsapp_number || '',
   };
 }
@@ -251,13 +262,18 @@ export async function updateSettings(updates: Partial<AdminSettings>): Promise<A
     'currency_symbol',
     'delivery_fee',
     'free_delivery_threshold',
+    'gaming_zone_locked',
   ];
 
   const rows: Array<{ key: string; value: string; updated_at: string }> = [];
   const now = new Date().toISOString();
   for (const key of allowedKeys) {
     if (updates[key] !== undefined) {
-      rows.push({ key, value: String(updates[key]), updated_at: now });
+      const value =
+        key === 'currency_symbol'
+          ? sanitizeCurrencySymbol(updates[key])
+          : String(updates[key]);
+      rows.push({ key, value, updated_at: now });
     }
   }
 

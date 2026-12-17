@@ -11,6 +11,7 @@ import fs from 'fs';
 import multer from 'multer';
 import path from 'path';
 import { GAMING_ZONE_GAMES, ORDER_STATUSES, type OrderStatus } from '../src/types.ts';
+import * as communityStore from './communityStore.ts';
 import * as dataStore from './dataStore.ts';
 import type { AuthenticatedRequest } from './dataStore.ts';
 import { normalizePhone, UPLOADS_DIR } from './db.ts';
@@ -900,6 +901,17 @@ export function createApp(): express.Express {
     dataStore.requireAdmin,
     asyncHandler(async (req, res) => {
       const b = req.body || {};
+      if (
+        typeof b.currency_symbol === 'string' &&
+        /^[\d.,+\-\s]+$/.test(b.currency_symbol.trim()) &&
+        b.currency_symbol.trim().length > 0
+      ) {
+        res.status(400).json({
+          error:
+            'Currency Symbol must be a currency sign (such as ৳, BDT, or $), not a number.',
+        });
+        return;
+      }
       const next = await dataStore.updateSettings({
         site_name:
           typeof b.site_name === 'string'
@@ -954,6 +966,10 @@ export function createApp(): express.Express {
         free_delivery_threshold:
           b.free_delivery_threshold !== undefined
             ? Math.max(0, Number(b.free_delivery_threshold) || 0)
+            : undefined,
+        gaming_zone_locked:
+          b.gaming_zone_locked !== undefined
+            ? Boolean(b.gaming_zone_locked)
             : undefined,
       });
       const publicSettings = await dataStore.getPublicSettings();
@@ -1378,6 +1394,281 @@ export function createApp(): express.Express {
     asyncHandler(async (_req, res) => {
       const customers = await dataStore.listCustomers();
       res.json({ customers });
+    })
+  );
+
+  // ================= ADDITIVE 5-FEATURE ROUTES (PRAYER, QUIZ, WEATHER, PUZZLE, NEWS) =================
+
+  app.get(
+    '/api/features/flags',
+    asyncHandler(async (_req, res) => {
+      const flags = await communityStore.getFeatureFlags();
+      res.json({ flags });
+    })
+  );
+
+  app.get(
+    '/api/features/quiz',
+    asyncHandler(async (_req, res) => {
+      const quiz = await communityStore.getDailyQuizPublic(false);
+      res.json(quiz);
+    })
+  );
+
+  app.get(
+    '/api/features/puzzle',
+    asyncHandler(async (_req, res) => {
+      const puzzle = await communityStore.getDailyPuzzlePublic();
+      res.json(puzzle);
+    })
+  );
+
+  app.get(
+    '/api/features/news',
+    asyncHandler(async (_req, res) => {
+      const news = await communityStore.getPublicDailyNews();
+      res.json(news);
+    })
+  );
+
+  app.get(
+    '/api/features/weather',
+    asyncHandler(async (req, res) => {
+      const flags = await communityStore.getFeatureFlags();
+      if (!flags.weather_update_enabled) {
+        res.status(403).json({ error: 'Weather Update is currently disabled by Admin.' });
+        return;
+      }
+      const lat = Number(req.query.lat);
+      const lng = Number(req.query.lng);
+      if (
+        !Number.isFinite(lat) ||
+        !Number.isFinite(lng) ||
+        lat < -90 ||
+        lat > 90 ||
+        lng < -180 ||
+        lng > 180
+      ) {
+        res.status(400).json({ error: 'Valid latitude and longitude coordinates are required.' });
+        return;
+      }
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 7000);
+      try {
+        const forecastUrl = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(
+          lat.toFixed(4)
+        )}&longitude=${encodeURIComponent(
+          lng.toFixed(4)
+        )}&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,rain,weather_code,wind_speed_10m&hourly=temperature_2m,precipitation_probability,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=5&timezone=auto`;
+
+        const weatherRes = await fetch(forecastUrl, { signal: controller.signal });
+        if (!weatherRes.ok) {
+          res.status(502).json({
+            error: `Weather service returned HTTP ${weatherRes.status}. Please retry shortly.`,
+          });
+          return;
+        }
+        const weatherData = await weatherRes.json();
+        res.json({ weather: weatherData, fetchedAt: new Date().toISOString() });
+      } catch {
+        res.status(502).json({
+          error: 'Unable to reach the live Weather API (Open-Meteo). Check network connectivity.',
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+    })
+  );
+
+  app.get(
+    '/api/features/weather/search',
+    asyncHandler(async (req, res) => {
+      const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+      if (q.length < 2) {
+        res.json({ results: [] });
+        return;
+      }
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 6000);
+      try {
+        const geoRes = await fetch(
+          `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(
+            q
+          )}&count=6&language=en&format=json`,
+          { signal: controller.signal }
+        );
+        if (!geoRes.ok) {
+          res.status(502).json({ error: 'City search API unavailable right now.' });
+          return;
+        }
+        const data = (await geoRes.json()) as { results?: unknown[] };
+        res.json({ results: Array.isArray(data.results) ? data.results : [] });
+      } catch {
+        res.status(502).json({ error: 'Unable to reach city search API.' });
+      } finally {
+        clearTimeout(timer);
+      }
+    })
+  );
+
+  // Admin Controls for the 5 Community Features
+  app.get(
+    '/api/admin/features',
+    dataStore.requireAdmin,
+    asyncHandler(async (_req, res) => {
+      const payload = await communityStore.getAdminCommunityOverview();
+      res.json(payload);
+    })
+  );
+
+  app.put(
+    '/api/admin/features/flags',
+    dataStore.requireAdmin,
+    asyncHandler(async (req, res) => {
+      const flags = await communityStore.updateFeatureFlags(req.body || {});
+      res.json({ flags });
+    })
+  );
+
+  app.post(
+    '/api/admin/features/quiz/refresh',
+    dataStore.requireAdmin,
+    asyncHandler(async (_req, res) => {
+      const quiz = await communityStore.getDailyQuizPublic(true);
+      res.json({ quiz });
+    })
+  );
+
+  app.post(
+    '/api/admin/features/quiz/question',
+    dataStore.requireAdmin,
+    asyncHandler(async (req, res) => {
+      const b = req.body || {};
+      const question = typeof b.question === 'string' ? b.question.trim() : '';
+      const options = Array.isArray(b.options)
+        ? b.options.map((o: unknown) => String(o).trim()).filter(Boolean)
+        : [];
+      const correctIndex = Number(b.correctIndex) || 0;
+      const category = b.category === 'Islamic' ? 'Islamic' : 'General Knowledge';
+      const explanation = typeof b.explanation === 'string' ? b.explanation.trim() : '';
+
+      if (!question || options.length < 2) {
+        res.status(400).json({ error: 'Question and at least 2 options are required.' });
+        return;
+      }
+
+      const quiz = await communityStore.addCustomQuizQuestion({
+        category,
+        question,
+        options,
+        correctIndex: Math.min(options.length - 1, Math.max(0, correctIndex)),
+        explanation: explanation || `Correct Answer: ${options[correctIndex] || options[0]}`,
+      });
+      res.json({ quiz });
+    })
+  );
+
+  app.post(
+    '/api/admin/features/quiz/cleanup',
+    dataStore.requireAdmin,
+    asyncHandler(async (_req, res) => {
+      const quiz = await communityStore.cleanupOldQuizzes();
+      res.json({ quiz });
+    })
+  );
+
+  app.post(
+    '/api/admin/features/puzzle/cleanup',
+    dataStore.requireAdmin,
+    asyncHandler(async (_req, res) => {
+      const puzzle = await communityStore.cleanupOldPuzzles();
+      res.json({ puzzle });
+    })
+  );
+
+  app.put(
+    '/api/admin/features/news/config',
+    dataStore.requireAdmin,
+    asyncHandler(async (req, res) => {
+      const config = await communityStore.updateNewsConfig(req.body || {});
+      res.json({ config });
+    })
+  );
+
+  app.post(
+    '/api/admin/features/news/sources',
+    dataStore.requireAdmin,
+    asyncHandler(async (req, res) => {
+      const b = req.body || {};
+      const url = typeof b.url === 'string' ? b.url.trim() : '';
+      const name = typeof b.name === 'string' ? b.name.trim() : '';
+      const trusted = b.trusted !== false;
+      try {
+        await communityStore.addNewsSource(name, url, trusted);
+        const collected = await communityStore.collectApprovedNews(true);
+        const overview = await communityStore.getAdminCommunityOverview();
+        res.json({
+          overview,
+          collectedCount: collected.collected,
+          publishedCount: collected.published,
+          pendingCount: collected.pending,
+        });
+      } catch (err) {
+        res.status(400).json({
+          error: err instanceof Error ? err.message : 'Unable to add news source.',
+        });
+      }
+    })
+  );
+
+  app.patch(
+    '/api/admin/features/news/sources/:id',
+    dataStore.requireAdmin,
+    asyncHandler(async (req, res) => {
+      await communityStore.toggleNewsSource(String(req.params.id), req.body || {});
+      const overview = await communityStore.getAdminCommunityOverview();
+      res.json({ overview });
+    })
+  );
+
+  app.delete(
+    '/api/admin/features/news/sources/:id',
+    dataStore.requireAdmin,
+    asyncHandler(async (req, res) => {
+      await communityStore.deleteNewsSource(String(req.params.id));
+      const overview = await communityStore.getAdminCommunityOverview();
+      res.json({ overview });
+    })
+  );
+
+  app.post(
+    '/api/admin/features/news/collect',
+    dataStore.requireAdmin,
+    asyncHandler(async (_req, res) => {
+      const result = await communityStore.collectApprovedNews(true);
+      const overview = await communityStore.getAdminCommunityOverview();
+      res.json({
+        overview,
+        collectedCount: result.collected,
+        publishedCount: result.published,
+        pendingCount: result.pending,
+      });
+    })
+  );
+
+  app.patch(
+    '/api/admin/features/news/articles/:id',
+    dataStore.requireAdmin,
+    asyncHandler(async (req, res) => {
+      const action = req.body?.action;
+      if (action !== 'publish' && action !== 'archive' && action !== 'delete') {
+        res.status(400).json({ error: 'Invalid article action.' });
+        return;
+      }
+      await communityStore.updateNewsArticleStatus(String(req.params.id), action);
+      const overview = await communityStore.getAdminCommunityOverview();
+      res.json({ overview });
     })
   );
 

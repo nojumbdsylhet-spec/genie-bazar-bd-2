@@ -13,7 +13,12 @@ import { PromoVideoSection } from './components/PromoVideoSection.tsx';
 import { TrackOrderView } from './components/TrackOrderView.tsx';
 import { AdminAuthView } from './components/admin/AdminAuthView.tsx';
 import { AdminDashboard } from './components/admin/AdminDashboard.tsx';
+import { DailyNewsView } from './components/features/DailyNewsView.tsx';
+import { DailyQuizView } from './components/features/DailyQuizView.tsx';
+import { PuzzleZoneView } from './components/features/PuzzleZoneView.tsx';
+import { WeatherUpdateView } from './components/features/WeatherUpdateView.tsx';
 import { GamingZoneView } from './components/gaming/GamingZoneView.tsx';
+import { PrayerTimesView } from './components/PrayerTimesView.tsx';
 import {
   postGamePlay,
   postHeartbeat,
@@ -23,10 +28,19 @@ import {
 import { isSafeHttpOrLocalUrl } from './lib/format.ts';
 import type {
   CartItem,
+  CommunityFeatureFlags,
   Product,
   PublicAnalyticsSummary,
   StorefrontPayload,
 } from './types.ts';
+
+const DEFAULT_FEATURE_FLAGS: CommunityFeatureFlags = {
+  prayer_times_enabled: true,
+  daily_quiz_enabled: true,
+  weather_update_enabled: true,
+  puzzle_zone_enabled: true,
+  daily_news_enabled: true,
+};
 
 const CART_STORAGE_KEY = 'geniebazar_cart_v1';
 
@@ -35,11 +49,24 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
 
+  const [featureFlags, setFeatureFlags] =
+    useState<CommunityFeatureFlags>(DEFAULT_FEATURE_FLAGS);
+
   const [activeView, setActiveView] = useState<ActiveView>(() => {
     if (typeof window === 'undefined') return 'home';
     const params = new URLSearchParams(window.location.search);
     const v = params.get('view');
-    if (v === 'gaming' || v === 'track' || v === 'checkout' || v === 'admin') {
+    if (
+      v === 'gaming' ||
+      v === 'prayer' ||
+      v === 'quiz' ||
+      v === 'weather' ||
+      v === 'puzzle' ||
+      v === 'news' ||
+      v === 'track' ||
+      v === 'checkout' ||
+      v === 'admin'
+    ) {
       return v;
     }
     return 'home';
@@ -95,6 +122,26 @@ export default function App() {
     }
   }, [cart]);
 
+  const updateAnalyticsIfChanged = useCallback((next?: PublicAnalyticsSummary | null) => {
+    if (!next) return;
+    setAnalyticsSummary((prev) => {
+      if (
+        prev &&
+        prev.online_visitors === next.online_visitors &&
+        prev.total_unique_visitors === next.total_unique_visitors &&
+        prev.today_visitors === next.today_visitors &&
+        prev.weekly_visitors === next.weekly_visitors &&
+        prev.monthly_visitors === next.monthly_visitors &&
+        prev.total_page_views === next.total_page_views &&
+        prev.today_page_views === next.today_page_views &&
+        prev.total_game_plays === next.total_game_plays
+      ) {
+        return prev;
+      }
+      return next;
+    });
+  }, []);
+
   // Real-time visitor presence, SSE live stream (with serverless polling fallback)
   useEffect(() => {
     let pollTimer: number | null = null;
@@ -105,7 +152,7 @@ export default function App() {
         const res = await fetch('/api/analytics/public');
         if (res.ok) {
           const data = (await res.json()) as { summary?: PublicAnalyticsSummary };
-          if (data.summary) setAnalyticsSummary(data.summary);
+          if (data.summary) updateAnalyticsIfChanged(data.summary);
         }
       } catch {
         // ignore transient network errors
@@ -128,7 +175,7 @@ export default function App() {
       source.addEventListener('summary', (evt) => {
         try {
           const next = JSON.parse((evt as MessageEvent).data) as PublicAnalyticsSummary;
-          setAnalyticsSummary(next);
+          updateAnalyticsIfChanged(next);
         } catch {
           // ignore malformed stream payload
         }
@@ -149,7 +196,7 @@ export default function App() {
           currentGame: trackingRef.current.game,
           isOnline: true,
         }).then((s) => {
-          if (s) setAnalyticsSummary(s);
+          if (s) updateAnalyticsIfChanged(s);
         });
       }
     }, 20000);
@@ -161,7 +208,7 @@ export default function App() {
           currentGame: trackingRef.current.game,
           isOnline: true,
         }).then((s) => {
-          if (s) setAnalyticsSummary(s);
+          if (s) updateAnalyticsIfChanged(s);
         });
       } else {
         sendOfflineBeacon(trackingRef.current.view, trackingRef.current.game);
@@ -182,7 +229,7 @@ export default function App() {
       document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('pagehide', handlePageHide);
     };
-  }, []);
+  }, [updateAnalyticsIfChanged]);
 
   // Track page view transitions across storefront, product pages, Gaming Zone, checkout, track & admin
   useEffect(() => {
@@ -194,9 +241,9 @@ export default function App() {
         : '';
 
     postPageView(activeView, detail).then((s) => {
-      if (s) setAnalyticsSummary(s);
+      if (s) updateAnalyticsIfChanged(s);
     });
-  }, [activeView, selectedProductId]);
+  }, [activeView, selectedProductId, updateAnalyticsIfChanged]);
 
   // Keep server aware of which HTML5 game is currently active
   useEffect(() => {
@@ -206,9 +253,9 @@ export default function App() {
       currentGame: activeGameName,
       isOnline: true,
     }).then((s) => {
-      if (s) setAnalyticsSummary(s);
+      if (s) updateAnalyticsIfChanged(s);
     });
-  }, [activeGameName, activeView]);
+  }, [activeGameName, activeView, updateAnalyticsIfChanged]);
 
   const handleGameComplete = useCallback(
     (gameId: string, score: number, durationSeconds: number, completed: boolean) => {
@@ -218,10 +265,10 @@ export default function App() {
         durationSeconds,
         completed,
       }).then((s) => {
-        if (s) setAnalyticsSummary(s);
+        if (s) updateAnalyticsIfChanged(s);
       });
     },
-    []
+    [updateAnalyticsIfChanged]
   );
 
   const fetchStorefront = useCallback(async () => {
@@ -254,9 +301,22 @@ export default function App() {
     }
   }, []);
 
+  const fetchFeatureFlags = useCallback(async () => {
+    try {
+      const res = await fetch('/api/features/flags');
+      if (res.ok) {
+        const data = (await res.json()) as { flags?: CommunityFeatureFlags };
+        if (data.flags) setFeatureFlags(data.flags);
+      }
+    } catch {
+      // keep current feature flags if unreachable
+    }
+  }, []);
+
   useEffect(() => {
     fetchStorefront();
-  }, [fetchStorefront]);
+    fetchFeatureFlags();
+  }, [fetchStorefront, fetchFeatureFlags]);
 
   // Sync cart items with latest product stock/price when storefront reloads
   useEffect(() => {
@@ -275,23 +335,49 @@ export default function App() {
     );
   }, [storefront]);
 
-  const handleNavigate = (view: ActiveView, sectionId?: string) => {
-    setActiveView(view);
-    if (view !== 'gaming') {
-      setInitialGameId(null);
-      if (typeof window !== 'undefined' && window.location.search) {
-        window.history.replaceState(null, '', window.location.pathname);
+  const handleNavigate = useCallback(
+    (view: ActiveView, sectionId?: string) => {
+      setActiveView(view);
+      if (view === 'gaming') {
+        fetchStorefront();
+      } else {
+        setInitialGameId(null);
+        if (typeof window !== 'undefined' && window.location.search) {
+          window.history.replaceState(null, '', window.location.pathname);
+        }
       }
-    }
-    if (sectionId) {
-      window.setTimeout(() => {
-        const el = document.getElementById(sectionId);
-        if (el) el.scrollIntoView({ behavior: 'smooth' });
-      }, 60);
-    } else {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  };
+      if (sectionId) {
+        window.setTimeout(() => {
+          const el = document.getElementById(sectionId);
+          if (el) el.scrollIntoView({ behavior: 'smooth' });
+        }, 60);
+      } else {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    },
+    [fetchStorefront]
+  );
+
+  const handleAdminLogout = useCallback(() => {
+    setAdminToken('');
+    setAdminEmail('');
+  }, []);
+
+  const handleTokenRotated = useCallback((nextToken: string) => {
+    setAdminToken(nextToken);
+  }, []);
+
+  const handleAdminBackToStore = useCallback(() => {
+    handleNavigate('home');
+  }, [handleNavigate]);
+
+  const handlePatchStorefront = useCallback((patch: Partial<StorefrontPayload>) => {
+    setStorefront((prev) => (prev ? { ...prev, ...patch } : prev));
+  }, []);
+
+  const handleFeatureFlagsUpdated = useCallback((nextFlags: CommunityFeatureFlags) => {
+    setFeatureFlags(nextFlags);
+  }, []);
 
   // Logo Click Rule:
   // - If on any other page: navigate to homepage
@@ -436,18 +522,12 @@ export default function App() {
       <AdminDashboard
         token={adminToken}
         adminEmail={adminEmail}
-        onLogout={() => {
-          setAdminToken('');
-          setAdminEmail('');
-        }}
-        onTokenRotated={(nextToken) => setAdminToken(nextToken)}
-        onBackToStore={() => {
-          handleNavigate('home');
-        }}
+        onLogout={handleAdminLogout}
+        onTokenRotated={handleTokenRotated}
+        onBackToStore={handleAdminBackToStore}
         onRefreshStorefront={fetchStorefront}
-        onPatchStorefront={(patch) =>
-          setStorefront((prev) => (prev ? { ...prev, ...patch } : prev))
-        }
+        onPatchStorefront={handlePatchStorefront}
+        onFeatureFlagsUpdated={handleFeatureFlagsUpdated}
       />
     );
   }
@@ -492,6 +572,7 @@ export default function App() {
       {/* 2 & 3. Header + Navigation Menu */}
       <Header
         settings={storefront.settings}
+        featureFlags={featureFlags}
         activeView={activeView}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
@@ -594,8 +675,41 @@ export default function App() {
             analyticsSummary={analyticsSummary}
             initialGameId={initialGameId}
             siteName={storefront.settings.site_name}
+            gamingZoneLocked={storefront.settings.gaming_zone_locked}
             onActiveGameChange={setActiveGameName}
             onGameComplete={handleGameComplete}
+            onBackToStore={() => handleNavigate('home', 'featured-products')}
+          />
+        ) : null}
+
+        {activeView === 'prayer' ? (
+          <PrayerTimesView
+            enabled={featureFlags.prayer_times_enabled}
+            onBackToStore={() => handleNavigate('home', 'featured-products')}
+          />
+        ) : null}
+
+        {activeView === 'quiz' ? (
+          <DailyQuizView
+            onBackToStore={() => handleNavigate('home', 'featured-products')}
+          />
+        ) : null}
+
+        {activeView === 'weather' ? (
+          <WeatherUpdateView
+            enabled={featureFlags.weather_update_enabled}
+            onBackToStore={() => handleNavigate('home', 'featured-products')}
+          />
+        ) : null}
+
+        {activeView === 'puzzle' ? (
+          <PuzzleZoneView
+            onBackToStore={() => handleNavigate('home', 'featured-products')}
+          />
+        ) : null}
+
+        {activeView === 'news' ? (
+          <DailyNewsView
             onBackToStore={() => handleNavigate('home', 'featured-products')}
           />
         ) : null}

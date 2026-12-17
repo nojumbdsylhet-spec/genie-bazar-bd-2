@@ -1,7 +1,6 @@
 import {
   ArrowLeft,
   CheckCircle2,
-  Clock,
   Gamepad2,
   KeyRound,
   Loader2,
@@ -26,21 +25,22 @@ import {
   type PublicAnalyticsSummary,
 } from '../../types.ts';
 import { GameShareBar } from './GameShareBar.tsx';
+import { ArrowPuzzleGame } from './games/ArrowPuzzleGame.tsx';
+import { CookingFeverGame } from './games/CookingFeverGame.tsx';
 import { DinoSurvivorGame } from './games/DinoSurvivorGame.tsx';
+import { LudoKingGame } from './games/LudoKingGame.tsx';
 import { PerfectLandingGame } from './games/PerfectLandingGame.tsx';
 import { RealBusDrivingGame } from './games/RealBusDrivingGame.tsx';
 import { SnakeIoGame } from './games/SnakeIoGame.tsx';
+import { VlinderDressUpGame } from './games/VlinderDressUpGame.tsx';
+import { WordSearchGame } from './games/WordSearchGame.tsx';
 
 const BEST_SCORES_KEY = 'geniebazar_game_bests_v1';
 const GAMING_ACCESS_KEY = 'geniebazar_gaming_access_v1';
 
-const TRIAL_DURATION_SECONDS = 30 * 60; // 30 minutes free trial on Day 1
-const DAY_ONE_WINDOW_MS = 24 * 60 * 60 * 1000;
 const UNLOCK_DURATION_MS = 3 * 24 * 60 * 60 * 1000; // 3 days after Order ID unlock
 
 interface LocalGamingAccess {
-  trialSecondsUsed: number;
-  trialStartedAt: number | null;
   unlockedOrderCode: string;
   unlockedAt: number | null;
   unlockExpiresAt: number | null;
@@ -48,8 +48,6 @@ interface LocalGamingAccess {
 }
 
 const DEFAULT_ACCESS: LocalGamingAccess = {
-  trialSecondsUsed: 0,
-  trialStartedAt: null,
   unlockedOrderCode: '',
   unlockedAt: null,
   unlockExpiresAt: null,
@@ -62,9 +60,6 @@ function readLocalAccess(): LocalGamingAccess {
     if (!raw) return DEFAULT_ACCESS;
     const parsed = JSON.parse(raw) as Partial<LocalGamingAccess>;
     return {
-      trialSecondsUsed: Math.max(0, Number(parsed.trialSecondsUsed) || 0),
-      trialStartedAt:
-        typeof parsed.trialStartedAt === 'number' ? parsed.trialStartedAt : null,
       unlockedOrderCode:
         typeof parsed.unlockedOrderCode === 'string'
           ? parsed.unlockedOrderCode
@@ -92,13 +87,6 @@ function saveLocalAccess(next: LocalGamingAccess): void {
   }
 }
 
-function formatMMSS(seconds: number): string {
-  const s = Math.max(0, Math.floor(seconds));
-  const mins = Math.floor(s / 60);
-  const rem = s % 60;
-  return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
-}
-
 function formatRemainingDays(ms: number): string {
   const clamped = Math.max(0, ms);
   const totalMinutes = Math.floor(clamped / 60000);
@@ -114,6 +102,7 @@ interface GamingZoneViewProps {
   analyticsSummary: PublicAnalyticsSummary | null;
   initialGameId?: string | null;
   siteName?: string;
+  gamingZoneLocked?: boolean;
   onActiveGameChange: (gameName: string) => void;
   onGameComplete: (
     gameId: string,
@@ -129,6 +118,10 @@ const GENRE_ACCENTS: Record<string, string> = {
   Driving: 'bg-amber-400/20 text-amber-900 border-amber-500/30',
   Flight: 'bg-sky-500/15 text-sky-900 border-sky-500/25',
   Survival: 'bg-lime-500/20 text-lime-900 border-lime-600/25',
+  Board: 'bg-rose-500/15 text-rose-900 border-rose-500/25',
+  Puzzle: 'bg-violet-500/15 text-violet-900 border-violet-500/25',
+  Word: 'bg-teal-500/15 text-teal-900 border-teal-500/25',
+  Fashion: 'bg-pink-500/15 text-pink-900 border-pink-500/25',
 };
 
 function GameArtwork({ gameId }: { gameId: string }) {
@@ -201,6 +194,91 @@ function GameArtwork({ gameId }: { gameId: string }) {
           </g>
         </svg>
       );
+    case 'ludo-king':
+      return (
+        <svg viewBox="0 0 160 90" className="w-full h-full" aria-hidden="true">
+          <rect width="160" height="90" fill="#064E3B" />
+          <rect x="44" y="9" width="72" height="72" rx="6" fill="#FFFFFF" stroke="#FFD43B" strokeWidth="2.5" />
+          <rect x="48" y="13" width="26" height="26" rx="3" fill="#E11D48" />
+          <rect x="86" y="13" width="26" height="26" rx="3" fill="#F59E0B" />
+          <rect x="48" y="51" width="26" height="26" rx="3" fill="#008A2E" />
+          <rect x="86" y="51" width="26" height="26" rx="3" fill="#0284C7" />
+          <polygon points="74,39 86,39 80,45" fill="#F59E0B" />
+          <polygon points="74,51 86,51 80,45" fill="#008A2E" />
+          <polygon points="74,39 74,51 80,45" fill="#E11D48" />
+          <polygon points="86,39 86,51 80,45" fill="#0284C7" />
+          <circle cx="61" cy="26" r="5" fill="#FFFFFF" />
+          <circle cx="99" cy="64" r="5" fill="#FFFFFF" />
+        </svg>
+      );
+    case 'arrow-puzzle':
+      return (
+        <svg viewBox="0 0 160 90" className="w-full h-full" aria-hidden="true">
+          <rect width="160" height="90" fill="#F0FDF4" />
+          <rect x="34" y="14" width="26" height="26" rx="6" fill="#008A2E" />
+          <rect x="67" y="14" width="26" height="26" rx="6" fill="#F59E0B" />
+          <rect x="100" y="14" width="26" height="26" rx="6" fill="#0284C7" />
+          <rect x="34" y="47" width="26" height="26" rx="6" fill="#E11D48" />
+          <rect x="67" y="47" width="26" height="26" rx="6" fill="#7C3AED" />
+          <rect x="100" y="47" width="26" height="26" rx="6" fill="#10B981" />
+          <path d="M41 27 H53 M49 22 L54 27 L49 32" stroke="#FFFFFF" strokeWidth="2.5" fill="none" strokeLinecap="round" />
+          <path d="M80 33 V21 M75 25 L80 20 L85 25" stroke="#FFFFFF" strokeWidth="2.5" fill="none" strokeLinecap="round" />
+          <path d="M119 60 H107 M111 55 L106 60 L111 65" stroke="#FFFFFF" strokeWidth="2.5" fill="none" strokeLinecap="round" />
+        </svg>
+      );
+    case 'cooking-fever':
+      return (
+        <svg viewBox="0 0 160 90" className="w-full h-full" aria-hidden="true">
+          <defs>
+            <linearGradient id="cookBg" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#7C2D12" />
+              <stop offset="100%" stopColor="#D97706" />
+            </linearGradient>
+          </defs>
+          <rect width="160" height="90" fill="url(#cookBg)" />
+          <rect x="16" y="54" width="128" height="26" rx="6" fill="#FEF3C7" />
+          <ellipse cx="52" cy="48" rx="18" ry="6" fill="#F59E0B" />
+          <rect x="36" y="40" width="32" height="7" rx="3" fill="#78350F" />
+          <path d="M34 40 Q52 24 70 40 Z" fill="#FBBF24" />
+          <rect x="96" y="28" width="20" height="26" rx="3" fill="#EF4444" />
+          <rect x="98" y="18" width="4" height="12" fill="#FDE047" />
+          <rect x="104" y="15" width="4" height="15" fill="#FDE047" />
+          <rect x="110" y="19" width="4" height="11" fill="#FDE047" />
+        </svg>
+      );
+    case 'word-search':
+      return (
+        <svg viewBox="0 0 160 90" className="w-full h-full" aria-hidden="true">
+          <rect width="160" height="90" fill="#042F2E" />
+          <rect x="24" y="14" width="112" height="62" rx="8" fill="#FFFFFF" />
+          <rect x="32" y="24" width="70" height="16" rx="8" fill="#10B981" />
+          <rect x="54" y="48" width="66" height="16" rx="8" fill="#FFD43B" />
+          <text x="41" y="36" fill="#FFFFFF" fontSize="11" fontWeight="bold" fontFamily="sans-serif">
+            G E N I E
+          </text>
+          <text x="63" y="60" fill="#003B24" fontSize="11" fontWeight="bold" fontFamily="sans-serif">
+            B A Z A R
+          </text>
+        </svg>
+      );
+    case 'vlinder-dressup':
+      return (
+        <svg viewBox="0 0 160 90" className="w-full h-full" aria-hidden="true">
+          <defs>
+            <linearGradient id="dollBg" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#831843" />
+              <stop offset="100%" stopColor="#6D28D9" />
+            </linearGradient>
+          </defs>
+          <rect width="160" height="90" fill="url(#dollBg)" />
+          <ellipse cx="62" cy="52" rx="18" ry="12" transform="rotate(-20 62 52)" fill="#FBCFE8" />
+          <ellipse cx="98" cy="52" rx="18" ry="12" transform="rotate(20 98 52)" fill="#FBCFE8" />
+          <path d="M68 50 L92 50 L102 82 L58 82 Z" fill="#10B981" stroke="#FFD43B" strokeWidth="2" />
+          <circle cx="80" cy="34" r="15" fill="#FDE68A" />
+          <path d="M65 33 Q80 14 95 33 Z" fill="#1E293B" />
+          <polygon points="71,20 75,11 80,17 85,11 89,20" fill="#FFD43B" />
+        </svg>
+      );
     default:
       return (
         <svg viewBox="0 0 160 90" className="w-full h-full" aria-hidden="true">
@@ -226,6 +304,7 @@ export function GamingZoneView({
   analyticsSummary,
   initialGameId,
   siteName,
+  gamingZoneLocked = false,
   onActiveGameChange,
   onGameComplete,
   onBackToStore,
@@ -260,7 +339,7 @@ export function GamingZoneView({
     return {};
   });
 
-  // Compute lock & remaining pass state
+  // Compute lock & remaining pass state driven by Admin gamingZoneLocked setting
   const isPassActive = Boolean(
     access.unlockedOrderCode &&
       access.unlockExpiresAt !== null &&
@@ -269,15 +348,9 @@ export function GamingZoneView({
   const passRemainingMs =
     isPassActive && access.unlockExpiresAt ? access.unlockExpiresAt - nowMs : 0;
 
-  const isDayOneExpired = Boolean(
-    access.trialStartedAt !== null &&
-      nowMs - access.trialStartedAt >= DAY_ONE_WINDOW_MS
-  );
-  const trialSecondsRemaining = isDayOneExpired
-    ? 0
-    : Math.max(0, TRIAL_DURATION_SECONDS - access.trialSecondsUsed);
-
-  const isLocked = !isPassActive && trialSecondsRemaining <= 0;
+  // When Admin sets Gaming Zone to Unlocked (gamingZoneLocked === false), everyone plays freely!
+  // When Admin sets Gaming Zone to Locked (gamingZoneLocked === true), users MUST unlock with a valid Ordered Product / Order ID.
+  const isLocked = Boolean(gamingZoneLocked && !isPassActive);
 
   // Archive expired order code into usedOrderCodes so an expired ID requires a new product order
   useEffect(() => {
@@ -309,34 +382,6 @@ export function GamingZoneView({
     const timer = window.setInterval(() => setNowMs(Date.now()), 30000);
     return () => window.clearInterval(timer);
   }, []);
-
-  // Tick 30-minute trial timer every second ONLY while a game is open & not unlocked
-  useEffect(() => {
-    if (!selectedGameId || isPassActive || isLocked) return;
-
-    setAccess((prev) => {
-      if (prev.trialStartedAt !== null) return prev;
-      const updated = { ...prev, trialStartedAt: Date.now() };
-      saveLocalAccess(updated);
-      return updated;
-    });
-
-    const interval = window.setInterval(() => {
-      setNowMs(Date.now());
-      setAccess((prev) => {
-        const nextUsed = Math.min(TRIAL_DURATION_SECONDS, prev.trialSecondsUsed + 1);
-        const updated: LocalGamingAccess = {
-          ...prev,
-          trialStartedAt: prev.trialStartedAt ?? Date.now(),
-          trialSecondsUsed: nextUsed,
-        };
-        saveLocalAccess(updated);
-        return updated;
-      });
-    }, 1000);
-
-    return () => window.clearInterval(interval);
-  }, [selectedGameId, isPassActive, isLocked]);
 
   useEffect(() => {
     if (isLocked && selectedGameId) {
@@ -492,29 +537,31 @@ export function GamingZoneView({
               <span>GENIE BAZAR Gaming Zone</span>
             </h1>
             <p className="text-xs sm:text-sm text-white/85 leading-relaxed">
-              Play 30 minutes free on Day 1 directly inside GENIE BAZAR. When time expires, enter your ordered product&apos;s Order ID to unlock 3 extra days locally!
+              {gamingZoneLocked
+                ? 'Gaming Zone is currently locked by Admin. Order any product from GENIE BAZAR and enter your Order ID to unlock all 9 games locally for 3 days!'
+                : 'All 9 in-site arcade, board, puzzle & dress-up games are unlocked and free to play directly inside GENIE BAZAR!'}
             </p>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3 shrink-0">
             <div className="rounded-xl bg-white/12 backdrop-blur-sm border border-white/15 px-3 py-2.5 sm:px-4 sm:py-3">
               <span className="text-[10px] sm:text-[11px] text-white/75 block">
-                {isPassActive ? 'Unlocked (Local)' : 'Day 1 Trial'}
+                {!gamingZoneLocked
+                  ? 'Zone Status'
+                  : isPassActive
+                  ? 'Unlocked (Local)'
+                  : 'Order ID Lock'}
               </span>
               <span
                 className={`font-mono-num text-sm sm:text-base font-bold mt-0.5 block ${
-                  isPassActive
-                    ? 'text-[#4ADE80]'
-                    : isLocked
-                    ? 'text-rose-300'
-                    : 'text-[#FFD43B]'
+                  !gamingZoneLocked || isPassActive ? 'text-[#4ADE80]' : 'text-rose-300'
                 }`}
               >
-                {isPassActive
+                {!gamingZoneLocked
+                  ? 'Unlocked'
+                  : isPassActive
                   ? formatRemainingDays(passRemainingMs)
-                  : isLocked
-                  ? 'Locked'
-                  : formatMMSS(trialSecondsRemaining)}
+                  : 'Locked'}
               </span>
             </div>
             <div className="rounded-xl bg-white/12 backdrop-blur-sm border border-white/15 px-3 py-2.5 sm:px-4 sm:py-3">
@@ -541,7 +588,14 @@ export function GamingZoneView({
         {/* Local Access Status Strip */}
         <div className="mt-5 pt-4 border-t border-white/15 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-xs sm:text-sm">
-            {isPassActive ? (
+            {!gamingZoneLocked ? (
+              <>
+                <Unlock className="w-4 h-4 text-[#4ADE80] shrink-0" />
+                <span>
+                  All <strong>{GAMING_ZONE_GAMES.length} Games Unlocked</strong> · Free Access Open Now!
+                </span>
+              </>
+            ) : isPassActive ? (
               <>
                 <Unlock className="w-4 h-4 text-[#4ADE80] shrink-0" />
                 <span>
@@ -552,22 +606,11 @@ export function GamingZoneView({
                   ({formatRemainingDays(passRemainingMs)})
                 </span>
               </>
-            ) : isLocked ? (
+            ) : (
               <>
                 <Lock className="w-4 h-4 text-rose-300 shrink-0" />
                 <span className="text-rose-200 font-medium">
-                  Locked after 30m limit. Order a product &amp; enter your Order ID to unlock 3 days.
-                </span>
-              </>
-            ) : (
-              <>
-                <Clock className="w-4 h-4 text-[#FFD43B] shrink-0" />
-                <span>
-                  Free Day 1 Trial:{' '}
-                  <strong className="font-mono-num text-[#FFD43B]">
-                    {formatMMSS(trialSecondsRemaining)}
-                  </strong>{' '}
-                  left before Order ID lock
+                  Locked · Order a product in the shop &amp; enter your Order ID to unlock for 3 days.
                 </span>
               </>
             )}
@@ -584,7 +627,11 @@ export function GamingZoneView({
           >
             <KeyRound className="w-3.5 h-3.5" />
             <span>
-              {isPassActive ? 'Local Pass Info' : 'Unlock with Order ID'}
+              {isPassActive
+                ? 'Local Pass Info'
+                : gamingZoneLocked
+                ? 'Unlock with Order ID'
+                : 'Save Order ID'}
             </span>
           </button>
         </div>
@@ -705,10 +752,10 @@ export function GamingZoneView({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              {!isPassActive ? (
-                <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#FFD43B]/35 text-[#003B24] font-mono-num text-xs font-bold">
-                  <Clock className="w-3.5 h-3.5" />
-                  <span>{formatMMSS(trialSecondsRemaining)}</span>
+              {gamingZoneLocked && isPassActive ? (
+                <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#EAF7E8] text-[#008A2E] font-mono-num text-xs font-bold">
+                  <Unlock className="w-3.5 h-3.5" />
+                  <span>{formatRemainingDays(passRemainingMs)}</span>
                 </span>
               ) : null}
               <button
@@ -791,6 +838,61 @@ export function GamingZoneView({
                 onGameStart={() => handleGameStart(activeGame)}
                 onGameEnd={(score, dur, done) =>
                   handleGameFinish('dino-survivor', score, dur, done)
+                }
+              />
+            ) : null}
+            {activeGame.id === 'ludo-king' ? (
+              <LudoKingGame
+                muted={muted}
+                bestScore={bestScores['ludo-king'] || 0}
+                locked={isLocked}
+                onGameStart={() => handleGameStart(activeGame)}
+                onGameEnd={(score, dur, done) =>
+                  handleGameFinish('ludo-king', score, dur, done)
+                }
+              />
+            ) : null}
+            {activeGame.id === 'arrow-puzzle' ? (
+              <ArrowPuzzleGame
+                muted={muted}
+                bestScore={bestScores['arrow-puzzle'] || 0}
+                locked={isLocked}
+                onGameStart={() => handleGameStart(activeGame)}
+                onGameEnd={(score, dur, done) =>
+                  handleGameFinish('arrow-puzzle', score, dur, done)
+                }
+              />
+            ) : null}
+            {activeGame.id === 'cooking-fever' ? (
+              <CookingFeverGame
+                muted={muted}
+                bestScore={bestScores['cooking-fever'] || 0}
+                locked={isLocked}
+                onGameStart={() => handleGameStart(activeGame)}
+                onGameEnd={(score, dur, done) =>
+                  handleGameFinish('cooking-fever', score, dur, done)
+                }
+              />
+            ) : null}
+            {activeGame.id === 'word-search' ? (
+              <WordSearchGame
+                muted={muted}
+                bestScore={bestScores['word-search'] || 0}
+                locked={isLocked}
+                onGameStart={() => handleGameStart(activeGame)}
+                onGameEnd={(score, dur, done) =>
+                  handleGameFinish('word-search', score, dur, done)
+                }
+              />
+            ) : null}
+            {activeGame.id === 'vlinder-dressup' ? (
+              <VlinderDressUpGame
+                muted={muted}
+                bestScore={bestScores['vlinder-dressup'] || 0}
+                locked={isLocked}
+                onGameStart={() => handleGameStart(activeGame)}
+                onGameEnd={(score, dur, done) =>
+                  handleGameFinish('vlinder-dressup', score, dur, done)
                 }
               />
             ) : null}

@@ -117,71 +117,104 @@ export function HeroAndCategories({
         </aside>
 
         {/* Main Hero Slider */}
-        <div
-          className="relative rounded-xl overflow-hidden bg-[#003B24] min-h-[340px] sm:min-h-[410px] lg:min-h-[460px]"
-          onMouseEnter={() => setIsPaused(true)}
-          onMouseLeave={() => setIsPaused(false)}
-        >
-          {slideCount === 0 ? (
-            <div className="w-full h-full flex flex-col items-center justify-center p-8 sm:p-10 text-center text-white">
-              <h1 className="font-display text-2xl sm:text-4xl font-bold mb-3">
-                Welcome to GENIE BAZAR
-              </h1>
-              <p className="text-white/80 max-w-lg text-sm sm:text-base">
-                Add hero slides from the Admin Dashboard to showcase featured collections here.
-              </p>
-            </div>
-          ) : (
-            <>
-              {heroSlides.map((slide, idx) => {
-                const isActive = idx === safeIndex;
-                return (
-                  <div
-                    key={slide.id}
-                    aria-hidden={!isActive}
-                    className={`absolute inset-0 transition-all duration-700 ease-out ${
-                      isActive
-                        ? 'opacity-100 translate-x-0 z-10 pointer-events-auto'
-                        : 'opacity-0 translate-x-4 z-0 pointer-events-none'
-                    }`}
-                  >
-                    <ResilientImage
-                      src={slide.image_url}
-                      alt={slide.title}
-                      className="w-full h-full object-cover"
-                      fallbackLabel={slide.title}
-                    />
-                    <div
-                      className="absolute inset-0 bg-gradient-to-r from-[#003B24]/92 via-[#003B24]/65 to-[#003B24]/20 sm:to-transparent"
-                      aria-hidden="true"
-                    />
-                    <div className="absolute inset-0 flex items-center px-5 pt-6 pb-16 sm:px-14 sm:py-10 lg:px-16 lg:py-14">
-                      <div className="max-w-xl text-white">
-                        <h1 className="font-display text-2xl sm:text-4xl lg:text-[44px] font-bold leading-[1.15] tracking-tight text-balance mb-2.5 sm:mb-4">
-                          {slide.title}
-                        </h1>
-                        {slide.description ? (
-                          <p className="text-xs sm:text-base text-white/90 leading-relaxed mb-5 sm:mb-6 max-w-lg line-clamp-3 sm:line-clamp-none">
-                            {slide.description}
-                          </p>
-                        ) : null}
-                        {slide.button_text &&
-                        slide.button_link &&
-                        isSafeHttpOrLocalUrl(slide.button_link) ? (
+        {(() => {
+          const allGraphicOnly =
+            slideCount > 0 &&
+            heroSlides.every(
+              (s) => !s.description?.trim() && !s.button_text?.trim()
+            );
+
+          return (
+            <div
+              className={`relative rounded-xl overflow-hidden bg-[#003B24] ${
+                allGraphicOnly
+                  ? 'w-full aspect-[21/9.5] min-h-[170px] sm:min-h-[260px] lg:min-h-[360px]'
+                  : 'min-h-[340px] sm:min-h-[410px] lg:min-h-[460px]'
+              }`}
+              onMouseEnter={() => setIsPaused(true)}
+              onMouseLeave={() => setIsPaused(false)}
+            >
+              {slideCount === 0 ? (
+                <div className="w-full h-full flex flex-col items-center justify-center p-8 sm:p-10 text-center text-white">
+                  <h1 className="font-display text-2xl sm:text-4xl font-bold mb-3">
+                    Welcome to GENIE BAZAR
+                  </h1>
+                  <p className="text-white/80 max-w-lg text-sm sm:text-base">
+                    Add hero slides from the Admin Dashboard to showcase featured collections here.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  {heroSlides.map((slide, idx) => {
+                    const isActive = idx === safeIndex;
+                    const hasOverlayContent = Boolean(
+                      slide.description?.trim() || slide.button_text?.trim()
+                    );
+                    const hasSafeLink =
+                      Boolean(slide.button_link) &&
+                      isSafeHttpOrLocalUrl(slide.button_link);
+
+                    return (
+                      <div
+                        key={slide.id}
+                        aria-hidden={!isActive}
+                        className={`absolute inset-0 transition-all duration-700 ease-out ${
+                          isActive
+                            ? 'opacity-100 translate-x-0 z-10 pointer-events-auto'
+                            : 'opacity-0 translate-x-4 z-0 pointer-events-none'
+                        }`}
+                      >
+                        <ResilientImage
+                          src={slide.image_url}
+                          alt={slide.title}
+                          className={`w-full h-full ${
+                            hasOverlayContent
+                              ? 'object-cover'
+                              : 'object-contain bg-[#003B24]'
+                          }`}
+                          fallbackLabel={slide.title}
+                        />
+
+                        {hasOverlayContent ? (
+                          <>
+                            <div
+                              className="absolute inset-0 bg-gradient-to-r from-[#003B24]/92 via-[#003B24]/65 to-[#003B24]/20 sm:to-transparent"
+                              aria-hidden="true"
+                            />
+                            <div className="absolute inset-0 flex items-center px-5 pt-6 pb-16 sm:px-14 sm:py-10 lg:px-16 lg:py-14">
+                              <div className="max-w-xl text-white">
+                                <h1 className="font-display text-2xl sm:text-4xl lg:text-[44px] font-bold leading-[1.15] tracking-tight text-balance mb-2.5 sm:mb-4">
+                                  {slide.title}
+                                </h1>
+                                {slide.description ? (
+                                  <p className="text-xs sm:text-base text-white/90 leading-relaxed mb-5 sm:mb-6 max-w-lg line-clamp-3 sm:line-clamp-none">
+                                    {slide.description}
+                                  </p>
+                                ) : null}
+                                {slide.button_text && hasSafeLink ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => onSlideLink(slide.button_link)}
+                                    className="inline-flex items-center gap-2 px-5 py-2.5 sm:px-6 sm:py-3 rounded-lg bg-[#FFD43B] text-[#003B24] font-semibold text-xs sm:text-sm hover:bg-[#ffe066] transition-colors cursor-pointer"
+                                  >
+                                    <span>{slide.button_text}</span>
+                                    <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                                  </button>
+                                ) : null}
+                              </div>
+                            </div>
+                          </>
+                        ) : hasSafeLink ? (
                           <button
                             type="button"
                             onClick={() => onSlideLink(slide.button_link)}
-                            className="inline-flex items-center gap-2 px-5 py-2.5 sm:px-6 sm:py-3 rounded-lg bg-[#FFD43B] text-[#003B24] font-semibold text-xs sm:text-sm hover:bg-[#ffe066] transition-colors cursor-pointer"
-                          >
-                            <span>{slide.button_text}</span>
-                            <ArrowRight className="w-4 h-4" aria-hidden="true" />
-                          </button>
+                            aria-label={slide.title || 'Open featured banner'}
+                            className="absolute inset-0 w-full h-full cursor-pointer focus-visible:outline-2 focus-visible:outline-[#FFD43B]"
+                          />
                         ) : null}
                       </div>
-                    </div>
-                  </div>
-                );
-              })}
+                    );
+                  })}
 
               {slideCount > 1 ? (
                 <>
@@ -226,6 +259,8 @@ export function HeroAndCategories({
             </>
           )}
         </div>
+          );
+        })()}
       </div>
     </section>
   );

@@ -193,14 +193,14 @@ export function CheckoutView({
                   {formatPrice(order.subtotal, settings.currency_symbol)}
                 </span>
               </div>
-              <div className="flex justify-between text-[#003B24]/75">
-                <span>Delivery Fee</span>
-                <span className="font-mono-num">
-                  {order.delivery_fee === 0
-                    ? 'Free'
-                    : formatPrice(order.delivery_fee, settings.currency_symbol)}
-                </span>
-              </div>
+              {order.delivery_fee > 0 ? (
+                <div className="flex justify-between text-[#003B24]/75">
+                  <span>Delivery Fee</span>
+                  <span className="font-mono-num">
+                    {formatPrice(order.delivery_fee, settings.currency_symbol)}
+                  </span>
+                </div>
+              ) : null}
               <div className="flex justify-between font-bold text-base text-[#003B24] pt-2 border-t border-[#003B24]/10">
                 <span>Total Amount</span>
                 <span className="font-mono-num">
@@ -448,14 +448,14 @@ export function CheckoutView({
                   {formatPrice(subtotal, settings.currency_symbol)}
                 </span>
               </div>
-              <div className="flex justify-between text-[#003B24]/75">
-                <span>Delivery</span>
-                <span className="font-mono-num">
-                  {deliveryFee === 0
-                    ? 'Free'
-                    : formatPrice(deliveryFee, settings.currency_symbol)}
-                </span>
-              </div>
+              {deliveryFee > 0 ? (
+                <div className="flex justify-between text-[#003B24]/75">
+                  <span>Delivery</span>
+                  <span className="font-mono-num">
+                    {formatPrice(deliveryFee, settings.currency_symbol)}
+                  </span>
+                </div>
+              ) : null}
               <div className="flex justify-between font-bold text-base text-[#003B24] pt-2 border-t border-[#003B24]/15">
                 <span>Total</span>
                 <span className="font-mono-num">

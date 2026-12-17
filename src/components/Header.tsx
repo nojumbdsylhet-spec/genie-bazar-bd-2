@@ -1,14 +1,23 @@
 import {
+  BookOpen,
+  Clock,
+  CloudSun,
   Gamepad2,
   Menu,
+  Newspaper,
+  Puzzle,
   Search,
   ShoppingBag,
   User,
   X,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { isSafeHttpOrLocalUrl } from '../lib/format.ts';
-import type { PublicAnalyticsSummary, PublicSettings } from '../types.ts';
+import { formatPrice, isSafeHttpOrLocalUrl } from '../lib/format.ts';
+import type {
+  CommunityFeatureFlags,
+  PublicAnalyticsSummary,
+  PublicSettings,
+} from '../types.ts';
 
 export type ActiveView =
   | 'home'
@@ -16,10 +25,16 @@ export type ActiveView =
   | 'checkout'
   | 'track'
   | 'gaming'
+  | 'prayer'
+  | 'quiz'
+  | 'weather'
+  | 'puzzle'
+  | 'news'
   | 'admin';
 
 interface HeaderProps {
   settings: PublicSettings;
+  featureFlags: CommunityFeatureFlags;
   activeView: ActiveView;
   searchQuery: string;
   onSearchChange: (q: string) => void;
@@ -33,6 +48,7 @@ interface HeaderProps {
 
 export function Header({
   settings,
+  featureFlags,
   activeView,
   searchQuery,
   onSearchChange,
@@ -64,13 +80,12 @@ export function Header({
     <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-[#003B24]/10">
       <div className="max-w-[1360px] mx-auto px-3 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between gap-2 sm:gap-4 h-14 sm:h-16">
-          {/* Logo (navigates and replaces current location with domain home) */}
-          <a
-            href="https://genie-bazar-bd.vercel.app/"
-            onClick={(e) => {
-              e.preventDefault();
+          {/* Logo navigates in-app to homepage */}
+          <button
+            type="button"
+            onClick={() => {
               setMobileMenuOpen(false);
-              window.location.replace('https://genie-bazar-bd.vercel.app/');
+              onLogoClick();
             }}
             className="flex items-center gap-2 text-left min-w-0 shrink group cursor-pointer focus-visible:outline-2 focus-visible:outline-[#008A2E] rounded-md"
             aria-label={`${settings.site_name} home`}
@@ -93,7 +108,7 @@ export function Header({
                 </span>
               </>
             )}
-          </a>
+          </button>
 
           {/* Search Bar (Tablet & Desktop) */}
           <div className="hidden md:flex flex-1 max-w-sm lg:max-w-md mx-2 lg:mx-4">
@@ -199,14 +214,66 @@ export function Header({
             ) : (
               <span />
             )}
-            <button
-              type="button"
-              onClick={() => handleNavClick('gaming')}
-              className="inline-flex items-center gap-1 font-sans font-semibold text-[#008A2E] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Gamepad2 className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Gaming Zone</span>
-            </button>
+            <div className="flex items-center gap-2.5 overflow-x-auto pb-0.5 shrink-0 max-w-[65%]">
+              <button
+                type="button"
+                onClick={() => handleNavClick('gaming')}
+                className="inline-flex items-center gap-1 font-sans font-semibold text-[#008A2E] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Gamepad2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Gaming Zone</span>
+              </button>
+              {featureFlags.prayer_times_enabled ? (
+                <button
+                  type="button"
+                  onClick={() => handleNavClick('prayer')}
+                  className="inline-flex items-center gap-1 font-sans font-semibold text-[#008A2E] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Prayer Times</span>
+                </button>
+              ) : null}
+              {featureFlags.daily_quiz_enabled ? (
+                <button
+                  type="button"
+                  onClick={() => handleNavClick('quiz')}
+                  className="inline-flex items-center gap-1 font-sans font-semibold text-[#008A2E] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Daily Quiz</span>
+                </button>
+              ) : null}
+              {featureFlags.weather_update_enabled ? (
+                <button
+                  type="button"
+                  onClick={() => handleNavClick('weather')}
+                  className="inline-flex items-center gap-1 font-sans font-semibold text-[#008A2E] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <CloudSun className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Weather Update</span>
+                </button>
+              ) : null}
+              {featureFlags.puzzle_zone_enabled ? (
+                <button
+                  type="button"
+                  onClick={() => handleNavClick('puzzle')}
+                  className="inline-flex items-center gap-1 font-sans font-semibold text-[#008A2E] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Puzzle className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Puzzle Zone</span>
+                </button>
+              ) : null}
+              {featureFlags.daily_news_enabled ? (
+                <button
+                  type="button"
+                  onClick={() => handleNavClick('news')}
+                  className="inline-flex items-center gap-1 font-sans font-semibold text-[#008A2E] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Newspaper className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Daily News</span>
+                </button>
+              ) : null}
+            </div>
           </div>
         </div>
       </div>
@@ -217,10 +284,13 @@ export function Header({
         className="hidden md:block bg-[#EAF7E8]/60 border-t border-[#003B24]/10"
       >
         <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 h-11 flex items-center justify-between gap-4">
-          <div className="flex items-center md:gap-4 lg:gap-6 text-[13px] lg:text-sm font-medium text-[#003B24]">
-            <a
-              href="https://genie-bazar-bd.vercel.app/"
-              onClick={() => setMobileMenuOpen(false)}
+          <div className="flex items-center md:gap-4 lg:gap-5 text-[13px] lg:text-sm font-medium text-[#003B24] overflow-x-auto flex-1 min-w-0">
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onLogoClick();
+              }}
               className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
                 activeView === 'home'
                   ? 'border-[#008A2E] text-[#008A2E] font-semibold'
@@ -228,7 +298,7 @@ export function Header({
               }`}
             >
               Home
-            </a>
+            </button>
             <button
               type="button"
               onClick={() => handleNavClick('home', 'featured-products')}
@@ -248,6 +318,76 @@ export function Header({
               <Gamepad2 className="w-4 h-4" aria-hidden="true" />
               <span>Gaming Zone</span>
             </button>
+            {featureFlags.prayer_times_enabled ? (
+              <button
+                type="button"
+                onClick={() => handleNavClick('prayer')}
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
+                  activeView === 'prayer'
+                    ? 'border-[#008A2E] text-[#008A2E] font-semibold'
+                    : 'border-transparent hover:text-[#008A2E]'
+                }`}
+              >
+                <Clock className="w-4 h-4" aria-hidden="true" />
+                <span>Prayer Times</span>
+              </button>
+            ) : null}
+            {featureFlags.daily_quiz_enabled ? (
+              <button
+                type="button"
+                onClick={() => handleNavClick('quiz')}
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
+                  activeView === 'quiz'
+                    ? 'border-[#008A2E] text-[#008A2E] font-semibold'
+                    : 'border-transparent hover:text-[#008A2E]'
+                }`}
+              >
+                <BookOpen className="w-4 h-4" aria-hidden="true" />
+                <span>Daily Quiz</span>
+              </button>
+            ) : null}
+            {featureFlags.weather_update_enabled ? (
+              <button
+                type="button"
+                onClick={() => handleNavClick('weather')}
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
+                  activeView === 'weather'
+                    ? 'border-[#008A2E] text-[#008A2E] font-semibold'
+                    : 'border-transparent hover:text-[#008A2E]'
+                }`}
+              >
+                <CloudSun className="w-4 h-4" aria-hidden="true" />
+                <span>Weather Update</span>
+              </button>
+            ) : null}
+            {featureFlags.puzzle_zone_enabled ? (
+              <button
+                type="button"
+                onClick={() => handleNavClick('puzzle')}
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
+                  activeView === 'puzzle'
+                    ? 'border-[#008A2E] text-[#008A2E] font-semibold'
+                    : 'border-transparent hover:text-[#008A2E]'
+                }`}
+              >
+                <Puzzle className="w-4 h-4" aria-hidden="true" />
+                <span>Puzzle Zone</span>
+              </button>
+            ) : null}
+            {featureFlags.daily_news_enabled ? (
+              <button
+                type="button"
+                onClick={() => handleNavClick('news')}
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
+                  activeView === 'news'
+                    ? 'border-[#008A2E] text-[#008A2E] font-semibold'
+                    : 'border-transparent hover:text-[#008A2E]'
+                }`}
+              >
+                <Newspaper className="w-4 h-4" aria-hidden="true" />
+                <span>Daily News</span>
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={() => handleNavClick('track')}
@@ -293,8 +433,8 @@ export function Header({
               </span>
             ) : null}
             <span className="hidden xl:inline text-[#003B24]/65">
-              Free delivery over {settings.currency_symbol}
-              {settings.free_delivery_threshold.toLocaleString('en-US')}
+              Free delivery over{' '}
+              {formatPrice(settings.free_delivery_threshold, settings.currency_symbol)}
             </span>
           </div>
         </div>
@@ -306,13 +446,16 @@ export function Header({
           aria-label="Mobile navigation"
           className="md:hidden bg-white border-t border-[#003B24]/10 px-4 py-3 space-y-1 shadow-lg"
         >
-          <a
-            href="https://genie-bazar-bd.vercel.app/"
-            onClick={() => setMobileMenuOpen(false)}
+          <button
+            type="button"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              onLogoClick();
+            }}
             className="block w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium text-[#003B24] hover:bg-[#EAF7E8] cursor-pointer"
           >
             Home
-          </a>
+          </button>
           <button
             type="button"
             onClick={() => handleNavClick('home', 'featured-products')}
@@ -328,6 +471,56 @@ export function Header({
             <Gamepad2 className="w-4 h-4" aria-hidden="true" />
             <span>Gaming Zone</span>
           </button>
+          {featureFlags.prayer_times_enabled ? (
+            <button
+              type="button"
+              onClick={() => handleNavClick('prayer')}
+              className="w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium text-[#008A2E] hover:bg-[#EAF7E8] flex items-center gap-2 cursor-pointer"
+            >
+              <Clock className="w-4 h-4" aria-hidden="true" />
+              <span>Prayer Times</span>
+            </button>
+          ) : null}
+          {featureFlags.daily_quiz_enabled ? (
+            <button
+              type="button"
+              onClick={() => handleNavClick('quiz')}
+              className="w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium text-[#008A2E] hover:bg-[#EAF7E8] flex items-center gap-2 cursor-pointer"
+            >
+              <BookOpen className="w-4 h-4" aria-hidden="true" />
+              <span>Daily Quiz</span>
+            </button>
+          ) : null}
+          {featureFlags.weather_update_enabled ? (
+            <button
+              type="button"
+              onClick={() => handleNavClick('weather')}
+              className="w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium text-[#008A2E] hover:bg-[#EAF7E8] flex items-center gap-2 cursor-pointer"
+            >
+              <CloudSun className="w-4 h-4" aria-hidden="true" />
+              <span>Weather Update</span>
+            </button>
+          ) : null}
+          {featureFlags.puzzle_zone_enabled ? (
+            <button
+              type="button"
+              onClick={() => handleNavClick('puzzle')}
+              className="w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium text-[#008A2E] hover:bg-[#EAF7E8] flex items-center gap-2 cursor-pointer"
+            >
+              <Puzzle className="w-4 h-4" aria-hidden="true" />
+              <span>Puzzle Zone</span>
+            </button>
+          ) : null}
+          {featureFlags.daily_news_enabled ? (
+            <button
+              type="button"
+              onClick={() => handleNavClick('news')}
+              className="w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium text-[#008A2E] hover:bg-[#EAF7E8] flex items-center gap-2 cursor-pointer"
+            >
+              <Newspaper className="w-4 h-4" aria-hidden="true" />
+              <span>Daily News</span>
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={() => handleNavClick('track')}

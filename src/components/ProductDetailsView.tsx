@@ -60,12 +60,13 @@ export function ProductDetailsView({
         </button>
 
         <div className="hidden sm:flex items-center gap-2 text-xs text-[#003B24]/65">
-          <a
-            href="https://genie-bazar-bd.vercel.app/"
-            className="hover:text-[#008A2E] transition-colors"
+          <button
+            type="button"
+            onClick={onBack}
+            className="hover:text-[#008A2E] transition-colors cursor-pointer"
           >
             Home
-          </a>
+          </button>
           <span aria-hidden="true">/</span>
           <span>{product.category_name || 'Catalog'}</span>
           <span aria-hidden="true">/</span>
@@ -257,16 +258,23 @@ export function ProductDetailsView({
 
                 <div className="flex items-start gap-2.5 p-3.5 rounded-lg bg-[#EAF7E8]/70 text-xs text-[#003B24]/85">
                   <Truck className="w-4 h-4 text-[#008A2E] shrink-0 mt-0.5" aria-hidden="true" />
-                  <span>
-                    Standard delivery fee{' '}
-                    {formatPrice(settings.delivery_fee, settings.currency_symbol)}.
-                    {settings.free_delivery_threshold > 0
-                      ? ` Free delivery on orders above ${formatPrice(
-                          settings.free_delivery_threshold,
-                          settings.currency_symbol
-                        )}.`
-                      : ''}
-                  </span>
+                  {settings.free_delivery_threshold > 0 &&
+                  product.price * quantity >= settings.free_delivery_threshold ? (
+                    <span>
+                      Free delivery unlocked — no delivery fee will be added for this order.
+                    </span>
+                  ) : (
+                    <span>
+                      Standard delivery fee{' '}
+                      {formatPrice(settings.delivery_fee, settings.currency_symbol)}.
+                      {settings.free_delivery_threshold > 0
+                        ? ` Free delivery on orders above ${formatPrice(
+                            settings.free_delivery_threshold,
+                            settings.currency_symbol
+                          )}.`
+                        : ''}
+                    </span>
+                  )}
                 </div>
               </>
             )}

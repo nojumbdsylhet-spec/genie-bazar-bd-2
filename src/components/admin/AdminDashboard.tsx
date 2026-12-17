@@ -6,9 +6,11 @@ import {
   Box,
   Edit3,
   FolderTree,
+  Gamepad2,
   Image as ImageIcon,
   LayoutDashboard,
   Loader2,
+  Lock,
   LogOut,
   Megaphone,
   Package,
@@ -17,19 +19,22 @@ import {
   Settings,
   Shield,
   ShoppingCart,
+  Sparkles,
   Store,
   Trash2,
+  Unlock,
   Users,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { formatDateTime, formatPrice } from '../../lib/format.ts';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { formatDateTime, formatPrice, safeCurrencySymbol } from '../../lib/format.ts';
 import {
   ORDER_STATUSES,
   type AdminAnalyticsPayload,
   type AdminSettings,
   type AdminStats,
   type Category,
+  type CommunityFeatureFlags,
   type CustomerSummary,
   type HeroSlide,
   type OrderRecord,
@@ -41,6 +46,7 @@ import {
 } from '../../types.ts';
 import { ResilientImage } from '../ResilientImage.tsx';
 import { AdminAnalyticsPanel } from './AdminAnalyticsPanel.tsx';
+import { AdminCommunityPanel } from './AdminCommunityPanel.tsx';
 import { ImageUploadField } from './ImageUploadField.tsx';
 
 interface AdminDashboardProps {
@@ -51,11 +57,13 @@ interface AdminDashboardProps {
   onBackToStore: () => void;
   onRefreshStorefront: () => void;
   onPatchStorefront?: (patch: Partial<StorefrontPayload>) => void;
+  onFeatureFlagsUpdated?: (flags: CommunityFeatureFlags) => void;
 }
 
 type AdminTab =
   | 'overview'
   | 'analytics'
+  | 'features'
   | 'orders'
   | 'products'
   | 'stock'
@@ -74,6 +82,7 @@ export function AdminDashboard({
   onBackToStore,
   onRefreshStorefront: _onRefreshStorefront,
   onPatchStorefront,
+  onFeatureFlagsUpdated,
 }: AdminDashboardProps) {
   const [tab, setTab] = useState<AdminTab>('overview');
   const [loading, setLoading] = useState(true);
@@ -126,13 +135,17 @@ export function AdminDashboard({
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [rotatedKey, setRotatedKey] = useState('');
+  const [togglingGamingLock, setTogglingGamingLock] = useState(false);
 
-  const showMsg = (type: 'ok' | 'err', text: string) => {
+  const showMsg = useCallback((type: 'ok' | 'err', text: string) => {
     setFeedback({ type, text });
     window.setTimeout(() => {
       setFeedback((prev) => (prev?.text === text ? null : prev));
     }, 4000);
-  };
+  }, []);
+
+  const onLogoutRef = useRef(onLogout);
+  onLogoutRef.current = onLogout;
 
   const apiFetch = useCallback(
     async (url: string, options: RequestInit = {}) => {
@@ -145,7 +158,7 @@ export function AdminDashboard({
         },
       });
       if (res.status === 401) {
-        onLogout();
+        onLogoutRef.current();
         throw new Error('Session expired. Please sign in again.');
       }
       const data = await res.json();
@@ -154,7 +167,7 @@ export function AdminDashboard({
       }
       return data;
     },
-    [token, onLogout]
+    [token]
   );
 
   const loadOverview = useCallback(async () => {
@@ -186,35 +199,43 @@ export function AdminDashboard({
     }
   }, [apiFetch]);
 
-  const loadAnalytics = useCallback(async () => {
-    setAnalyticsLoading(true);
-    try {
-      const data = (await apiFetch('/api/admin/analytics')) as AdminAnalyticsPayload;
-      setAnalyticsData(data);
-      setAnalyticsSummary(data.summary);
-    } catch (err) {
-      showMsg('err', err instanceof Error ? err.message : 'Failed to load analytics.');
-    } finally {
-      setAnalyticsLoading(false);
-    }
-  }, [apiFetch]);
+  const loadAnalytics = useCallback(
+    async (showSpinner = true) => {
+      if (showSpinner) setAnalyticsLoading(true);
+      try {
+        const data = (await apiFetch('/api/admin/analytics')) as AdminAnalyticsPayload;
+        setAnalyticsData(data);
+        setAnalyticsSummary(data.summary);
+      } catch (err) {
+        if (showSpinner) {
+          showMsg('err', err instanceof Error ? err.message : 'Failed to load analytics.');
+        }
+      } finally {
+        if (showSpinner) setAnalyticsLoading(false);
+      }
+    },
+    [apiFetch]
+  );
 
+  const loadedTokenRef = useRef<string>('');
   useEffect(() => {
+    if (!token || loadedTokenRef.current === token) return;
+    loadedTokenRef.current = token;
     loadOverview();
-  }, [loadOverview]);
+  }, [token, loadOverview]);
 
   useEffect(() => {
     if (tab !== 'analytics') return;
-    loadAnalytics();
+    loadAnalytics(true);
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
-        loadAnalytics();
+        loadAnalytics(false);
       }
-    }, 10000);
+    }, 15000);
     return () => window.clearInterval(timer);
   }, [tab, loadAnalytics]);
 
-  const currency = settings?.currency_symbol || '৳';
+  const currency = safeCurrencySymbol(settings?.currency_symbol);
 
   // Filtered Orders
   const filteredOrders = orders.filter((o) => {
@@ -553,6 +574,35 @@ export function AdminDashboard({
     }
   };
 
+  // One-Tap Gaming Zone Lock / Unlock Toggle
+  const handleToggleGamingZoneLock = async (locked: boolean) => {
+    if (togglingGamingLock) return;
+    setTogglingGamingLock(true);
+    try {
+      const data = await apiFetch('/api/admin/settings', {
+        method: 'PUT',
+        body: JSON.stringify({ gaming_zone_locked: locked }),
+      });
+      setSettings(data.settings);
+      if (data.publicSettings) {
+        onPatchStorefront?.({ settings: data.publicSettings });
+      }
+      showMsg(
+        'ok',
+        locked
+          ? 'Gaming Zone LOCKED — Visitors now need an Ordered Product / Order ID to unlock games.'
+          : 'Gaming Zone UNLOCKED — All games are now open & free to play.'
+      );
+    } catch (err) {
+      showMsg(
+        'err',
+        err instanceof Error ? err.message : 'Failed to update Gaming Zone lock.'
+      );
+    } finally {
+      setTogglingGamingLock(false);
+    }
+  };
+
   // Security Actions
   const handleChangePassword = async (e: FormEvent) => {
     e.preventDefault();
@@ -588,6 +638,7 @@ export function AdminDashboard({
   const navItems: Array<{ id: AdminTab; label: string; icon: typeof LayoutDashboard }> = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
     { id: 'analytics', label: 'Analytics', icon: Activity },
+    { id: 'features', label: 'Daily Features', icon: Sparkles },
     { id: 'orders', label: 'Orders', icon: ShoppingCart },
     { id: 'products', label: 'Products', icon: Package },
     { id: 'stock', label: 'Stock Levels', icon: Box },
@@ -840,6 +891,63 @@ export function AdminDashboard({
                 </div>
               ) : null}
 
+              {/* Gaming Zone Quick Lock / Unlock Card */}
+              {settings ? (
+                <div className="bg-white border border-[#003B24]/15 rounded-xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Gamepad2 className="w-4 h-4 text-[#008A2E]" />
+                      <h2 className="font-display font-bold text-base text-[#003B24]">
+                        Gaming Zone Lock / Unlock
+                      </h2>
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                          settings.gaming_zone_locked
+                            ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                            : 'bg-emerald-100 text-emerald-900 border border-emerald-300'
+                        }`}
+                      >
+                        {settings.gaming_zone_locked
+                          ? 'Locked (Order ID Required)'
+                          : 'Unlocked (Open Now)'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#003B24]/70">
+                      Tap <strong>Unlock Games</strong> for free open access, or <strong>Lock (Order ID)</strong> so players must order a product and use their Order ID to play for 3 days.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={togglingGamingLock || !settings.gaming_zone_locked}
+                      onClick={() => handleToggleGamingZoneLock(false)}
+                      className={`inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                        !settings.gaming_zone_locked
+                          ? 'bg-[#008A2E] text-white shadow-sm'
+                          : 'bg-[#EAF7E8] text-[#003B24] hover:bg-[#d5efd1]'
+                      } disabled:opacity-75`}
+                    >
+                      <Unlock className="w-3.5 h-3.5" />
+                      <span>Unlock Games</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={togglingGamingLock || settings.gaming_zone_locked}
+                      onClick={() => handleToggleGamingZoneLock(true)}
+                      className={`inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                        settings.gaming_zone_locked
+                          ? 'bg-amber-500 text-[#003B24] shadow-sm'
+                          : 'bg-amber-100 text-amber-950 hover:bg-amber-200'
+                      } disabled:opacity-75`}
+                    >
+                      <Lock className="w-3.5 h-3.5" />
+                      <span>Lock (Order ID)</span>
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+
               <div className="bg-white border border-[#003B24]/12 rounded-xl p-6">
                 <div className="flex items-center justify-between mb-4">
                   <h2 className="font-display font-bold text-lg text-[#003B24]">
@@ -903,7 +1011,10 @@ export function AdminDashboard({
             <AdminAnalyticsPanel
               analytics={analyticsData}
               loading={analyticsLoading}
-              onRefresh={loadAnalytics}
+              onRefresh={() => loadAnalytics(true)}
+              gamingZoneLocked={Boolean(settings?.gaming_zone_locked)}
+              togglingGamingLock={togglingGamingLock}
+              onToggleGamingLock={handleToggleGamingZoneLock}
             />
           ) : null}
 
@@ -1524,6 +1635,47 @@ export function AdminDashboard({
                 />
               </div>
 
+              {/* Gaming Zone Access Lock / Unlock Control */}
+              <div className="p-4 rounded-xl bg-amber-50/70 border border-amber-300/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h2 className="font-display font-semibold text-base text-[#003B24] flex items-center gap-2">
+                    <Gamepad2 className="w-4 h-4 text-[#008A2E]" />
+                    <span>Gaming Zone Lock / Unlock Mode</span>
+                  </h2>
+                  <p className="text-xs text-[#003B24]/75 mt-0.5">
+                    When locked, visitors must place a product order and enter their Order ID to unlock games for 3 days.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={togglingGamingLock || !settings.gaming_zone_locked}
+                    onClick={() => handleToggleGamingZoneLock(false)}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold cursor-pointer ${
+                      !settings.gaming_zone_locked
+                        ? 'bg-[#008A2E] text-white'
+                        : 'bg-white border border-[#003B24]/20 text-[#003B24] hover:bg-[#EAF7E8]'
+                    }`}
+                  >
+                    <Unlock className="w-3.5 h-3.5" />
+                    <span>Unlock All</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={togglingGamingLock || settings.gaming_zone_locked}
+                    onClick={() => handleToggleGamingZoneLock(true)}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold cursor-pointer ${
+                      settings.gaming_zone_locked
+                        ? 'bg-amber-500 text-[#003B24]'
+                        : 'bg-white border border-[#003B24]/20 text-[#003B24] hover:bg-amber-100'
+                    }`}
+                  >
+                    <Lock className="w-3.5 h-3.5" />
+                    <span>Lock (Order ID)</span>
+                  </button>
+                </div>
+              </div>
+
               {/* WhatsApp Ordering Settings */}
               <div className="p-4 rounded-xl border border-[#003B24]/15 space-y-2">
                 <h2 className="font-display font-semibold text-base text-[#003B24]">
@@ -1560,10 +1712,11 @@ export function AdminDashboard({
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-[#003B24] mb-1">
-                    Currency Symbol
+                    Currency Symbol (e.g. ৳ — NOT a number)
                   </label>
                   <input
                     type="text"
+                    placeholder="৳"
                     value={settings.currency_symbol}
                     onChange={(e) =>
                       setSettings({ ...settings, currency_symbol: e.target.value })
@@ -1584,7 +1737,7 @@ export function AdminDashboard({
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-[#003B24] mb-1">
-                    Standard Delivery Fee ({settings.currency_symbol})
+                    Standard Delivery Fee ({currency})
                   </label>
                   <input
                     type="number"
@@ -1601,7 +1754,7 @@ export function AdminDashboard({
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-[#003B24] mb-1">
-                    Free Delivery Threshold ({settings.currency_symbol})
+                    Free Delivery Threshold ({currency})
                   </label>
                   <input
                     type="number"
@@ -1779,6 +1932,15 @@ export function AdminDashboard({
                 </button>
               </div>
             </div>
+          ) : null}
+
+          {/* DAILY FEATURES TAB */}
+          {!loading && tab === 'features' ? (
+            <AdminCommunityPanel
+              apiFetch={apiFetch}
+              showMsg={showMsg}
+              onFeatureFlagsUpdated={onFeatureFlagsUpdated}
+            />
           ) : null}
         </main>
       </div>
@@ -2288,8 +2450,11 @@ export function AdminDashboard({
             <h2 className="font-display text-lg font-bold text-[#003B24]">
               {editingHero.id ? 'Edit Hero Slide' : 'Add Hero Slide'}
             </h2>
+            <p className="text-[11px] text-[#003B24]/70 bg-[#EAF7E8] px-3 py-2 rounded-lg">
+              Tip: If your uploaded banner image already contains text, price &amp; buttons, leave Description and Optional Button Label blank — the banner will appear cleanly at 100% brightness with no overlaid text.
+            </p>
             <div>
-              <label className="block text-xs font-semibold mb-1">Heading *</label>
+              <label className="block text-xs font-semibold mb-1">Heading / Alt Name *</label>
               <input
                 type="text"
                 required
@@ -2392,8 +2557,11 @@ export function AdminDashboard({
             <h2 className="font-display text-lg font-bold text-[#003B24]">
               {editingPromo.id ? 'Edit Promotional Slide' : 'Add Promotional Slide'}
             </h2>
+            <p className="text-[11px] text-[#003B24]/70 bg-[#EAF7E8] px-3 py-2 rounded-lg">
+              Tip: Leave Subtitle and Button Label blank if your uploaded banner image already includes text and buttons.
+            </p>
             <div>
-              <label className="block text-xs font-semibold mb-1">Title *</label>
+              <label className="block text-xs font-semibold mb-1">Title / Alt Name *</label>
               <input
                 type="text"
                 required

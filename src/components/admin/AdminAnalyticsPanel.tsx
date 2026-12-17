@@ -3,18 +3,26 @@ import {
   BarChart3,
   Gamepad2,
   Loader2,
+  Lock,
   Monitor,
   RefreshCw,
   Smartphone,
   Tablet,
+  Unlock,
 } from 'lucide-react';
 import { formatDateTime } from '../../lib/format.ts';
-import type { AdminAnalyticsPayload } from '../../types.ts';
+import {
+  GAMING_ZONE_GAMES,
+  type AdminAnalyticsPayload,
+} from '../../types.ts';
 
 interface AdminAnalyticsPanelProps {
   analytics: AdminAnalyticsPayload | null;
   loading: boolean;
   onRefresh: () => void;
+  gamingZoneLocked?: boolean;
+  togglingGamingLock?: boolean;
+  onToggleGamingLock?: (locked: boolean) => void;
 }
 
 function formatViewLabel(view: string): string {
@@ -46,6 +54,9 @@ export function AdminAnalyticsPanel({
   analytics,
   loading,
   onRefresh,
+  gamingZoneLocked = false,
+  togglingGamingLock = false,
+  onToggleGamingLock,
 }: AdminAnalyticsPanelProps) {
   if (loading && !analytics) {
     return (
@@ -106,6 +117,60 @@ export function AdminAnalyticsPanel({
         </button>
       </div>
 
+      {/* Quick Admin Gaming Zone Lock / Unlock Bar */}
+      {onToggleGamingLock ? (
+        <div className="bg-white border border-[#003B24]/15 rounded-xl p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <Gamepad2 className="w-4 h-4 text-[#008A2E]" />
+              <h2 className="font-display font-bold text-base text-[#003B24]">
+                Gaming Zone Access Control ({GAMING_ZONE_GAMES.length} Games)
+              </h2>
+              <span
+                className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                  gamingZoneLocked
+                    ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                    : 'bg-emerald-100 text-emerald-900 border border-emerald-300'
+                }`}
+              >
+                {gamingZoneLocked ? 'Locked (Order ID Required)' : 'Unlocked (Open)'}
+              </span>
+            </div>
+            <p className="text-xs text-[#003B24]/70">
+              Switch between free open access or locking games so players must order a product and unlock with their Order ID.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={togglingGamingLock || !gamingZoneLocked}
+              onClick={() => onToggleGamingLock(false)}
+              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                !gamingZoneLocked
+                  ? 'bg-[#008A2E] text-white shadow-sm'
+                  : 'bg-[#EAF7E8] text-[#003B24] hover:bg-[#d5efd1]'
+              } disabled:opacity-75`}
+            >
+              <Unlock className="w-3.5 h-3.5" />
+              <span>Unlock Games</span>
+            </button>
+            <button
+              type="button"
+              disabled={togglingGamingLock || gamingZoneLocked}
+              onClick={() => onToggleGamingLock(true)}
+              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                gamingZoneLocked
+                  ? 'bg-amber-500 text-[#003B24] shadow-sm'
+                  : 'bg-amber-100 text-amber-950 hover:bg-amber-200'
+              } disabled:opacity-75`}
+            >
+              <Lock className="w-3.5 h-3.5" />
+              <span>Lock (Order ID)</span>
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       {/* 7 KPI Summary Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 gap-3.5">
         <div className="bg-white border border-[#003B24]/12 rounded-xl p-4">
@@ -164,7 +229,9 @@ export function AdminAnalyticsPanel({
           <p className="font-mono-num text-2xl font-bold text-[#003B24] mt-1">
             {summary.total_game_plays.toLocaleString('en-US')}
           </p>
-          <span className="text-[11px] text-[#003B24]/55">8 arcade titles</span>
+          <span className="text-[11px] text-[#003B24]/55">
+            {GAMING_ZONE_GAMES.length} in-site titles
+          </span>
         </div>
       </div>
 

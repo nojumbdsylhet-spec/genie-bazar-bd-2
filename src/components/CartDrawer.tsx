@@ -172,14 +172,14 @@ export function CartDrawer({
                   {formatPrice(subtotal, settings.currency_symbol)}
                 </span>
               </div>
-              <div className="flex justify-between text-[#003B24]/75">
-                <span>Delivery</span>
-                <span className="font-mono-num font-medium">
-                  {deliveryFee === 0
-                    ? 'Free'
-                    : formatPrice(deliveryFee, settings.currency_symbol)}
-                </span>
-              </div>
+              {deliveryFee > 0 ? (
+                <div className="flex justify-between text-[#003B24]/75">
+                  <span>Delivery</span>
+                  <span className="font-mono-num font-medium">
+                    {formatPrice(deliveryFee, settings.currency_symbol)}
+                  </span>
+                </div>
+              ) : null}
               <div className="flex justify-between text-base font-bold text-[#003B24] pt-2 border-t border-[#003B24]/10">
                 <span>Total</span>
                 <span className="font-mono-num">

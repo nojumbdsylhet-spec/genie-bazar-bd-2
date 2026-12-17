@@ -9,7 +9,7 @@ interface PromoBannerProps {
   onSlideLink: (link: string) => void;
 }
 
-const DEFAULT_PROMO_LINK = 'https://genie-bazar-bd.vercel.app/';
+const DEFAULT_PROMO_LINK = '#featured-products';
 
 export function PromoBanner({ promoSlides, onSlideLink }: PromoBannerProps) {
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -59,13 +59,21 @@ export function PromoBanner({ promoSlides, onSlideLink }: PromoBannerProps) {
     );
   };
 
+  const allGraphicOnly =
+    slideCount > 0 &&
+    promoSlides.every((s) => !s.subtitle?.trim() && !s.link_text?.trim());
+
   return (
     <section
       aria-label="Promotional Offer Slider Banner"
       className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 pb-10"
     >
       <div
-        className="relative rounded-xl overflow-hidden bg-[#003B24] border border-[#003B24]/15 min-h-[190px] sm:min-h-[230px] lg:min-h-[250px]"
+        className={`relative rounded-xl overflow-hidden bg-[#003B24] border border-[#003B24]/15 ${
+          allGraphicOnly
+            ? 'w-full aspect-[21/6.5] min-h-[140px] sm:min-h-[210px] lg:min-h-[260px]'
+            : 'min-h-[190px] sm:min-h-[230px] lg:min-h-[250px]'
+        }`}
         onMouseEnter={() => setIsPaused(true)}
         onMouseLeave={() => setIsPaused(false)}
       >
@@ -88,6 +96,9 @@ export function PromoBanner({ promoSlides, onSlideLink }: PromoBannerProps) {
           <>
             {promoSlides.map((slide, idx) => {
               const isActive = idx === safeIndex;
+              const hasOverlayContent = Boolean(
+                slide.subtitle?.trim() || slide.link_text?.trim()
+              );
               return (
                 <div
                   key={slide.id}
@@ -101,26 +112,41 @@ export function PromoBanner({ promoSlides, onSlideLink }: PromoBannerProps) {
                   <ResilientImage
                     src={slide.image_url}
                     alt={slide.title}
-                    className="w-full h-full object-cover"
+                    className={`w-full h-full ${
+                      hasOverlayContent
+                        ? 'object-cover'
+                        : 'object-contain bg-[#003B24]'
+                    }`}
                     fallbackLabel={slide.title}
                   />
-                  <div
-                    className="absolute inset-0 bg-gradient-to-r from-[#003B24]/92 via-[#003B24]/65 to-[#003B24]/20"
-                    aria-hidden="true"
-                  />
-                  <div className="absolute inset-0 flex flex-col sm:flex-row sm:items-center justify-between gap-4 px-5 py-6 sm:px-14">
-                    <div className="max-w-xl text-white">
-                      <h2 className="font-display text-xl sm:text-3xl font-bold leading-tight mb-1.5 sm:mb-2">
-                        {slide.title}
-                      </h2>
-                      {slide.subtitle ? (
-                        <p className="text-xs sm:text-sm text-white/90 leading-relaxed line-clamp-2 sm:line-clamp-none">
-                          {slide.subtitle}
-                        </p>
-                      ) : null}
-                    </div>
-                    <div>{renderSlideAction(slide.link_url, slide.link_text)}</div>
-                  </div>
+                  {hasOverlayContent ? (
+                    <>
+                      <div
+                        className="absolute inset-0 bg-gradient-to-r from-[#003B24]/92 via-[#003B24]/65 to-[#003B24]/20"
+                        aria-hidden="true"
+                      />
+                      <div className="absolute inset-0 flex flex-col sm:flex-row sm:items-center justify-between gap-4 px-5 py-6 sm:px-14">
+                        <div className="max-w-xl text-white">
+                          <h2 className="font-display text-xl sm:text-3xl font-bold leading-tight mb-1.5 sm:mb-2">
+                            {slide.title}
+                          </h2>
+                          {slide.subtitle ? (
+                            <p className="text-xs sm:text-sm text-white/90 leading-relaxed line-clamp-2 sm:line-clamp-none">
+                              {slide.subtitle}
+                            </p>
+                          ) : null}
+                        </div>
+                        <div>{renderSlideAction(slide.link_url, slide.link_text)}</div>
+                      </div>
+                    </>
+                  ) : slide.link_url && isSafeHttpOrLocalUrl(slide.link_url) ? (
+                    <button
+                      type="button"
+                      onClick={() => onSlideLink(slide.link_url)}
+                      aria-label={slide.title || 'Explore promotional banner'}
+                      className="absolute inset-0 w-full h-full cursor-pointer"
+                    />
+                  ) : null}
                 </div>
               );
             })}

@@ -226,6 +226,7 @@ const DEFAULT_SETTINGS: Record<string, string> = {
   currency_symbol: '৳',
   delivery_fee: '80',
   free_delivery_threshold: '2500',
+  gaming_zone_locked: 'false',
 };
 
 function seedDefaults(database: Database.Database = db): void {
@@ -493,6 +494,14 @@ export function getRawSettingsMap(): Record<string, string> {
   return map;
 }
 
+function sanitizeCurrencySymbol(raw: unknown): string {
+  const trimmed = typeof raw === 'string' ? raw.trim() : '';
+  if (!trimmed || /^[\d.,+\-\s]+$/.test(trimmed)) {
+    return '৳';
+  }
+  return trimmed;
+}
+
 export function getPublicSettings(): PublicSettings {
   const m = getRawSettingsMap();
   return {
@@ -506,9 +515,10 @@ export function getPublicSettings(): PublicSettings {
     about_text: m.about_text || '',
     support_hours: m.support_hours || '',
     copyright_text: m.copyright_text || '',
-    currency_symbol: m.currency_symbol || '৳',
+    currency_symbol: sanitizeCurrencySymbol(m.currency_symbol),
     delivery_fee: Number(m.delivery_fee) || 0,
     free_delivery_threshold: Number(m.free_delivery_threshold) || 0,
+    gaming_zone_locked: m.gaming_zone_locked === 'true',
   };
 }
 
@@ -543,6 +553,7 @@ export function updateSettings(updates: Partial<AdminSettings>): AdminSettings {
     'currency_symbol',
     'delivery_fee',
     'free_delivery_threshold',
+    'gaming_zone_locked',
   ];
 
   const stmt = db.prepare(
@@ -551,7 +562,11 @@ export function updateSettings(updates: Partial<AdminSettings>): AdminSettings {
   const tx = db.transaction(() => {
     for (const key of allowedKeys) {
       if (updates[key] !== undefined) {
-        stmt.run(key, String(updates[key]));
+        const value =
+          key === 'currency_symbol'
+            ? sanitizeCurrencySymbol(updates[key])
+            : String(updates[key]);
+        stmt.run(key, value);
       }
     }
   });

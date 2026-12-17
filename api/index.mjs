@@ -1,5 +1,5 @@
 // server/app.ts
-import crypto4 from "crypto";
+import crypto5 from "crypto";
 import "dotenv/config";
 import { EventEmitter } from "events";
 import express from "express";
@@ -44,8 +44,46 @@ var GAMING_ZONE_GAMES = [
     genre: "Survival",
     description: "Outrun relentless prehistoric dinosaur waves, auto-fire plasma bolts, collect XP gems, and unlock stacked survival upgrades.",
     controlsHint: "WASD / Arrow Keys or Touch Pad \xB7 Auto-Fire Enabled"
+  },
+  {
+    id: "ludo-king",
+    name: "Ludo King",
+    genre: "Board",
+    description: "Roll the lucky dice, sprint 4 tokens around the classic 4-corner board, capture opponents, and race all tokens safely home.",
+    controlsHint: "Click / Tap Dice to Roll \xB7 Click Highlighted Token to Move"
+  },
+  {
+    id: "arrow-puzzle",
+    name: "Arrow Escape Puzzle",
+    genre: "Puzzle",
+    description: "Spot arrows with a clear path to the edge and tap them in the right order to untangle every vibrant level.",
+    controlsHint: "Tap / Click Any Clear Arrow \xB7 Use Hint When Stuck"
+  },
+  {
+    id: "cooking-fever",
+    name: "Cooking Fever: Bistro",
+    genre: "Arcade",
+    description: "Grill sizzling patties, cook golden fries, pour chilled sodas, and serve counter guests before their patience runs out.",
+    controlsHint: "Tap Grill / Drink Stations \xB7 Tap Ready Plates to Serve"
+  },
+  {
+    id: "word-search",
+    name: "Word Search Quest",
+    genre: "Word",
+    description: "Swipe or drag across hidden horizontal, vertical, and diagonal words across themed puzzles before the clock runs down.",
+    controlsHint: "Click & Drag (or Touch Drag) Letters \xB7 Tap Hint to Reveal"
+  },
+  {
+    id: "vlinder-dressup",
+    name: "Vlinder Avatar Dress Up",
+    genre: "Fashion",
+    description: "Mix hairstyles, expressions, outfits, shoes, wings, and magical props to style your avatar and score on the Runway!",
+    controlsHint: "Tap Style Categories & Colors \xB7 Click Score Look for Points"
   }
 ];
+
+// server/communityStore.ts
+import crypto4 from "crypto";
 
 // server/auth.ts
 import crypto2 from "crypto";
@@ -245,7 +283,8 @@ var DEFAULT_SETTINGS = {
   copyright_text: "\xA9 2026 GENIE BAZAR. All rights reserved.",
   currency_symbol: "\u09F3",
   delivery_fee: "80",
-  free_delivery_threshold: "2500"
+  free_delivery_threshold: "2500",
+  gaming_zone_locked: "false"
 };
 function seedDefaults(database = db) {
   const upsertSetting = database.prepare(
@@ -451,6 +490,13 @@ function getRawSettingsMap() {
   }
   return map;
 }
+function sanitizeCurrencySymbol(raw) {
+  const trimmed = typeof raw === "string" ? raw.trim() : "";
+  if (!trimmed || /^[\d.,+\-\s]+$/.test(trimmed)) {
+    return "\u09F3";
+  }
+  return trimmed;
+}
 function getPublicSettings() {
   const m = getRawSettingsMap();
   return {
@@ -464,9 +510,10 @@ function getPublicSettings() {
     about_text: m.about_text || "",
     support_hours: m.support_hours || "",
     copyright_text: m.copyright_text || "",
-    currency_symbol: m.currency_symbol || "\u09F3",
+    currency_symbol: sanitizeCurrencySymbol(m.currency_symbol),
     delivery_fee: Number(m.delivery_fee) || 0,
-    free_delivery_threshold: Number(m.free_delivery_threshold) || 0
+    free_delivery_threshold: Number(m.free_delivery_threshold) || 0,
+    gaming_zone_locked: m.gaming_zone_locked === "true"
   };
 }
 function getAdminSettings() {
@@ -495,7 +542,8 @@ function updateSettings(updates) {
     "copyright_text",
     "currency_symbol",
     "delivery_fee",
-    "free_delivery_threshold"
+    "free_delivery_threshold",
+    "gaming_zone_locked"
   ];
   const stmt = db.prepare(
     "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
@@ -503,7 +551,8 @@ function updateSettings(updates) {
   const tx = db.transaction(() => {
     for (const key of allowedKeys) {
       if (updates[key] !== void 0) {
-        stmt.run(key, String(updates[key]));
+        const value = key === "currency_symbol" ? sanitizeCurrencySymbol(updates[key]) : String(updates[key]);
+        stmt.run(key, value);
       }
     }
   });
@@ -1368,7 +1417,8 @@ var DEFAULT_SETTINGS2 = {
   copyright_text: "\xA9 2026 GENIE BAZAR. All rights reserved.",
   currency_symbol: "\u09F3",
   delivery_fee: "80",
-  free_delivery_threshold: "2500"
+  free_delivery_threshold: "2500",
+  gaming_zone_locked: "false"
 };
 function throwSupabaseError(context, err) {
   const rawMsg = err && typeof err === "object" && "message" in err ? String(err.message) : "Database operation failed.";
@@ -1469,6 +1519,13 @@ async function getRawSettingsMap2(includePrivate = false) {
   }
   return map;
 }
+function sanitizeCurrencySymbol2(raw) {
+  const trimmed = typeof raw === "string" ? raw.trim() : "";
+  if (!trimmed || /^[\d.,+\-\s]+$/.test(trimmed)) {
+    return "\u09F3";
+  }
+  return trimmed;
+}
 async function getPublicSettings2() {
   const m = await getRawSettingsMap2(false);
   return {
@@ -1482,9 +1539,10 @@ async function getPublicSettings2() {
     about_text: m.about_text || "",
     support_hours: m.support_hours || "",
     copyright_text: m.copyright_text || "",
-    currency_symbol: m.currency_symbol || "\u09F3",
+    currency_symbol: sanitizeCurrencySymbol2(m.currency_symbol),
     delivery_fee: Number(m.delivery_fee) || 0,
-    free_delivery_threshold: Number(m.free_delivery_threshold) || 0
+    free_delivery_threshold: Number(m.free_delivery_threshold) || 0,
+    gaming_zone_locked: m.gaming_zone_locked === "true"
   };
 }
 async function getAdminSettings2() {
@@ -1500,9 +1558,10 @@ async function getAdminSettings2() {
     about_text: m.about_text || "",
     support_hours: m.support_hours || "",
     copyright_text: m.copyright_text || "",
-    currency_symbol: m.currency_symbol || "\u09F3",
+    currency_symbol: sanitizeCurrencySymbol2(m.currency_symbol),
     delivery_fee: Number(m.delivery_fee) || 0,
     free_delivery_threshold: Number(m.free_delivery_threshold) || 0,
+    gaming_zone_locked: m.gaming_zone_locked === "true",
     whatsapp_number: m.whatsapp_number || ""
   };
 }
@@ -1527,13 +1586,15 @@ async function updateSettings2(updates) {
     "copyright_text",
     "currency_symbol",
     "delivery_fee",
-    "free_delivery_threshold"
+    "free_delivery_threshold",
+    "gaming_zone_locked"
   ];
   const rows = [];
   const now = (/* @__PURE__ */ new Date()).toISOString();
   for (const key of allowedKeys) {
     if (updates[key] !== void 0) {
-      rows.push({ key, value: String(updates[key]), updated_at: now });
+      const value = key === "currency_symbol" ? sanitizeCurrencySymbol2(updates[key]) : String(updates[key]);
+      rows.push({ key, value, updated_at: now });
     }
   }
   if (rows.length > 0) {
@@ -3059,6 +3120,1219 @@ async function getAdminAnalytics3() {
   return getAdminAnalytics();
 }
 
+// server/communityStore.ts
+var RETENTION_DAYS = 3;
+var DAY_MS = 24 * 60 * 60 * 1e3;
+var DEFAULT_NEWS_EXPIRY_HOURS = 3;
+var EXT_KEYS = {
+  flags: "_gb_ext_feature_flags_v1",
+  quiz: "_gb_ext_daily_quiz_v1",
+  puzzle: "_gb_ext_daily_puzzle_v1",
+  news: "_gb_ext_daily_news_v1"
+};
+var DEFAULT_FEATURE_FLAGS = {
+  prayer_times_enabled: true,
+  daily_quiz_enabled: true,
+  weather_update_enabled: true,
+  puzzle_zone_enabled: true,
+  daily_news_enabled: true
+};
+var DEFAULT_BD_NEWS_CHANNEL_SEEDS = [
+  { id: "src-bd-01", name: "\u09AA\u09CD\u09B0\u09A5\u09AE \u0986\u09B2\u09CB (prothomalo.com)", url: "https://www.prothomalo.com/feed" },
+  { id: "src-bd-02", name: "\u09AC\u09BE\u0982\u09B2\u09BE\u09A6\u09C7\u09B6 \u09AA\u09CD\u09B0\u09A4\u09BF\u09A6\u09BF\u09A8 (bd-pratidin.com)", url: "https://www.bd-pratidin.com" },
+  { id: "src-bd-03", name: "\u09AF\u09C1\u0997\u09BE\u09A8\u09CD\u09A4\u09B0 (jugantor.com)", url: "https://www.jugantor.com" },
+  { id: "src-bd-04", name: "\u0995\u09BE\u09B2\u09C7\u09B0 \u0995\u09A3\u09CD\u09A0 (kalerkantho.com)", url: "https://www.kalerkantho.com" },
+  { id: "src-bd-05", name: "\u09B8\u09AE\u0995\u09BE\u09B2 (samakal.com)", url: "https://samakal.com" },
+  { id: "src-bd-06", name: "\u0987\u09A4\u09CD\u09A4\u09C7\u09AB\u09BE\u0995 (ittefaq.com.bd)", url: "https://www.ittefaq.com.bd" },
+  { id: "src-bd-07", name: "\u099C\u09A8\u0995\u09A3\u09CD\u09A0 (dailyjanakantha.com)", url: "https://www.dailyjanakantha.com/rss/rss.xml" },
+  { id: "src-bd-08", name: "\u09A6\u09C8\u09A8\u09BF\u0995 \u0987\u09A8\u0995\u09BF\u09B2\u09BE\u09AC (dailyinqilab.com)", url: "https://www.dailyinqilab.com" },
+  { id: "src-bd-09", name: "\u09AF\u09BE\u09AF\u09BC\u09AF\u09BE\u09AF\u09BC\u09A6\u09BF\u09A8 (jaijaidinbd.com)", url: "https://www.jaijaidinbd.com" },
+  { id: "src-bd-10", name: "\u09A8\u09AF\u09BC\u09BE \u09A6\u09BF\u0997\u09A8\u09CD\u09A4 (dailynayadiganta.com)", url: "https://www.dailynayadiganta.com" },
+  { id: "src-bd-11", name: "\u09A2\u09BE\u0995\u09BE \u09AA\u09CB\u09B8\u09CD\u099F (dhakapost.com)", url: "https://www.dhakapost.com/rss/rss.xml" },
+  { id: "src-bd-12", name: "\u09AC\u09BE\u0982\u09B2\u09BE \u099F\u09CD\u09B0\u09BF\u09AC\u09BF\u0989\u09A8 (banglatribune.com)", url: "https://www.banglatribune.com" },
+  { id: "src-bd-13", name: "\u099C\u09BE\u0997\u09CB \u09A8\u09BF\u0989\u099C \u09E8\u09EA (jagonews24.com)", url: "https://www.jagonews24.com/rss/rss.xml" },
+  { id: "src-bd-14", name: "\u09AC\u09BE\u09B0\u09CD\u09A4\u09BE\u09E8\u09EA (barta24.com)", url: "https://barta24.com" },
+  { id: "src-bd-15", name: "\u09B0\u09BE\u0987\u099C\u09BF\u0982\u09AC\u09BF\u09A1\u09BF (risingbd.com)", url: "https://www.risingbd.com" },
+  { id: "src-bd-16", name: "\u09A2\u09BE\u0995\u09BE \u099F\u09BE\u0987\u09AE\u09B8 (dhakatimes24.com)", url: "https://www.dhakatimes24.com" },
+  { id: "src-bd-17", name: "\u09A6\u09CD\u09AF \u09A1\u09C7\u0987\u09B2\u09BF \u09B8\u09CD\u099F\u09BE\u09B0 (thedailystar.net)", url: "https://www.thedailystar.net/rss.xml" },
+  { id: "src-bd-18", name: "\u09AC\u09BF\u09A1\u09BF\u09A8\u09BF\u0989\u099C \u099F\u09CB\u09AF\u09BC\u09C7\u09A8\u09CD\u099F\u09BF\u09AB\u09CB\u09B0 (bdnews24.com)", url: "https://bdnews24.com" },
+  { id: "src-bd-19", name: "\u09A8\u09BF\u0989\u099C\u09E8\u09EA (news24bd.tv)", url: "https://www.news24bd.tv/rss.xml" },
+  { id: "src-bd-20", name: "\u09B8\u09AE\u09AF\u09BC \u09A8\u09BF\u0989\u099C (somoynews.tv)", url: "https://www.somoynews.tv" }
+];
+var DEFAULT_NEWS_STATE = {
+  config: {
+    auto_collect: true,
+    auto_publish_verified: true,
+    expiry_hours: DEFAULT_NEWS_EXPIRY_HOURS,
+    archive_retention_days: 0
+  },
+  sources: [],
+  articles: [],
+  expiredKeys: [],
+  seeded20BdV1: false,
+  lastCollectedAt: null
+};
+async function readExtJson(key, fallback) {
+  try {
+    if (await canUseSupabase()) {
+      const client = getSupabaseReader();
+      const { data, error } = await client.from("store_settings").select("value").eq("key", key).maybeSingle();
+      if (!error && data?.value) {
+        return JSON.parse(String(data.value));
+      }
+      return fallback;
+    }
+    await syncDbBeforeRead();
+    const row = getDb().prepare("SELECT value FROM settings WHERE key = ?").get(key);
+    if (row?.value) {
+      return JSON.parse(row.value);
+    }
+    return fallback;
+  } catch {
+    return fallback;
+  }
+}
+async function writeExtJson(key, value) {
+  const serialized = JSON.stringify(value);
+  if (await canUseSupabase()) {
+    const client = getSupabaseAdmin();
+    const { error } = await client.from("store_settings").upsert(
+      { key, value: serialized, updated_at: (/* @__PURE__ */ new Date()).toISOString() },
+      { onConflict: "key" }
+    );
+    if (error) throw new Error(error.message);
+    return;
+  }
+  getDb().prepare(
+    "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+  ).run(key, serialized);
+  await persistDbAfterWrite();
+}
+function getBdDateKey(offsetDays = 0) {
+  const bdMs = Date.now() + 6 * 60 * 60 * 1e3 + offsetDays * DAY_MS;
+  return new Date(bdMs).toISOString().slice(0, 10);
+}
+function daysBetweenDateKeys(olderKey, newerKey) {
+  const t1 = Date.parse(`${olderKey}T00:00:00Z`);
+  const t2 = Date.parse(`${newerKey}T00:00:00Z`);
+  if (Number.isNaN(t1) || Number.isNaN(t2)) return 999;
+  return Math.floor((t2 - t1) / DAY_MS);
+}
+function hashSeed(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+function makeRng(seedStr) {
+  let s = hashSeed(seedStr) || 1;
+  return () => {
+    s = s + 1831565813 | 0;
+    let t = Math.imul(s ^ s >>> 15, 1 | s);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+async function getFeatureFlags() {
+  const stored = await readExtJson(
+    EXT_KEYS.flags,
+    DEFAULT_FEATURE_FLAGS
+  );
+  return {
+    prayer_times_enabled: stored.prayer_times_enabled !== false,
+    daily_quiz_enabled: stored.daily_quiz_enabled !== false,
+    weather_update_enabled: stored.weather_update_enabled !== false,
+    puzzle_zone_enabled: stored.puzzle_zone_enabled !== false,
+    daily_news_enabled: stored.daily_news_enabled !== false
+  };
+}
+async function updateFeatureFlags(updates) {
+  const current = await getFeatureFlags();
+  const next = {
+    prayer_times_enabled: updates.prayer_times_enabled !== void 0 ? Boolean(updates.prayer_times_enabled) : current.prayer_times_enabled,
+    daily_quiz_enabled: updates.daily_quiz_enabled !== void 0 ? Boolean(updates.daily_quiz_enabled) : current.daily_quiz_enabled,
+    weather_update_enabled: updates.weather_update_enabled !== void 0 ? Boolean(updates.weather_update_enabled) : current.weather_update_enabled,
+    puzzle_zone_enabled: updates.puzzle_zone_enabled !== void 0 ? Boolean(updates.puzzle_zone_enabled) : current.puzzle_zone_enabled,
+    daily_news_enabled: updates.daily_news_enabled !== void 0 ? Boolean(updates.daily_news_enabled) : current.daily_news_enabled
+  };
+  await writeExtJson(EXT_KEYS.flags, next);
+  return next;
+}
+var CURATED_QUIZ_BANK = [
+  {
+    category: "Islamic",
+    question: "\u09AA\u09AC\u09BF\u09A4\u09CD\u09B0 \u0995\u09C1\u09B0\u0986\u09A8 \u09B6\u09B0\u09C0\u09AB\u09C7 \u09AE\u09CB\u099F \u0995\u09A4\u099F\u09BF \u09B8\u09C2\u09B0\u09BE \u09B0\u09DF\u09C7\u099B\u09C7?",
+    options: ["\u09E7\u09E7\u09E6\u099F\u09BF", "\u09E7\u09E7\u09EA\u099F\u09BF", "\u09E7\u09E8\u09E6\u099F\u09BF", "\u09E7\u09E6\u09EA\u099F\u09BF"],
+    correctIndex: 1,
+    explanation: "\u09AA\u09AC\u09BF\u09A4\u09CD\u09B0 \u0995\u09C1\u09B0\u0986\u09A8 \u09AE\u09BE\u099C\u09BF\u09A6\u09C7 \u09AE\u09CB\u099F \u09E7\u09E7\u09EA\u099F\u09BF \u09B8\u09C2\u09B0\u09BE \u09B0\u09DF\u09C7\u099B\u09C7\u0964"
+  },
+  {
+    category: "Islamic",
+    question: "\u0987\u09B8\u09B2\u09BE\u09AE\u09C7\u09B0 \u09AA\u09CD\u09B0\u09A5\u09AE \u0996\u09B2\u09BF\u09AB\u09BE \u0995\u09C7 \u099B\u09BF\u09B2\u09C7\u09A8?",
+    options: [
+      "\u09B9\u09AF\u09B0\u09A4 \u0989\u09AE\u09B0 (\u09B0\u09BE.)",
+      "\u09B9\u09AF\u09B0\u09A4 \u0986\u09AC\u09C1 \u09AC\u0995\u09B0 \u09B8\u09BF\u09A6\u09CD\u09A6\u09BF\u0995 (\u09B0\u09BE.)",
+      "\u09B9\u09AF\u09B0\u09A4 \u0989\u09B8\u09AE\u09BE\u09A8 (\u09B0\u09BE.)",
+      "\u09B9\u09AF\u09B0\u09A4 \u0986\u09B2\u09C0 (\u09B0\u09BE.)"
+    ],
+    correctIndex: 1,
+    explanation: "\u09B9\u09AF\u09B0\u09A4 \u0986\u09AC\u09C1 \u09AC\u0995\u09B0 \u09B8\u09BF\u09A6\u09CD\u09A6\u09BF\u0995 (\u09B0\u09BE.) \u099B\u09BF\u09B2\u09C7\u09A8 \u0987\u09B8\u09B2\u09BE\u09AE\u09C7\u09B0 \u09AA\u09CD\u09B0\u09A5\u09AE \u0996\u09B2\u09BF\u09AB\u09BE\u0964"
+  },
+  {
+    category: "Islamic",
+    question: '\u0995\u09C1\u09B0\u0986\u09A8\u09C7\u09B0 \u0995\u09CB\u09A8 \u09B8\u09C2\u09B0\u09BE\u0995\u09C7 "\u0995\u09C1\u09B0\u0986\u09A8\u09C7\u09B0 \u09B9\u09C3\u09A6\u09DF" (Heart of the Quran) \u09AC\u09B2\u09BE \u09B9\u09DF?',
+    options: ["\u09B8\u09C2\u09B0\u09BE \u09AB\u09BE\u09A4\u09BF\u09B9\u09BE", "\u09B8\u09C2\u09B0\u09BE \u0987\u09DF\u09BE\u09B8\u09BF\u09A8", "\u09B8\u09C2\u09B0\u09BE \u09AE\u09C1\u09B2\u0995", "\u09B8\u09C2\u09B0\u09BE \u0986\u09B0-\u09B0\u09B9\u09AE\u09BE\u09A8"],
+    correctIndex: 1,
+    explanation: "\u09B9\u09BE\u09A6\u09BF\u09B8 \u0993 \u0987\u09B8\u09B2\u09BE\u09AE\u09C0 \u0990\u09A4\u09BF\u09B9\u09CD\u09AF \u0985\u09A8\u09C1\u09AF\u09BE\u09DF\u09C0 \u09B8\u09C2\u09B0\u09BE \u0987\u09DF\u09BE\u09B8\u09BF\u09A8\u0995\u09C7 \u0995\u09C1\u09B0\u0986\u09A8\u09C7\u09B0 \u09B9\u09C3\u09A6\u09DF \u09AC\u09B2\u09BE \u09B9\u09DF\u0964"
+  },
+  {
+    category: "Islamic",
+    question: "\u0987\u09B8\u09B2\u09BE\u09AE\u09C7 \u09A6\u09C8\u09A8\u09BF\u0995 \u09AB\u09B0\u099C \u09A8\u09BE\u09AE\u09BE\u099C \u0995\u09A4 \u0993\u09DF\u09BE\u0995\u09CD\u09A4?",
+    options: ["\u09E9 \u0993\u09DF\u09BE\u0995\u09CD\u09A4", "\u09EA \u0993\u09DF\u09BE\u0995\u09CD\u09A4", "\u09EB \u0993\u09DF\u09BE\u0995\u09CD\u09A4", "\u09EC \u0993\u09DF\u09BE\u0995\u09CD\u09A4"],
+    correctIndex: 2,
+    explanation: "\u09AA\u09CD\u09B0\u09A4\u09BF\u09A6\u09BF\u09A8 \u09AB\u099C\u09B0, \u09AF\u09CB\u09B9\u09B0, \u0986\u09B8\u09B0, \u09AE\u09BE\u0997\u09B0\u09BF\u09AC \u0993 \u0987\u09B6\u09BE \u2014 \u09AE\u09CB\u099F \u09EB \u0993\u09DF\u09BE\u0995\u09CD\u09A4 \u09A8\u09BE\u09AE\u09BE\u099C \u09AB\u09B0\u099C\u0964"
+  },
+  {
+    category: "Islamic",
+    question: "\u09B9\u09BF\u099C\u09B0\u09BF \u09B8\u09A8\u09C7\u09B0 \u09AA\u09CD\u09B0\u09A5\u09AE \u09AE\u09BE\u09B8 \u0995\u09CB\u09A8\u099F\u09BF?",
+    options: ["\u09B8\u09AB\u09B0", "\u09B0\u09AE\u099C\u09BE\u09A8", "\u09AE\u09C1\u09B9\u09B0\u09B0\u09AE", "\u09B0\u09AC\u09BF\u0989\u09B2 \u0986\u0989\u09DF\u09BE\u09B2"],
+    correctIndex: 2,
+    explanation: "\u0987\u09B8\u09B2\u09BE\u09AE\u09C0 \u09B9\u09BF\u099C\u09B0\u09BF \u0995\u09CD\u09AF\u09BE\u09B2\u09C7\u09A8\u09CD\u09A1\u09BE\u09B0\u09C7\u09B0 \u09AA\u09CD\u09B0\u09A5\u09AE \u09AE\u09BE\u09B8 \u09B9\u09B2\u09CB \u09AE\u09C1\u09B9\u09B0\u09B0\u09AE\u0964"
+  },
+  {
+    category: "Islamic",
+    question: "\u09AA\u09AC\u09BF\u09A4\u09CD\u09B0 \u0995\u09C1\u09B0\u0986\u09A8\u09C7\u09B0 \u09B8\u09AC\u099A\u09C7\u09DF\u09C7 \u09A6\u09C0\u09B0\u09CD\u0998 \u09B8\u09C2\u09B0\u09BE \u0995\u09CB\u09A8\u099F\u09BF?",
+    options: ["\u09B8\u09C2\u09B0\u09BE \u0986\u09B2\u09C7 \u0987\u09AE\u09B0\u09BE\u09A8", "\u09B8\u09C2\u09B0\u09BE \u09AC\u09BE\u0995\u09BE\u09B0\u09BE", "\u09B8\u09C2\u09B0\u09BE \u09A8\u09BF\u09B8\u09BE", "\u09B8\u09C2\u09B0\u09BE \u09AE\u09BE\u09DF\u09BF\u09A6\u09BE\u09B9"],
+    correctIndex: 1,
+    explanation: "\u09E8\u09EE\u09EC \u0986\u09DF\u09BE\u09A4\u09AC\u09BF\u09B6\u09BF\u09B7\u09CD\u099F \u09B8\u09C2\u09B0\u09BE \u0986\u09B2-\u09AC\u09BE\u0995\u09BE\u09B0\u09BE \u0995\u09C1\u09B0\u0986\u09A8\u09C7\u09B0 \u09A6\u09C0\u09B0\u09CD\u0998\u09A4\u09AE \u09B8\u09C2\u09B0\u09BE\u0964"
+  },
+  {
+    category: "Islamic",
+    question: "\u09B2\u09BE\u0987\u09B2\u09BE\u09A4\u09C1\u09B2 \u0995\u09A6\u09B0 \u0995\u09CB\u09A8 \u09AE\u09BE\u09B8\u09C7 \u0986\u09B8\u09C7?",
+    options: ["\u09B6\u09BE\u09AC\u09BE\u09A8", "\u09B0\u09AE\u099C\u09BE\u09A8", "\u099C\u09BF\u09B2\u09B9\u099C\u09CD\u099C", "\u09AE\u09C1\u09B9\u09B0\u09B0\u09AE"],
+    correctIndex: 1,
+    explanation: "\u09AE\u09B9\u09BF\u09AE\u09BE\u09A8\u09CD\u09AC\u09BF\u09A4 \u09B2\u09BE\u0987\u09B2\u09BE\u09A4\u09C1\u09B2 \u0995\u09A6\u09B0 \u09AA\u09AC\u09BF\u09A4\u09CD\u09B0 \u09B0\u09AE\u099C\u09BE\u09A8 \u09AE\u09BE\u09B8\u09C7\u09B0 \u09B6\u09C7\u09B7 \u09A6\u09B6\u0995\u09C7 \u0986\u09B8\u09C7\u0964"
+  },
+  {
+    category: "Islamic",
+    question: "\u0987\u09B8\u09B2\u09BE\u09AE\u09C7\u09B0 \u09AA\u099E\u09CD\u099A\u09B8\u09CD\u09A4\u09AE\u09CD\u09AD\u09C7\u09B0 \u09AE\u09A7\u09CD\u09AF\u09C7 \u09AF\u09BE\u0995\u09BE\u09A4 \u0995\u09A4\u09A4\u09AE \u09B8\u09CD\u09A4\u09AE\u09CD\u09AD?",
+    options: ["\u09A6\u09CD\u09AC\u09BF\u09A4\u09C0\u09DF", "\u09A4\u09C3\u09A4\u09C0\u09DF", "\u099A\u09A4\u09C1\u09B0\u09CD\u09A5", "\u09AA\u099E\u09CD\u099A\u09AE"],
+    correctIndex: 1,
+    explanation: "\u0995\u09BE\u09B2\u09C7\u09AE\u09BE \u0993 \u09B8\u09BE\u09B2\u09BE\u09A4\u09C7\u09B0 \u09AA\u09B0 \u09AF\u09BE\u0995\u09BE\u09A4 \u0987\u09B8\u09B2\u09BE\u09AE\u09C7\u09B0 \u09A4\u09C3\u09A4\u09C0\u09DF \u09AE\u09C2\u09B2 \u09B8\u09CD\u09A4\u09AE\u09CD\u09AD\u0964"
+  },
+  {
+    category: "Islamic",
+    question: "\u09AA\u09AC\u09BF\u09A4\u09CD\u09B0 \u0995\u09BE\u09AC\u09BE \u09B6\u09B0\u09C0\u09AB \u0995\u09CB\u09A8 \u09B6\u09B9\u09B0\u09C7 \u0985\u09AC\u09B8\u09CD\u09A5\u09BF\u09A4?",
+    options: ["\u09AE\u09A6\u09BF\u09A8\u09BE", "\u09AE\u0995\u09CD\u0995\u09BE", "\u099C\u09C7\u09B0\u09C1\u099C\u09BE\u09B2\u09C7\u09AE", "\u09A4\u09BE\u09DF\u09C7\u09AB"],
+    correctIndex: 1,
+    explanation: "\u09AE\u09B8\u099C\u09BF\u09A6\u09C1\u09B2 \u09B9\u09BE\u09B0\u09BE\u09AE \u0993 \u0995\u09BE\u09AC\u09BE \u09B6\u09B0\u09C0\u09AB \u09B8\u09CC\u09A6\u09BF \u0986\u09B0\u09AC\u09C7\u09B0 \u09AE\u0995\u09CD\u0995\u09BE \u09A8\u0997\u09B0\u09C0\u09A4\u09C7 \u0985\u09AC\u09B8\u09CD\u09A5\u09BF\u09A4\u0964"
+  },
+  {
+    category: "Islamic",
+    question: "\u09B9\u09AF\u09B0\u09A4 \u09AE\u09C1\u09B9\u09BE\u09AE\u09CD\u09AE\u09A6 (\u09B8\u09BE.)-\u098F\u09B0 \u0993\u09AA\u09B0 \u09B8\u09B0\u09CD\u09AC\u09AA\u09CD\u09B0\u09A5\u09AE \u0995\u09CB\u09A8 \u09B8\u09C2\u09B0\u09BE\u09B0 \u09AA\u09CD\u09B0\u09A5\u09AE \u09EB \u0986\u09DF\u09BE\u09A4 \u09A8\u09BE\u099C\u09BF\u09B2 \u09B9\u09DF?",
+    options: ["\u09B8\u09C2\u09B0\u09BE \u09AB\u09BE\u09A4\u09BF\u09B9\u09BE", "\u09B8\u09C2\u09B0\u09BE \u0986\u09B2\u09BE\u0995", "\u09B8\u09C2\u09B0\u09BE \u09AE\u09C1\u09A6\u09CD\u09A6\u09BE\u09B8\u09B8\u09BF\u09B0", "\u09B8\u09C2\u09B0\u09BE \u0987\u0996\u09B2\u09BE\u09B8"],
+    correctIndex: 1,
+    explanation: "\u09B9\u09C7\u09B0\u09BE \u0997\u09C1\u09B9\u09BE\u09DF \u09B8\u09B0\u09CD\u09AC\u09AA\u09CD\u09B0\u09A5\u09AE \u09B8\u09C2\u09B0\u09BE \u0986\u09B2-\u0986\u09B2\u09BE\u0995\u09C7\u09B0 \u09AA\u09CD\u09B0\u09A5\u09AE \u09EB\u099F\u09BF \u0986\u09DF\u09BE\u09A4 \u09A8\u09BE\u099C\u09BF\u09B2 \u09B9\u09DF\u0964"
+  },
+  {
+    category: "Islamic",
+    question: '\u0995\u09CB\u09A8 \u09B8\u09C2\u09B0\u09BE\u09DF \u09A6\u09C1\u09AC\u09BE\u09B0 "\u09AC\u09BF\u09B8\u09AE\u09BF\u09B2\u09CD\u09B2\u09BE\u09B9\u09BF\u09B0 \u09B0\u09BE\u09B9\u09AE\u09BE\u09A8\u09BF\u09B0 \u09B0\u09BE\u09B9\u09BF\u09AE" \u098F\u09B8\u09C7\u099B\u09C7?',
+    options: ["\u09B8\u09C2\u09B0\u09BE \u09A4\u09BE\u0993\u09AC\u09BE", "\u09B8\u09C2\u09B0\u09BE \u09A8\u09BE\u09AE\u09B2", "\u09B8\u09C2\u09B0\u09BE \u0995\u09BE\u09B9\u09BE\u09AB", "\u09B8\u09C2\u09B0\u09BE \u09AB\u09C1\u09B0\u0995\u09BE\u09A8"],
+    correctIndex: 1,
+    explanation: "\u09B8\u09C2\u09B0\u09BE \u0986\u09A8-\u09A8\u09BE\u09AE\u09B2\u09C7\u09B0 \u09B6\u09C1\u09B0\u09C1\u09A4\u09C7 \u098F\u09AC\u0982 \u09E9\u09E6 \u09A8\u09AE\u09CD\u09AC\u09B0 \u0986\u09DF\u09BE\u09A4\u09C7 \u09AE\u09CB\u099F \u09A6\u09C1\u09AC\u09BE\u09B0 \u09AC\u09BF\u09B8\u09AE\u09BF\u09B2\u09CD\u09B2\u09BE\u09B9 \u09B0\u09DF\u09C7\u099B\u09C7\u0964"
+  },
+  {
+    category: "Islamic",
+    question: "\u09AE\u09B8\u099C\u09BF\u09A6\u09C7 \u09A8\u09AC\u09AC\u09C0 \u0995\u09CB\u09A8 \u09B6\u09B9\u09B0\u09C7 \u0985\u09AC\u09B8\u09CD\u09A5\u09BF\u09A4?",
+    options: ["\u09AE\u0995\u09CD\u0995\u09BE", "\u09AE\u09A6\u09BF\u09A8\u09BE", "\u09A6\u09BE\u09AE\u09C7\u09B8\u09CD\u0995", "\u09AC\u09BE\u0997\u09A6\u09BE\u09A6"],
+    correctIndex: 1,
+    explanation: "\u09A8\u09AC\u09C0 \u0995\u09B0\u09C0\u09AE (\u09B8\u09BE.) \u09A8\u09BF\u09B0\u09CD\u09AE\u09BF\u09A4 \u09AE\u09B8\u099C\u09BF\u09A6\u09C7 \u09A8\u09AC\u09AC\u09C0 \u09AE\u09A6\u09BF\u09A8\u09BE\u09DF \u0985\u09AC\u09B8\u09CD\u09A5\u09BF\u09A4\u0964"
+  },
+  {
+    category: "General Knowledge",
+    question: "\u09AC\u09BE\u0982\u09B2\u09BE\u09A6\u09C7\u09B6\u09C7\u09B0 \u09A6\u09C0\u09B0\u09CD\u0998\u09A4\u09AE \u09A8\u09A6\u09C0\u09B0 \u09A8\u09BE\u09AE \u0995\u09C0?",
+    options: ["\u09AA\u09A6\u09CD\u09AE\u09BE", "\u09AE\u09C7\u0998\u09A8\u09BE", "\u09AF\u09AE\u09C1\u09A8\u09BE", "\u09B8\u09C1\u09B0\u09AE\u09BE"],
+    correctIndex: 1,
+    explanation: "\u09AE\u09C7\u0998\u09A8\u09BE \u09AC\u09BE\u0982\u09B2\u09BE\u09A6\u09C7\u09B6\u09C7\u09B0 \u09A6\u09C0\u09B0\u09CD\u0998\u09A4\u09AE \u0993 \u09AA\u09CD\u09B0\u09B6\u09B8\u09CD\u09A4\u09A4\u09AE \u09A8\u09A6\u09C0\u0964"
+  },
+  {
+    category: "General Knowledge",
+    question: "\u09B8\u09C2\u09B0\u09CD\u09AF \u09A5\u09C7\u0995\u09C7 \u09AA\u09C3\u09A5\u09BF\u09AC\u09C0\u09A4\u09C7 \u0986\u09B2\u09CB \u0986\u09B8\u09A4\u09C7 \u0986\u09A8\u09C1\u09AE\u09BE\u09A8\u09BF\u0995 \u0995\u09A4 \u09B8\u09AE\u09DF \u09B2\u09BE\u0997\u09C7?",
+    options: ["\u09AA\u09CD\u09B0\u09BE\u09DF \u09E8 \u09AE\u09BF\u09A8\u09BF\u099F", "\u09AA\u09CD\u09B0\u09BE\u09DF \u09EE \u09AE\u09BF\u09A8\u09BF\u099F \u09E8\u09E6 \u09B8\u09C7\u0995\u09C7\u09A8\u09CD\u09A1", "\u09AA\u09CD\u09B0\u09BE\u09DF \u09E7\u09EB \u09AE\u09BF\u09A8\u09BF\u099F", "\u09AA\u09CD\u09B0\u09BE\u09DF \u09E7 \u0998\u09A3\u09CD\u099F\u09BE"],
+    correctIndex: 1,
+    explanation: "\u09B8\u09C2\u09B0\u09CD\u09AF \u09A5\u09C7\u0995\u09C7 \u09AA\u09C3\u09A5\u09BF\u09AC\u09C0\u09A4\u09C7 \u0986\u09B2\u09CB \u09AA\u09CC\u0981\u099B\u09BE\u09A4\u09C7 \u09AA\u09CD\u09B0\u09BE\u09DF \u09EE \u09AE\u09BF\u09A8\u09BF\u099F \u09E8\u09E6 \u09B8\u09C7\u0995\u09C7\u09A8\u09CD\u09A1 \u09B8\u09AE\u09DF \u09B2\u09BE\u0997\u09C7\u0964"
+  },
+  {
+    category: "General Knowledge",
+    question: "\u09AC\u09BF\u09B6\u09CD\u09AC\u09C7\u09B0 \u09AC\u09C3\u09B9\u09A4\u09CD\u09A4\u09AE \u09AE\u09B9\u09BE\u09B8\u09BE\u0997\u09B0 \u0995\u09CB\u09A8\u099F\u09BF?",
+    options: ["\u0986\u099F\u09B2\u09BE\u09A8\u09CD\u099F\u09BF\u0995 \u09AE\u09B9\u09BE\u09B8\u09BE\u0997\u09B0", "\u09AD\u09BE\u09B0\u09A4 \u09AE\u09B9\u09BE\u09B8\u09BE\u0997\u09B0", "\u09AA\u09CD\u09B0\u09B6\u09BE\u09A8\u09CD\u09A4 \u09AE\u09B9\u09BE\u09B8\u09BE\u0997\u09B0", "\u0986\u09B0\u09CD\u0995\u099F\u09BF\u0995 \u09AE\u09B9\u09BE\u09B8\u09BE\u0997\u09B0"],
+    correctIndex: 2,
+    explanation: "\u09AA\u09CD\u09B0\u09B6\u09BE\u09A8\u09CD\u09A4 \u09AE\u09B9\u09BE\u09B8\u09BE\u0997\u09B0 \u09AA\u09C3\u09A5\u09BF\u09AC\u09C0\u09B0 \u09AC\u09C3\u09B9\u09A4\u09CD\u09A4\u09AE \u0993 \u0997\u09AD\u09C0\u09B0\u09A4\u09AE \u09AE\u09B9\u09BE\u09B8\u09BE\u0997\u09B0\u0964"
+  },
+  {
+    category: "General Knowledge",
+    question: "\u09AE\u09BE\u09A8\u09AC\u09A6\u09C7\u09B9\u09C7\u09B0 \u09B8\u09AC\u099A\u09C7\u09DF\u09C7 \u09AC\u09DC \u0985\u09AD\u09CD\u09AF\u09A8\u09CD\u09A4\u09B0\u09C0\u09A3 \u0985\u0999\u09CD\u0997 (Organ) \u0995\u09CB\u09A8\u099F\u09BF?",
+    options: ["\u09B9\u09C3\u09CE\u09AA\u09BF\u09A3\u09CD\u09A1", "\u09AF\u0995\u09C3\u09CE (Liver)", "\u09AB\u09C1\u09B8\u09AB\u09C1\u09B8", "\u09AC\u09C3\u0995\u09CD\u0995 (Kidney)"],
+    correctIndex: 1,
+    explanation: "\u09AF\u0995\u09C3\u09CE \u09AC\u09BE \u09B2\u09BF\u09AD\u09BE\u09B0 \u09AE\u09BE\u09A8\u09AC\u09A6\u09C7\u09B9\u09C7\u09B0 \u09B8\u09AC\u099A\u09C7\u09DF\u09C7 \u09AC\u09DC \u0985\u09AD\u09CD\u09AF\u09A8\u09CD\u09A4\u09B0\u09C0\u09A3 \u0985\u0999\u09CD\u0997\u0964"
+  },
+  {
+    category: "General Knowledge",
+    question: "\u099C\u09BE\u09AA\u09BE\u09A8\u09C7\u09B0 \u09AE\u09C1\u09A6\u09CD\u09B0\u09BE\u09B0 \u09A8\u09BE\u09AE \u0995\u09C0?",
+    options: ["\u0987\u0989\u09DF\u09BE\u09A8", "\u0993\u09A8", "\u0987\u09DF\u09C7\u09A8", "\u09B0\u09BF\u0999\u09CD\u0997\u09BF\u09A4"],
+    correctIndex: 2,
+    explanation: "\u099C\u09BE\u09AA\u09BE\u09A8\u09C7\u09B0 \u099C\u09BE\u09A4\u09C0\u09DF \u09AE\u09C1\u09A6\u09CD\u09B0\u09BE\u09B0 \u09A8\u09BE\u09AE \u0987\u09DF\u09C7\u09A8 (JPY)\u0964"
+  },
+  {
+    category: "General Knowledge",
+    question: "\u09AA\u09C3\u09A5\u09BF\u09AC\u09C0\u09B0 \u09AC\u09BE\u09DF\u09C1\u09AE\u09A3\u09CD\u09A1\u09B2\u09C7 \u09B8\u09AC\u099A\u09C7\u09DF\u09C7 \u09AC\u09C7\u09B6\u09BF \u09AA\u09B0\u09BF\u09AE\u09BE\u09A3\u09C7 \u0995\u09CB\u09A8 \u0997\u09CD\u09AF\u09BE\u09B8 \u09A5\u09BE\u0995\u09C7?",
+    options: ["\u0985\u0995\u09CD\u09B8\u09BF\u099C\u09C7\u09A8", "\u09A8\u09BE\u0987\u099F\u09CD\u09B0\u09CB\u099C\u09C7\u09A8", "\u0995\u09BE\u09B0\u09CD\u09AC\u09A8 \u09A1\u09BE\u0987-\u0985\u0995\u09CD\u09B8\u09BE\u0987\u09A1", "\u0986\u09B0\u09CD\u0997\u09A8"],
+    correctIndex: 1,
+    explanation: "\u09AA\u09C3\u09A5\u09BF\u09AC\u09C0\u09B0 \u09AC\u09BE\u09DF\u09C1\u09AE\u09A3\u09CD\u09A1\u09B2\u09C7\u09B0 \u09AA\u09CD\u09B0\u09BE\u09DF \u09ED\u09EE% \u09B9\u09B2\u09CB \u09A8\u09BE\u0987\u099F\u09CD\u09B0\u09CB\u099C\u09C7\u09A8 \u0997\u09CD\u09AF\u09BE\u09B8\u0964"
+  },
+  {
+    category: "General Knowledge",
+    question: "\u09AC\u09BE\u0982\u09B2\u09BE\u09A6\u09C7\u09B6\u09C7\u09B0 \u099C\u09BE\u09A4\u09C0\u09DF \u09AB\u09C1\u09B2\u09C7\u09B0 \u09AC\u09C8\u099C\u09CD\u099E\u09BE\u09A8\u09BF\u0995 \u09A8\u09BE\u09AE \u0995\u09C0?",
+    options: ["Nymphaea nouchali", "Nelumbo nucifera", "Mangifera indica", "Artocarpus heterophyllus"],
+    correctIndex: 0,
+    explanation: "\u09AC\u09BE\u0982\u09B2\u09BE\u09A6\u09C7\u09B6\u09C7\u09B0 \u099C\u09BE\u09A4\u09C0\u09DF \u09AB\u09C1\u09B2 \u09B6\u09BE\u09AA\u09B2\u09BE\u09B0 \u09AC\u09C8\u099C\u09CD\u099E\u09BE\u09A8\u09BF\u0995 \u09A8\u09BE\u09AE Nymphaea nouchali\u0964"
+  },
+  {
+    category: "General Knowledge",
+    question: "\u0986\u09A8\u09CD\u09A4\u09B0\u09CD\u099C\u09BE\u09A4\u09BF\u0995 \u09AE\u09BE\u09A4\u09C3\u09AD\u09BE\u09B7\u09BE \u09A6\u09BF\u09AC\u09B8 \u09AA\u09CD\u09B0\u09A4\u09BF \u09AC\u099B\u09B0 \u0995\u09AC\u09C7 \u09AA\u09BE\u09B2\u09BF\u09A4 \u09B9\u09DF?",
+    options: ["\u09E7\u09EC \u09A1\u09BF\u09B8\u09C7\u09AE\u09CD\u09AC\u09B0", "\u09E8\u09E7 \u09AB\u09C7\u09AC\u09CD\u09B0\u09C1\u09DF\u09BE\u09B0\u09BF", "\u09E8\u09EC \u09AE\u09BE\u09B0\u09CD\u099A", "\u09EE \u09AE\u09BE\u09B0\u09CD\u099A"],
+    correctIndex: 1,
+    explanation: "\u09E7\u09EF\u09EB\u09E8 \u09B8\u09BE\u09B2\u09C7\u09B0 \u09AD\u09BE\u09B7\u09BE \u0986\u09A8\u09CD\u09A6\u09CB\u09B2\u09A8\u09C7\u09B0 \u09B8\u09CD\u09AE\u09B0\u09A3\u09C7 \u09E8\u09E7 \u09AB\u09C7\u09AC\u09CD\u09B0\u09C1\u09DF\u09BE\u09B0\u09BF \u0986\u09A8\u09CD\u09A4\u09B0\u09CD\u099C\u09BE\u09A4\u09BF\u0995 \u09AE\u09BE\u09A4\u09C3\u09AD\u09BE\u09B7\u09BE \u09A6\u09BF\u09AC\u09B8 \u09AA\u09BE\u09B2\u09BF\u09A4 \u09B9\u09DF\u0964"
+  },
+  {
+    category: "General Knowledge",
+    question: "\u0995\u09AE\u09CD\u09AA\u09BF\u0989\u099F\u09BE\u09B0\u09C7\u09B0 \u09AE\u09B8\u09CD\u09A4\u09BF\u09B7\u09CD\u0995 (Brain of Computer) \u0995\u09BE\u0995\u09C7 \u09AC\u09B2\u09BE \u09B9\u09DF?",
+    options: ["RAM", "CPU", "Hard Disk", "Monitor"],
+    correctIndex: 1,
+    explanation: "\u09B8\u09C7\u09A8\u09CD\u099F\u09CD\u09B0\u09BE\u09B2 \u09AA\u09CD\u09B0\u09B8\u09C7\u09B8\u09BF\u0982 \u0987\u0989\u09A8\u09BF\u099F (CPU)-\u0995\u09C7 \u0995\u09AE\u09CD\u09AA\u09BF\u0989\u099F\u09BE\u09B0\u09C7\u09B0 \u09AE\u09B8\u09CD\u09A4\u09BF\u09B7\u09CD\u0995 \u09AC\u09B2\u09BE \u09B9\u09DF\u0964"
+  },
+  {
+    category: "General Knowledge",
+    question: "\u09AC\u09BF\u09B6\u09CD\u09AC\u09C7\u09B0 \u09B8\u09B0\u09CD\u09AC\u09CB\u099A\u09CD\u099A \u09AA\u09B0\u09CD\u09AC\u09A4\u09B6\u09C3\u0999\u09CD\u0997 \u09AE\u09BE\u0989\u09A8\u09CD\u099F \u098F\u09AD\u09BE\u09B0\u09C7\u09B8\u09CD\u099F \u0995\u09CB\u09A8 \u09A6\u09C7\u09B6\u09C7 \u0985\u09AC\u09B8\u09CD\u09A5\u09BF\u09A4?",
+    options: ["\u09AD\u09BE\u09B0\u09A4 \u0993 \u09AD\u09C1\u099F\u09BE\u09A8", "\u09A8\u09C7\u09AA\u09BE\u09B2 \u0993 \u099A\u09C0\u09A8 (\u09A4\u09BF\u09AC\u09CD\u09AC\u09A4)", "\u09AA\u09BE\u0995\u09BF\u09B8\u09CD\u09A4\u09BE\u09A8", "\u09AE\u09BF\u09DF\u09BE\u09A8\u09AE\u09BE\u09B0"],
+    correctIndex: 1,
+    explanation: "\u09AE\u09BE\u0989\u09A8\u09CD\u099F \u098F\u09AD\u09BE\u09B0\u09C7\u09B8\u09CD\u099F \u09A8\u09C7\u09AA\u09BE\u09B2 \u0993 \u099A\u09C0\u09A8\u09C7\u09B0 \u09A4\u09BF\u09AC\u09CD\u09AC\u09A4 \u09B8\u09C0\u09AE\u09BE\u09A8\u09CD\u09A4\u09C7 \u0985\u09AC\u09B8\u09CD\u09A5\u09BF\u09A4\u0964"
+  },
+  {
+    category: "General Knowledge",
+    question: "\u099C\u09B2\u09C7\u09B0 \u09B0\u09BE\u09B8\u09BE\u09DF\u09A8\u09BF\u0995 \u09B8\u0982\u0995\u09C7\u09A4 (Chemical Formula) \u0995\u09CB\u09A8\u099F\u09BF?",
+    options: ["CO\u2082", "H\u2082O", "NaCl", "O\u2082"],
+    correctIndex: 1,
+    explanation: "\u09AC\u09BF\u09B6\u09C1\u09A6\u09CD\u09A7 \u09AA\u09BE\u09A8\u09BF\u09B0 \u09B0\u09BE\u09B8\u09BE\u09DF\u09A8\u09BF\u0995 \u09B8\u0982\u0995\u09C7\u09A4 \u09B9\u09B2\u09CB H\u2082O\u0964"
+  },
+  {
+    category: "General Knowledge",
+    question: "\u09B8\u09CC\u09B0\u099C\u0997\u09A4\u09C7\u09B0 \u09B8\u09AC\u099A\u09C7\u09DF\u09C7 \u09AC\u09DC \u0997\u09CD\u09B0\u09B9\u09C7\u09B0 \u09A8\u09BE\u09AE \u0995\u09C0?",
+    options: ["\u09B6\u09A8\u09BF", "\u09AC\u09C3\u09B9\u09B8\u09CD\u09AA\u09A4\u09BF", "\u09AE\u0999\u09CD\u0997\u09B2", "\u09A8\u09C7\u09AA\u099A\u09C1\u09A8"],
+    correctIndex: 1,
+    explanation: "\u09AC\u09C3\u09B9\u09B8\u09CD\u09AA\u09A4\u09BF (Jupiter) \u09B8\u09CC\u09B0\u099C\u0997\u09A4\u09C7\u09B0 \u09AC\u09C3\u09B9\u09A4\u09CD\u09A4\u09AE \u0997\u09CD\u09B0\u09B9\u0964"
+  }
+];
+function decodeHtmlEntities(str) {
+  return str.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#039;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&#(\d+);/g, (_m, n) => String.fromCharCode(Number(n))).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+}
+async function fetchOpenTriviaQuestions(count = 2) {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
+    const res = await fetch(
+      `https://opentdb.com/api.php?amount=${count}&category=9&type=multiple`,
+      { signal: controller.signal }
+    );
+    clearTimeout(timer);
+    if (!res.ok) return [];
+    const data = await res.json();
+    if (data.response_code !== 0 || !Array.isArray(data.results)) return [];
+    return data.results.map((item, idx) => {
+      const correct = decodeHtmlEntities(item.correct_answer);
+      const opts = [correct, ...item.incorrect_answers.map(decodeHtmlEntities)].sort(
+        () => Math.random() - 0.5
+      );
+      return {
+        id: `otdb-${Date.now()}-${idx}`,
+        category: "General Knowledge",
+        question: decodeHtmlEntities(item.question),
+        options: opts,
+        correctIndex: opts.indexOf(correct),
+        explanation: `Correct Answer: ${correct}`
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+async function buildDailyQuizForDate(dateKey, customBank) {
+  const rng = makeRng(`quiz-${dateKey}`);
+  const islamic = CURATED_QUIZ_BANK.filter((q) => q.category === "Islamic");
+  const gk = CURATED_QUIZ_BANK.filter((q) => q.category === "General Knowledge");
+  const pick = (arr, n) => {
+    const copy = [...arr];
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy.slice(0, n);
+  };
+  const chosenIslamic = pick(islamic, 4).map((q, i) => ({
+    ...q,
+    id: `${dateKey}-isl-${i}`
+  }));
+  const chosenGk = pick(gk, 3).map((q, i) => ({
+    ...q,
+    id: `${dateKey}-gk-${i}`
+  }));
+  const liveTrivia = await fetchOpenTriviaQuestions(2);
+  const customToday = customBank.slice(0, 2);
+  const questions = [...chosenIslamic, ...chosenGk, ...liveTrivia, ...customToday];
+  return {
+    date: dateKey,
+    publishedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    questions,
+    sourceNote: liveTrivia.length > 0 ? "Islamic & General Knowledge Bank + Live Open Trivia DB" : "Curated Islamic & General Knowledge Bank"
+  };
+}
+function pruneQuizDays(days, todayKey) {
+  return days.filter((d) => {
+    const age = daysBetweenDateKeys(d.date, todayKey);
+    return age >= 0 && age <= RETENTION_DAYS;
+  }).sort((a, b) => b.date.localeCompare(a.date));
+}
+async function getDailyQuizPublic(forceRefreshToday = false) {
+  const flags = await getFeatureFlags();
+  const todayKey = getBdDateKey(0);
+  const state = await readExtJson(EXT_KEYS.quiz, {
+    days: [],
+    customBank: []
+  });
+  let days = pruneQuizDays(state.days || [], todayKey);
+  let today = days.find((d) => d.date === todayKey);
+  if (!today || forceRefreshToday) {
+    today = await buildDailyQuizForDate(todayKey, state.customBank || []);
+    days = pruneQuizDays([today, ...days.filter((d) => d.date !== todayKey)], todayKey);
+    await writeExtJson(EXT_KEYS.quiz, {
+      days,
+      customBank: state.customBank || []
+    });
+  } else if (days.length !== (state.days || []).length) {
+    await writeExtJson(EXT_KEYS.quiz, {
+      days,
+      customBank: state.customBank || []
+    });
+  }
+  return {
+    enabled: flags.daily_quiz_enabled,
+    today,
+    archive: days.filter((d) => d.date !== todayKey),
+    retentionDays: RETENTION_DAYS
+  };
+}
+async function addCustomQuizQuestion(q) {
+  const state = await readExtJson(EXT_KEYS.quiz, {
+    days: [],
+    customBank: []
+  });
+  const entry = {
+    ...q,
+    id: `custom-${crypto4.randomUUID().slice(0, 8)}`
+  };
+  const customBank = [entry, ...state.customBank || []].slice(0, 20);
+  const todayKey = getBdDateKey(0);
+  const updatedDays = (state.days || []).map(
+    (d) => d.date === todayKey ? { ...d, questions: [...d.questions, entry] } : d
+  );
+  await writeExtJson(EXT_KEYS.quiz, {
+    days: pruneQuizDays(updatedDays, todayKey),
+    customBank
+  });
+  return getDailyQuizPublic(false);
+}
+async function cleanupOldQuizzes() {
+  const todayKey = getBdDateKey(0);
+  const state = await readExtJson(EXT_KEYS.quiz, {
+    days: [],
+    customBank: []
+  });
+  const days = pruneQuizDays(state.days || [], todayKey);
+  await writeExtJson(EXT_KEYS.quiz, {
+    days,
+    customBank: state.customBank || []
+  });
+  return getDailyQuizPublic(false);
+}
+function generateDailySudoku6x6(dateKey) {
+  const rng = makeRng(`sudoku-${dateKey}`);
+  const base = [
+    [1, 2, 3, 4, 5, 6],
+    [4, 5, 6, 1, 2, 3],
+    [2, 3, 1, 5, 6, 4],
+    [5, 6, 4, 2, 3, 1],
+    [3, 1, 2, 6, 4, 5],
+    [6, 4, 5, 3, 1, 2]
+  ];
+  const digits = [1, 2, 3, 4, 5, 6];
+  for (let i = digits.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [digits[i], digits[j]] = [digits[j], digits[i]];
+  }
+  const mapDigit = (v) => digits[v - 1];
+  const grid = base.map((row) => row.map(mapDigit));
+  for (const b of [0, 2, 4]) {
+    if (rng() > 0.5) {
+      [grid[b], grid[b + 1]] = [grid[b + 1], grid[b]];
+    }
+  }
+  const bands = [0, 1, 2];
+  for (let i = bands.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [bands[i], bands[j]] = [bands[j], bands[i]];
+  }
+  const solution = bands.flatMap((b) => [grid[b * 2], grid[b * 2 + 1]]);
+  const given = solution.map((row) => [...row]);
+  const coords = [];
+  for (let r = 0; r < 6; r++) {
+    for (let c = 0; c < 6; c++) coords.push([r, c]);
+  }
+  for (let i = coords.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [coords[i], coords[j]] = [coords[j], coords[i]];
+  }
+  for (let k = 0; k < 18; k++) {
+    const [r, c] = coords[k];
+    given[r][c] = 0;
+  }
+  return { size: 6, given, solution };
+}
+function generateDailyMath(dateKey) {
+  const rng = makeRng(`math-${dateKey}`);
+  const rInt = (min, max) => Math.floor(rng() * (max - min + 1)) + min;
+  const a1 = rInt(14, 48);
+  const b1 = rInt(12, 39);
+  const a2 = rInt(6, 14);
+  const b2 = rInt(7, 15);
+  const c2 = rInt(5, 22);
+  const pct = [10, 20, 25, 50][rInt(0, 3)];
+  const baseAmt = rInt(2, 9) * 100;
+  const seqStart = rInt(3, 9);
+  const seqStep = rInt(4, 9);
+  const eqX = rInt(4, 15);
+  const eqCoef = rInt(2, 5);
+  const eqAdd = rInt(5, 18);
+  const eqTotal = eqCoef * eqX + eqAdd;
+  return [
+    {
+      id: `${dateKey}-m1`,
+      prompt: `${a1} + ${b1} = ?`,
+      answer: a1 + b1,
+      hint: "Add tens first, then units."
+    },
+    {
+      id: `${dateKey}-m2`,
+      prompt: `(${a2} \xD7 ${b2}) + ${c2} = ?`,
+      answer: a2 * b2 + c2,
+      hint: "Multiply inside parentheses before adding."
+    },
+    {
+      id: `${dateKey}-m3`,
+      prompt: `What is ${pct}% of ${baseAmt}?`,
+      answer: Math.round(pct / 100 * baseAmt),
+      hint: `${pct}% = ${pct}/100 \xD7 ${baseAmt}.`
+    },
+    {
+      id: `${dateKey}-m4`,
+      prompt: `Next number in sequence: ${seqStart}, ${seqStart + seqStep}, ${seqStart + seqStep * 2}, ${seqStart + seqStep * 3}, ?`,
+      answer: seqStart + seqStep * 4,
+      hint: `Each step increases by ${seqStep}.`
+    },
+    {
+      id: `${dateKey}-m5`,
+      prompt: `Solve for x: ${eqCoef}x + ${eqAdd} = ${eqTotal}`,
+      answer: eqX,
+      hint: `Subtract ${eqAdd} from ${eqTotal}, then divide by ${eqCoef}.`
+    }
+  ];
+}
+var DAILY_WORD_POOL = [
+  { answer: "QURAN", category: "Islamic", hint: "Holy Book of Islam" },
+  { answer: "SALAH", category: "Islamic", hint: "Five daily prayers" },
+  { answer: "ZAKAT", category: "Islamic", hint: "Charity pillar of Islam" },
+  { answer: "MAKKAH", category: "Islamic", hint: "City of the Kaaba" },
+  { answer: "GENIE", category: "Shopping", hint: "First word of this store" },
+  { answer: "MARKET", category: "Shopping", hint: "Place where goods are bought" },
+  { answer: "DELIVER", category: "Shopping", hint: "Bringing an order to your door" },
+  { answer: "SYLHET", category: "Geography", hint: "Tea-garden division in Bangladesh" },
+  { answer: "DHAKA", category: "Geography", hint: "Capital city of Bangladesh" },
+  { answer: "RIVER", category: "Nature", hint: "Flowing freshwater stream" },
+  { answer: "PLANET", category: "Science", hint: "Earth is one orbiting the Sun" },
+  { answer: "ORBIT", category: "Science", hint: "Curved path around a star" },
+  { answer: "LOGIC", category: "Brain", hint: "Reasoning used to solve puzzles" },
+  { answer: "NUMBER", category: "Math", hint: "Used in counting and Sudoku" },
+  { answer: "RAINBOW", category: "Weather", hint: "Seven colors after rain" }
+];
+function generateDailyWords(dateKey) {
+  const rng = makeRng(`words-${dateKey}`);
+  const copy = [...DAILY_WORD_POOL];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy.slice(0, 4).map((item, idx) => {
+    const chars = item.answer.split("");
+    for (let i = chars.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [chars[i], chars[j]] = [chars[j], chars[i]];
+    }
+    const scrambled = chars.join("") === item.answer ? chars.slice().reverse().join("") : chars.join("");
+    return {
+      id: `${dateKey}-w-${idx}`,
+      scrambled,
+      answer: item.answer,
+      category: item.category,
+      hint: item.hint
+    };
+  });
+}
+function buildDailyPuzzleForDate(dateKey) {
+  return {
+    date: dateKey,
+    publishedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    sudoku: generateDailySudoku6x6(dateKey),
+    math: generateDailyMath(dateKey),
+    wordPuzzle: generateDailyWords(dateKey)
+  };
+}
+function prunePuzzleDays(days, todayKey) {
+  return days.filter((d) => {
+    const age = daysBetweenDateKeys(d.date, todayKey);
+    return age >= 0 && age <= RETENTION_DAYS;
+  }).sort((a, b) => b.date.localeCompare(a.date));
+}
+async function getDailyPuzzlePublic() {
+  const flags = await getFeatureFlags();
+  const todayKey = getBdDateKey(0);
+  const state = await readExtJson(EXT_KEYS.puzzle, { days: [] });
+  let days = prunePuzzleDays(state.days || [], todayKey);
+  let today = days.find((d) => d.date === todayKey);
+  if (!today) {
+    today = buildDailyPuzzleForDate(todayKey);
+    days = prunePuzzleDays([today, ...days], todayKey);
+    await writeExtJson(EXT_KEYS.puzzle, { days });
+  } else if (days.length !== (state.days || []).length) {
+    await writeExtJson(EXT_KEYS.puzzle, { days });
+  }
+  return {
+    enabled: flags.puzzle_zone_enabled,
+    today,
+    archive: days.filter((d) => d.date !== todayKey),
+    retentionDays: RETENTION_DAYS
+  };
+}
+async function cleanupOldPuzzles() {
+  const todayKey = getBdDateKey(0);
+  const state = await readExtJson(EXT_KEYS.puzzle, { days: [] });
+  const days = prunePuzzleDays(state.days || [], todayKey);
+  await writeExtJson(EXT_KEYS.puzzle, { days });
+  return getDailyPuzzlePublic();
+}
+function validatePublicNewsUrl(raw) {
+  let parsed;
+  try {
+    parsed = new URL(raw.trim());
+  } catch {
+    return { ok: false, error: "Please enter a valid https:// news website or RSS feed URL." };
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return { ok: false, error: "Only http:// and https:// URLs are allowed." };
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (host === "localhost" || host === "0.0.0.0" || host === "::1" || host.endsWith(".local") || host.endsWith(".internal") || host.startsWith("127.") || host.startsWith("10.") || host.startsWith("192.168.") || host.startsWith("169.254.") || /^172\.(1[6-9]|2\d|3[01])\./.test(host)) {
+    return { ok: false, error: "Private or local network URLs are not permitted." };
+  }
+  return { ok: true, url: parsed.toString(), host };
+}
+function normalizeRootHost(urlStr) {
+  try {
+    return new URL(urlStr).hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+}
+async function ensureNewsSeeded(rawState) {
+  let state = {
+    config: {
+      auto_collect: rawState.config?.auto_collect ?? true,
+      auto_publish_verified: rawState.config?.auto_publish_verified ?? true,
+      expiry_hours: Math.min(72, Math.max(1, Number(rawState.config?.expiry_hours) || DEFAULT_NEWS_EXPIRY_HOURS)),
+      archive_retention_days: 0
+    },
+    sources: Array.isArray(rawState.sources) ? rawState.sources : [],
+    articles: Array.isArray(rawState.articles) ? rawState.articles : [],
+    expiredKeys: Array.isArray(rawState.expiredKeys) ? rawState.expiredKeys : [],
+    seeded20BdV1: Boolean(rawState.seeded20BdV1),
+    lastCollectedAt: rawState.lastCollectedAt || null
+  };
+  let changed = false;
+  if (!state.seeded20BdV1) {
+    const existingHosts = new Set(state.sources.map((s) => normalizeRootHost(s.url)).filter(Boolean));
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    const additions = [];
+    for (const seed of DEFAULT_BD_NEWS_CHANNEL_SEEDS) {
+      const seedHost = normalizeRootHost(seed.url);
+      if (seedHost && !existingHosts.has(seedHost)) {
+        existingHosts.add(seedHost);
+        additions.push({
+          id: seed.id,
+          name: seed.name,
+          url: seed.url,
+          trusted: true,
+          is_active: true,
+          last_checked_at: null,
+          last_status: "pending",
+          last_message: "Added news channel \u2014 click Collect & Verify News Now.",
+          created_at: nowIso
+        });
+      }
+    }
+    state = {
+      ...state,
+      config: {
+        ...state.config,
+        expiry_hours: DEFAULT_NEWS_EXPIRY_HOURS,
+        archive_retention_days: 0
+      },
+      sources: [...state.sources, ...additions],
+      seeded20BdV1: true
+    };
+    changed = true;
+  }
+  if (changed) {
+    await writeExtJson(EXT_KEYS.news, state);
+  }
+  return state;
+}
+function runNewsLifecycle(state) {
+  const now = Date.now();
+  const expiryHours = Math.min(72, Math.max(1, Number(state.config.expiry_hours) || DEFAULT_NEWS_EXPIRY_HOURS));
+  const expiryMs = expiryHours * 60 * 60 * 1e3;
+  let changed = false;
+  const kept = [];
+  const expiredSet = new Set(state.expiredKeys || []);
+  const markExpired = (item) => {
+    if (item.link) {
+      expiredSet.add(item.link.toLowerCase());
+    }
+    changed = true;
+  };
+  for (const item of state.articles) {
+    if (item.status === "archived") {
+      markExpired(item);
+      continue;
+    }
+    const expMs = Date.parse(item.expires_at);
+    const pubMs = Date.parse(item.published_at);
+    const colMs = Date.parse(item.collected_at);
+    if (item.status === "published") {
+      const pastExpiry = !Number.isNaN(expMs) && now >= expMs;
+      const pastWindowSinceCollected = !Number.isNaN(colMs) && now - colMs >= expiryMs;
+      const pastWindowSincePublished = !Number.isNaN(pubMs) && now - pubMs >= expiryMs;
+      if (pastExpiry || pastWindowSinceCollected || pastWindowSincePublished) {
+        markExpired(item);
+        continue;
+      }
+      kept.push(item);
+      continue;
+    }
+    if (!Number.isNaN(colMs) && now - colMs >= expiryMs || !Number.isNaN(pubMs) && now - pubMs >= expiryMs) {
+      markExpired(item);
+      continue;
+    }
+    kept.push(item);
+  }
+  const trimmedExpiredKeys = Array.from(expiredSet).slice(-600);
+  if (trimmedExpiredKeys.length !== (state.expiredKeys || []).length) {
+    changed = true;
+  }
+  return {
+    state: { ...state, articles: kept, expiredKeys: trimmedExpiredKeys },
+    changed
+  };
+}
+function cleanArticleText(raw, sourceName, sourceHost, preserveParagraphs) {
+  if (!raw) return "";
+  let text = raw;
+  if (preserveParagraphs) {
+    text = text.replace(/<\/(p|div|h[1-6]|li|blockquote)>/gi, "\n\n").replace(/<br\s*\/?>/gi, "\n");
+  }
+  text = text.replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/&quot;/gi, '"').replace(/&#039;|&apos;|&rsquo;|&lsquo;/gi, "'").replace(/&rdquo;|&ldquo;/gi, '"').replace(/&mdash;|&ndash;/gi, "\u2014").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&#x([0-9a-f]+);/gi, (_m, hex) => {
+    const code = parseInt(hex, 16);
+    return Number.isFinite(code) ? String.fromCharCode(code) : "";
+  }).replace(/&#(\d+);/g, (_m, n) => {
+    const code = Number(n);
+    return Number.isFinite(code) ? String.fromCharCode(code) : "";
+  }).replace(/<[^>]*>/g, preserveParagraphs ? "" : " ");
+  text = text.replace(/The post[\s\S]*?appeared first on[\s\S]*$/i, "").replace(/Read more[\s\S]*$/i, "").replace(/https?:\/\/\S+/gi, "").replace(/\bwww\.[a-z0-9.-]+\.[a-z]{2,}\S*/gi, "");
+  if (sourceHost) {
+    const escapedHost = sourceHost.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    text = text.replace(new RegExp(`\\b(?:www\\.)?${escapedHost}\\b`, "gi"), "");
+  }
+  if (sourceName) {
+    const baseName = sourceName.replace(/\([^)]*\)/g, "").trim();
+    if (baseName.length >= 3) {
+      const escapedName = baseName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      text = text.replace(new RegExp(`\\s*[\\-|\u2014|:]\\s*${escapedName}\\s*$`, "gi"), "").replace(new RegExp(`^\\s*${escapedName}\\s*[\\-|\u2014|:]\\s*`, "gi"), "");
+    }
+  }
+  if (preserveParagraphs) {
+    text = text.split(/\n{2,}/).map((para) => para.replace(/[ \t\r\n]+/g, " ").trim()).filter(Boolean).join("\n\n");
+  } else {
+    text = text.replace(/\s+/g, " ").trim();
+  }
+  return text;
+}
+function extractXmlTagRaw(block, tagName) {
+  const re = new RegExp(`<${tagName}[^>]*>([\\s\\S]*?)<\\/${tagName}>`, "i");
+  const m = block.match(re);
+  if (!m) return "";
+  let content = m[1].trim();
+  const cdata = content.match(/^<!\[CDATA\[([\s\S]*?)\]\]>$/i);
+  if (cdata) content = cdata[1];
+  return content;
+}
+function parseRssOrAtom(xmlText, feedUrl, sourceName, sourceHost) {
+  const out = [];
+  const rssItems = xmlText.match(/<item\b[\s\S]*?<\/item>/gi) || [];
+  for (const item of rssItems.slice(0, 15)) {
+    const rawTitle = extractXmlTagRaw(item, "title");
+    const title = cleanArticleText(rawTitle, sourceName, sourceHost, false);
+    let link = decodeHtmlEntities(extractXmlTagRaw(item, "link"));
+    if (!link) {
+      const guid = decodeHtmlEntities(extractXmlTagRaw(item, "guid"));
+      if (guid.startsWith("http")) link = guid;
+    }
+    const rawDate = decodeHtmlEntities(
+      extractXmlTagRaw(item, "pubDate") || extractXmlTagRaw(item, "dc:date") || extractXmlTagRaw(item, "published")
+    );
+    const rawDesc = extractXmlTagRaw(item, "description");
+    const rawEncoded = extractXmlTagRaw(item, "content:encoded");
+    const rawFull = rawEncoded.length > rawDesc.length ? rawEncoded : rawDesc;
+    const body = cleanArticleText(rawFull, sourceName, sourceHost, true).slice(0, 3e3);
+    const summary = cleanArticleText(rawDesc || rawEncoded, sourceName, sourceHost, false).slice(0, 260);
+    const parsedMs = rawDate ? Date.parse(rawDate) : NaN;
+    const validDate = !Number.isNaN(parsedMs);
+    out.push({
+      title,
+      link: link || feedUrl,
+      summary,
+      body: body || summary,
+      publishedAt: validDate ? new Date(parsedMs).toISOString() : (/* @__PURE__ */ new Date()).toISOString(),
+      validDate
+    });
+  }
+  if (out.length === 0) {
+    const atomEntries = xmlText.match(/<entry\b[\s\S]*?<\/entry>/gi) || [];
+    for (const entry of atomEntries.slice(0, 15)) {
+      const rawTitle = extractXmlTagRaw(entry, "title");
+      const title = cleanArticleText(rawTitle, sourceName, sourceHost, false);
+      const linkMatch = entry.match(/<link[^>]+href=["']([^"']+)["'][^>]*>/i);
+      const link = linkMatch ? linkMatch[1].trim() : feedUrl;
+      const rawDate = decodeHtmlEntities(
+        extractXmlTagRaw(entry, "published") || extractXmlTagRaw(entry, "updated")
+      );
+      const rawSummary = extractXmlTagRaw(entry, "summary");
+      const rawContent = extractXmlTagRaw(entry, "content");
+      const rawFull = rawContent.length > rawSummary.length ? rawContent : rawSummary;
+      const body = cleanArticleText(rawFull, sourceName, sourceHost, true).slice(0, 3e3);
+      const summary = cleanArticleText(rawSummary || rawContent, sourceName, sourceHost, false).slice(0, 260);
+      const parsedMs = rawDate ? Date.parse(rawDate) : NaN;
+      const validDate = !Number.isNaN(parsedMs);
+      out.push({
+        title,
+        link,
+        summary,
+        body: body || summary,
+        publishedAt: validDate ? new Date(parsedMs).toISOString() : (/* @__PURE__ */ new Date()).toISOString(),
+        validDate
+      });
+    }
+  }
+  return out;
+}
+async function fetchTextSafe(targetUrl) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4500);
+  try {
+    const res = await fetch(targetUrl, {
+      signal: controller.signal,
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+        Accept: "application/rss+xml, application/atom+xml, application/xml, text/xml, text/html"
+      }
+    });
+    const text = await res.text();
+    return { ok: res.ok, status: res.status, text: text.slice(0, 4e5), finalUrl: res.url || targetUrl };
+  } catch {
+    return { ok: false, status: 0, text: "", finalUrl: targetUrl };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function fetchFeedFromSource(source) {
+  const host = normalizeRootHost(source.url);
+  const first = await fetchTextSafe(source.url);
+  if (!first.ok) {
+    return {
+      ok: false,
+      message: first.status === 0 ? "Could not reach news channel (network/timeout)." : first.status === 403 ? "Channel blocked automated server fetch (HTTP 403)." : `Channel returned HTTP ${first.status}.`,
+      items: []
+    };
+  }
+  let xml = first.text;
+  let feedUrl = first.finalUrl;
+  if (!/<(rss|feed|RDF)\b/i.test(xml)) {
+    const altMatch = xml.match(
+      /<link[^>]+rel=["'][^"']*alternate[^"']*["'][^>]+type=["']application\/(rss|atom)\+xml["'][^>]+href=["']([^"']+)["']/i
+    ) || xml.match(
+      /<link[^>]+type=["']application\/(rss|atom)\+xml["'][^>]+href=["']([^"']+)["']/i
+    );
+    const candidates = [];
+    if (altMatch && altMatch[2]) {
+      try {
+        candidates.push(new URL(altMatch[2], source.url).toString());
+      } catch {
+      }
+    }
+    try {
+      const origin = new URL(source.url).origin;
+      candidates.push(
+        `${origin}/feed`,
+        `${origin}/rss.xml`,
+        `${origin}/rss/rss.xml`,
+        `${origin}/rss`
+      );
+    } catch {
+    }
+    for (const candidate of candidates) {
+      const check = validatePublicNewsUrl(candidate);
+      if (!check.ok) continue;
+      const feedRes = await fetchTextSafe(check.url);
+      if (feedRes.ok && /<(rss|feed|RDF)\b/i.test(feedRes.text)) {
+        xml = feedRes.text;
+        feedUrl = feedRes.finalUrl;
+        break;
+      }
+    }
+  }
+  if (!/<(rss|feed|RDF)\b/i.test(xml)) {
+    return {
+      ok: false,
+      message: "Site reachable, but publishes no readable public RSS/Atom feed.",
+      items: []
+    };
+  }
+  const parsed = parseRssOrAtom(xml, feedUrl, source.name, host);
+  if (parsed.length === 0) {
+    return {
+      ok: false,
+      message: "Feed parsed cleanly but contained zero articles.",
+      items: []
+    };
+  }
+  return {
+    ok: true,
+    message: `Fetched ${parsed.length} items from feed.`,
+    items: parsed
+  };
+}
+async function collectApprovedNews(force = false) {
+  let rawState = await readExtJson(EXT_KEYS.news, DEFAULT_NEWS_STATE);
+  rawState = await ensureNewsSeeded(rawState);
+  const lifecycle = runNewsLifecycle(rawState);
+  let state = lifecycle.state;
+  const activeSources = state.sources.filter((s) => s.is_active);
+  if (activeSources.length === 0) {
+    if (lifecycle.changed) await writeExtJson(EXT_KEYS.news, state);
+    return { state, collected: 0, published: 0, pending: 0 };
+  }
+  const hasUncheckedActiveSource = activeSources.some((s) => s.last_checked_at === null);
+  if (!force && !hasUncheckedActiveSource && state.lastCollectedAt) {
+    const ageMs = Date.now() - Date.parse(state.lastCollectedAt);
+    if (!Number.isNaN(ageMs) && ageMs < 15 * 60 * 1e3) {
+      if (lifecycle.changed) await writeExtJson(EXT_KEYS.news, state);
+      return { state, collected: 0, published: 0, pending: 0 };
+    }
+  }
+  const existingLinks = new Set(state.articles.map((a) => a.link.toLowerCase()));
+  const expiredLinks = new Set(state.expiredKeys || []);
+  let newlyCollected = 0;
+  let newlyPublished = 0;
+  let newlyPending = 0;
+  const expiryHours = Math.min(72, Math.max(1, Number(state.config.expiry_hours) || DEFAULT_NEWS_EXPIRY_HOURS));
+  const expiryMs = expiryHours * 60 * 60 * 1e3;
+  const updatedSources = [...state.sources];
+  const newArticles = [];
+  const activeIndices = updatedSources.map((src, idx) => ({ src, idx })).filter(({ src }) => src.is_active);
+  const BATCH_SIZE = 5;
+  for (let b = 0; b < activeIndices.length; b += BATCH_SIZE) {
+    const batch = activeIndices.slice(b, b + BATCH_SIZE);
+    const results = await Promise.all(
+      batch.map(async ({ src, idx }) => {
+        const srcCheck = validatePublicNewsUrl(src.url);
+        if (!srcCheck.ok) {
+          return {
+            idx,
+            src,
+            srcCheck,
+            res: {
+              ok: false,
+              message: srcCheck.error,
+              items: []
+            }
+          };
+        }
+        const res = await fetchFeedFromSource(src);
+        return { idx, src, srcCheck, res };
+      })
+    );
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    for (const { idx, src, srcCheck, res } of results) {
+      updatedSources[idx] = {
+        ...src,
+        last_checked_at: nowIso,
+        last_status: res.ok ? "ok" : "error",
+        last_message: res.message
+      };
+      if (!res.ok || !srcCheck.ok) continue;
+      for (const item of res.items) {
+        const linkCheck = validatePublicNewsUrl(item.link);
+        if (!linkCheck.ok) continue;
+        const lowerUrl = linkCheck.url.toLowerCase();
+        if (existingLinks.has(lowerUrl) || expiredLinks.has(lowerUrl)) continue;
+        if (!item.title || item.title.length < 8) continue;
+        const pubMs = Date.parse(item.publishedAt);
+        if (item.validDate && !Number.isNaN(pubMs)) {
+          const ageMs = nowMs - pubMs;
+          if (ageMs >= expiryMs) {
+            continue;
+          }
+        }
+        existingLinks.add(lowerUrl);
+        const srcHost = srcCheck.host.replace(/^www\./, "");
+        const itemHost = linkCheck.host.replace(/^www\./, "");
+        const hostMatches = itemHost === srcHost || itemHost.endsWith(`.${srcHost}`) || srcHost.endsWith(`.${itemHost}`);
+        const reliable = Boolean(hostMatches && item.validDate && item.title.length >= 10);
+        const shouldAutoPublish = Boolean(
+          src.trusted && state.config.auto_publish_verified && reliable
+        );
+        const baseAnchorMs = item.validDate && !Number.isNaN(pubMs) ? Math.min(pubMs, nowMs) : nowMs;
+        const expiresAtIso = new Date(baseAnchorMs + expiryMs).toISOString();
+        const article = {
+          id: `news-${crypto4.randomUUID().slice(0, 10)}`,
+          source_id: src.id,
+          source_name: src.name,
+          source_url: src.url,
+          title: item.title.slice(0, 220),
+          link: linkCheck.url,
+          summary: item.summary,
+          body: item.body || item.summary,
+          published_at: item.publishedAt,
+          collected_at: nowIso,
+          verified: reliable,
+          verification_note: reliable ? `Verified domain (${itemHost}) & publication timestamp` : !hostMatches ? `External link domain (${itemHost}) requires manual Admin verification` : "Missing verified publication date \u2014 held for Admin verification",
+          status: shouldAutoPublish ? "published" : "pending",
+          archived_at: null,
+          expires_at: expiresAtIso
+        };
+        newArticles.push(article);
+        newlyCollected++;
+        if (article.status === "published") newlyPublished++;
+        else newlyPending++;
+      }
+    }
+  }
+  state = {
+    ...state,
+    sources: updatedSources,
+    articles: [...newArticles, ...state.articles].slice(0, 150),
+    lastCollectedAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  const postLifecycle = runNewsLifecycle(state).state;
+  await writeExtJson(EXT_KEYS.news, postLifecycle);
+  return {
+    state: postLifecycle,
+    collected: newlyCollected,
+    published: newlyPublished,
+    pending: newlyPending
+  };
+}
+async function getPublicDailyNews() {
+  const flags = await getFeatureFlags();
+  let state = await readExtJson(EXT_KEYS.news, DEFAULT_NEWS_STATE);
+  state = await ensureNewsSeeded(state);
+  if (flags.daily_news_enabled && state.config?.auto_collect && state.sources?.some((s) => s.is_active)) {
+    const res = await collectApprovedNews(false);
+    state = res.state;
+  } else {
+    const lifecycle = runNewsLifecycle(state);
+    state = lifecycle.state;
+    if (lifecycle.changed) {
+      await writeExtJson(EXT_KEYS.news, state);
+    }
+  }
+  const now = Date.now();
+  const expiryHours = Math.min(72, Math.max(1, Number(state.config?.expiry_hours) || DEFAULT_NEWS_EXPIRY_HOURS));
+  const latest = (state.articles || []).filter((a) => a.status === "published" && Date.parse(a.expires_at) > now).sort((a, b) => Date.parse(b.published_at) - Date.parse(a.published_at)).map((a) => ({
+    id: a.id,
+    title: a.title,
+    summary: a.summary || "",
+    body: a.body || a.summary || "",
+    published_at: a.published_at,
+    expires_at: a.expires_at
+  }));
+  return {
+    enabled: flags.daily_news_enabled,
+    latest,
+    expiryHours,
+    lastUpdatedAt: state.lastCollectedAt || null
+  };
+}
+async function addNewsSource(name, url, trusted) {
+  const check = validatePublicNewsUrl(url);
+  if (!check.ok) throw new Error(check.error);
+  let state = await readExtJson(EXT_KEYS.news, DEFAULT_NEWS_STATE);
+  state = await ensureNewsSeeded(state);
+  const cleanName = name.trim() || check.host.replace(/^www\./, "");
+  const src = {
+    id: `src-${crypto4.randomUUID().slice(0, 8)}`,
+    name: cleanName.slice(0, 80),
+    url: check.url,
+    trusted,
+    is_active: true,
+    last_checked_at: null,
+    last_status: "pending",
+    last_message: "Added \u2014 click Collect & Verify News Now to fetch articles.",
+    created_at: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  const next = {
+    ...state,
+    config: { ...DEFAULT_NEWS_STATE.config, ...state.config || {} },
+    sources: [src, ...state.sources || []],
+    articles: state.articles || []
+  };
+  await writeExtJson(EXT_KEYS.news, next);
+  return next.sources;
+}
+async function toggleNewsSource(id, patch) {
+  let state = await readExtJson(EXT_KEYS.news, DEFAULT_NEWS_STATE);
+  state = await ensureNewsSeeded(state);
+  const sources = (state.sources || []).map(
+    (s) => s.id === id ? {
+      ...s,
+      trusted: patch.trusted !== void 0 ? patch.trusted : s.trusted,
+      is_active: patch.is_active !== void 0 ? patch.is_active : s.is_active
+    } : s
+  );
+  await writeExtJson(EXT_KEYS.news, { ...state, sources });
+  return sources;
+}
+async function deleteNewsSource(id) {
+  let state = await readExtJson(EXT_KEYS.news, DEFAULT_NEWS_STATE);
+  state = await ensureNewsSeeded(state);
+  const sources = (state.sources || []).filter((s) => s.id !== id);
+  const articles = (state.articles || []).filter((a) => a.source_id !== id);
+  await writeExtJson(EXT_KEYS.news, { ...state, sources, articles });
+  return sources;
+}
+async function updateNewsConfig(patch) {
+  let state = await readExtJson(EXT_KEYS.news, DEFAULT_NEWS_STATE);
+  state = await ensureNewsSeeded(state);
+  const nextHours = patch.expiry_hours !== void 0 ? Math.min(72, Math.max(1, Math.round(Number(patch.expiry_hours) || DEFAULT_NEWS_EXPIRY_HOURS))) : state.config?.expiry_hours ?? DEFAULT_NEWS_EXPIRY_HOURS;
+  const config = {
+    auto_collect: patch.auto_collect !== void 0 ? Boolean(patch.auto_collect) : state.config?.auto_collect ?? true,
+    auto_publish_verified: patch.auto_publish_verified !== void 0 ? Boolean(patch.auto_publish_verified) : state.config?.auto_publish_verified ?? true,
+    expiry_hours: nextHours,
+    archive_retention_days: 0
+  };
+  const expiryMs = nextHours * 60 * 60 * 1e3;
+  const nowMs = Date.now();
+  const adjustedArticles = (state.articles || []).map((a) => {
+    const pubMs = Date.parse(a.published_at);
+    const colMs = Date.parse(a.collected_at);
+    const anchor = !Number.isNaN(pubMs) ? Math.min(pubMs, nowMs) : !Number.isNaN(colMs) ? colMs : nowMs;
+    return {
+      ...a,
+      expires_at: new Date(anchor + expiryMs).toISOString()
+    };
+  });
+  const postLifecycle = runNewsLifecycle({ ...state, config, articles: adjustedArticles }).state;
+  await writeExtJson(EXT_KEYS.news, postLifecycle);
+  return config;
+}
+async function updateNewsArticleStatus(id, action) {
+  let state = await readExtJson(EXT_KEYS.news, DEFAULT_NEWS_STATE);
+  state = await ensureNewsSeeded(state);
+  const expiryMs = Math.min(72, Math.max(1, Number(state.config?.expiry_hours) || DEFAULT_NEWS_EXPIRY_HOURS)) * 60 * 60 * 1e3;
+  let articles = state.articles || [];
+  const expiredKeys = new Set(state.expiredKeys || []);
+  if (action === "delete" || action === "archive") {
+    const target = articles.find((a) => a.id === id);
+    if (target?.link) expiredKeys.add(target.link.toLowerCase());
+    articles = articles.filter((a) => a.id !== id);
+  } else if (action === "publish") {
+    const nowMs = Date.now();
+    articles = articles.map((a) => {
+      if (a.id !== id) return a;
+      const pubMs = Date.parse(a.published_at);
+      const anchor = !Number.isNaN(pubMs) ? Math.min(pubMs, nowMs) : nowMs;
+      return {
+        ...a,
+        status: "published",
+        verified: true,
+        archived_at: null,
+        expires_at: new Date(Math.max(nowMs + 30 * 60 * 1e3, anchor + expiryMs)).toISOString()
+      };
+    });
+  }
+  await writeExtJson(EXT_KEYS.news, {
+    ...state,
+    articles,
+    expiredKeys: Array.from(expiredKeys).slice(-600)
+  });
+  return articles;
+}
+async function getAdminCommunityOverview() {
+  const flags = await getFeatureFlags();
+  const quiz = await getDailyQuizPublic(false);
+  const puzzle = await getDailyPuzzlePublic();
+  let newsState = await readExtJson(EXT_KEYS.news, DEFAULT_NEWS_STATE);
+  newsState = await ensureNewsSeeded(newsState);
+  const lifecycle = runNewsLifecycle(newsState);
+  newsState = lifecycle.state;
+  if (lifecycle.changed) {
+    await writeExtJson(EXT_KEYS.news, newsState);
+  }
+  const articles = newsState.articles || [];
+  return {
+    flags,
+    quiz,
+    puzzle,
+    news: {
+      config: { ...DEFAULT_NEWS_STATE.config, ...newsState.config || {} },
+      sources: newsState.sources || [],
+      pending: articles.filter((a) => a.status === "pending"),
+      latest: articles.filter((a) => a.status === "published"),
+      archived: [],
+      lastCollectedAt: newsState.lastCollectedAt || null
+    }
+  };
+}
+
 // server/app.ts
 var analyticsEvents = new EventEmitter();
 analyticsEvents.setMaxListeners(100);
@@ -3118,7 +4392,7 @@ function generateOrderCode() {
   const now = /* @__PURE__ */ new Date();
   const yy = String(now.getFullYear()).slice(-2);
   const mm = String(now.getMonth() + 1).padStart(2, "0");
-  const suffix = crypto4.randomInt(1e3, 9999);
+  const suffix = crypto5.randomInt(1e3, 9999);
   return `GB-${yy}${mm}-${suffix}`;
 }
 function createApp() {
@@ -3690,7 +4964,7 @@ ${itemLines}`,
       }
       try {
         const ext = MIME_TO_EXT[req.file.mimetype.toLowerCase()] || ".jpg";
-        const mediaId = `${crypto4.randomUUID()}${ext}`;
+        const mediaId = `${crypto5.randomUUID()}${ext}`;
         await saveMediaAsset3(mediaId, req.file.mimetype, req.file.buffer);
         const usingSupabase = await canUseSupabase();
         if (!process.env.VERCEL && !usingSupabase) {
@@ -3781,6 +5055,12 @@ ${itemLines}`,
     requireAdmin2,
     asyncHandler(async (req, res) => {
       const b = req.body || {};
+      if (typeof b.currency_symbol === "string" && /^[\d.,+\-\s]+$/.test(b.currency_symbol.trim()) && b.currency_symbol.trim().length > 0) {
+        res.status(400).json({
+          error: "Currency Symbol must be a currency sign (such as \u09F3, BDT, or $), not a number."
+        });
+        return;
+      }
       const next = await updateSettings3({
         site_name: typeof b.site_name === "string" ? b.site_name.trim() || "GENIE BAZAR" : void 0,
         site_logo: typeof b.site_logo === "string" ? sanitizeLinkUrl(b.site_logo, false) : void 0,
@@ -3795,7 +5075,8 @@ ${itemLines}`,
         copyright_text: typeof b.copyright_text === "string" ? b.copyright_text.trim() : void 0,
         currency_symbol: typeof b.currency_symbol === "string" ? b.currency_symbol.trim() || "\u09F3" : void 0,
         delivery_fee: b.delivery_fee !== void 0 ? Math.max(0, Number(b.delivery_fee) || 0) : void 0,
-        free_delivery_threshold: b.free_delivery_threshold !== void 0 ? Math.max(0, Number(b.free_delivery_threshold) || 0) : void 0
+        free_delivery_threshold: b.free_delivery_threshold !== void 0 ? Math.max(0, Number(b.free_delivery_threshold) || 0) : void 0,
+        gaming_zone_locked: b.gaming_zone_locked !== void 0 ? Boolean(b.gaming_zone_locked) : void 0
       });
       const publicSettings = await getPublicSettings3();
       res.json({ settings: next, publicSettings });
@@ -4128,6 +5409,247 @@ ${itemLines}`,
     asyncHandler(async (_req, res) => {
       const customers = await listCustomers3();
       res.json({ customers });
+    })
+  );
+  app2.get(
+    "/api/features/flags",
+    asyncHandler(async (_req, res) => {
+      const flags = await getFeatureFlags();
+      res.json({ flags });
+    })
+  );
+  app2.get(
+    "/api/features/quiz",
+    asyncHandler(async (_req, res) => {
+      const quiz = await getDailyQuizPublic(false);
+      res.json(quiz);
+    })
+  );
+  app2.get(
+    "/api/features/puzzle",
+    asyncHandler(async (_req, res) => {
+      const puzzle = await getDailyPuzzlePublic();
+      res.json(puzzle);
+    })
+  );
+  app2.get(
+    "/api/features/news",
+    asyncHandler(async (_req, res) => {
+      const news = await getPublicDailyNews();
+      res.json(news);
+    })
+  );
+  app2.get(
+    "/api/features/weather",
+    asyncHandler(async (req, res) => {
+      const flags = await getFeatureFlags();
+      if (!flags.weather_update_enabled) {
+        res.status(403).json({ error: "Weather Update is currently disabled by Admin." });
+        return;
+      }
+      const lat = Number(req.query.lat);
+      const lng = Number(req.query.lng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+        res.status(400).json({ error: "Valid latitude and longitude coordinates are required." });
+        return;
+      }
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 7e3);
+      try {
+        const forecastUrl = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(
+          lat.toFixed(4)
+        )}&longitude=${encodeURIComponent(
+          lng.toFixed(4)
+        )}&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,rain,weather_code,wind_speed_10m&hourly=temperature_2m,precipitation_probability,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=5&timezone=auto`;
+        const weatherRes = await fetch(forecastUrl, { signal: controller.signal });
+        if (!weatherRes.ok) {
+          res.status(502).json({
+            error: `Weather service returned HTTP ${weatherRes.status}. Please retry shortly.`
+          });
+          return;
+        }
+        const weatherData = await weatherRes.json();
+        res.json({ weather: weatherData, fetchedAt: (/* @__PURE__ */ new Date()).toISOString() });
+      } catch {
+        res.status(502).json({
+          error: "Unable to reach the live Weather API (Open-Meteo). Check network connectivity."
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+    })
+  );
+  app2.get(
+    "/api/features/weather/search",
+    asyncHandler(async (req, res) => {
+      const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
+      if (q.length < 2) {
+        res.json({ results: [] });
+        return;
+      }
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 6e3);
+      try {
+        const geoRes = await fetch(
+          `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(
+            q
+          )}&count=6&language=en&format=json`,
+          { signal: controller.signal }
+        );
+        if (!geoRes.ok) {
+          res.status(502).json({ error: "City search API unavailable right now." });
+          return;
+        }
+        const data = await geoRes.json();
+        res.json({ results: Array.isArray(data.results) ? data.results : [] });
+      } catch {
+        res.status(502).json({ error: "Unable to reach city search API." });
+      } finally {
+        clearTimeout(timer);
+      }
+    })
+  );
+  app2.get(
+    "/api/admin/features",
+    requireAdmin2,
+    asyncHandler(async (_req, res) => {
+      const payload = await getAdminCommunityOverview();
+      res.json(payload);
+    })
+  );
+  app2.put(
+    "/api/admin/features/flags",
+    requireAdmin2,
+    asyncHandler(async (req, res) => {
+      const flags = await updateFeatureFlags(req.body || {});
+      res.json({ flags });
+    })
+  );
+  app2.post(
+    "/api/admin/features/quiz/refresh",
+    requireAdmin2,
+    asyncHandler(async (_req, res) => {
+      const quiz = await getDailyQuizPublic(true);
+      res.json({ quiz });
+    })
+  );
+  app2.post(
+    "/api/admin/features/quiz/question",
+    requireAdmin2,
+    asyncHandler(async (req, res) => {
+      const b = req.body || {};
+      const question = typeof b.question === "string" ? b.question.trim() : "";
+      const options = Array.isArray(b.options) ? b.options.map((o) => String(o).trim()).filter(Boolean) : [];
+      const correctIndex = Number(b.correctIndex) || 0;
+      const category = b.category === "Islamic" ? "Islamic" : "General Knowledge";
+      const explanation = typeof b.explanation === "string" ? b.explanation.trim() : "";
+      if (!question || options.length < 2) {
+        res.status(400).json({ error: "Question and at least 2 options are required." });
+        return;
+      }
+      const quiz = await addCustomQuizQuestion({
+        category,
+        question,
+        options,
+        correctIndex: Math.min(options.length - 1, Math.max(0, correctIndex)),
+        explanation: explanation || `Correct Answer: ${options[correctIndex] || options[0]}`
+      });
+      res.json({ quiz });
+    })
+  );
+  app2.post(
+    "/api/admin/features/quiz/cleanup",
+    requireAdmin2,
+    asyncHandler(async (_req, res) => {
+      const quiz = await cleanupOldQuizzes();
+      res.json({ quiz });
+    })
+  );
+  app2.post(
+    "/api/admin/features/puzzle/cleanup",
+    requireAdmin2,
+    asyncHandler(async (_req, res) => {
+      const puzzle = await cleanupOldPuzzles();
+      res.json({ puzzle });
+    })
+  );
+  app2.put(
+    "/api/admin/features/news/config",
+    requireAdmin2,
+    asyncHandler(async (req, res) => {
+      const config = await updateNewsConfig(req.body || {});
+      res.json({ config });
+    })
+  );
+  app2.post(
+    "/api/admin/features/news/sources",
+    requireAdmin2,
+    asyncHandler(async (req, res) => {
+      const b = req.body || {};
+      const url = typeof b.url === "string" ? b.url.trim() : "";
+      const name = typeof b.name === "string" ? b.name.trim() : "";
+      const trusted = b.trusted !== false;
+      try {
+        await addNewsSource(name, url, trusted);
+        const collected = await collectApprovedNews(true);
+        const overview = await getAdminCommunityOverview();
+        res.json({
+          overview,
+          collectedCount: collected.collected,
+          publishedCount: collected.published,
+          pendingCount: collected.pending
+        });
+      } catch (err) {
+        res.status(400).json({
+          error: err instanceof Error ? err.message : "Unable to add news source."
+        });
+      }
+    })
+  );
+  app2.patch(
+    "/api/admin/features/news/sources/:id",
+    requireAdmin2,
+    asyncHandler(async (req, res) => {
+      await toggleNewsSource(String(req.params.id), req.body || {});
+      const overview = await getAdminCommunityOverview();
+      res.json({ overview });
+    })
+  );
+  app2.delete(
+    "/api/admin/features/news/sources/:id",
+    requireAdmin2,
+    asyncHandler(async (req, res) => {
+      await deleteNewsSource(String(req.params.id));
+      const overview = await getAdminCommunityOverview();
+      res.json({ overview });
+    })
+  );
+  app2.post(
+    "/api/admin/features/news/collect",
+    requireAdmin2,
+    asyncHandler(async (_req, res) => {
+      const result = await collectApprovedNews(true);
+      const overview = await getAdminCommunityOverview();
+      res.json({
+        overview,
+        collectedCount: result.collected,
+        publishedCount: result.published,
+        pendingCount: result.pending
+      });
+    })
+  );
+  app2.patch(
+    "/api/admin/features/news/articles/:id",
+    requireAdmin2,
+    asyncHandler(async (req, res) => {
+      const action = req.body?.action;
+      if (action !== "publish" && action !== "archive" && action !== "delete") {
+        res.status(400).json({ error: "Invalid article action." });
+        return;
+      }
+      await updateNewsArticleStatus(String(req.params.id), action);
+      const overview = await getAdminCommunityOverview();
+      res.json({ overview });
     })
   );
   app2.use((err, req, res, next) => {

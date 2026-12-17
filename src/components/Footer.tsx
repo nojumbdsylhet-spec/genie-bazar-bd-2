@@ -37,12 +37,9 @@ export function Footer({
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-10">
           {/* Brand & About */}
           <div className="space-y-4">
-            <a
-              href="https://genie-bazar-bd.vercel.app/"
-              onClick={(e) => {
-                e.preventDefault();
-                window.location.replace('https://genie-bazar-bd.vercel.app/');
-              }}
+            <button
+              type="button"
+              onClick={onLogoClick}
               className="inline-flex items-center gap-2.5 text-left cursor-pointer"
               aria-label={`${settings.site_name} home`}
             >
@@ -64,7 +61,7 @@ export function Footer({
                   </span>
                 </>
               )}
-            </a>
+            </button>
             <p className="text-sm text-white/80 leading-relaxed">
               {settings.about_text}
             </p>
@@ -77,12 +74,13 @@ export function Footer({
             </h3>
             <ul className="space-y-2.5 text-sm text-white/80">
               <li>
-                <a
-                  href="https://genie-bazar-bd.vercel.app/"
+                <button
+                  type="button"
+                  onClick={onLogoClick}
                   className="hover:text-[#FFD43B] transition-colors cursor-pointer"
                 >
                   Home
-                </a>
+                </button>
               </li>
               <li>
                 <button
@@ -149,14 +147,13 @@ export function Footer({
               ) : null}
               <li className="flex items-start gap-2.5">
                 <Globe className="w-4 h-4 text-[#FFD43B] shrink-0 mt-0.5" aria-hidden="true" />
-                <a
-                  href="https://genie-bazar-bd.vercel.app/"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="hover:text-[#FFD43B] transition-colors break-all"
+                <button
+                  type="button"
+                  onClick={onLogoClick}
+                  className="hover:text-[#FFD43B] transition-colors text-left cursor-pointer"
                 >
-                  https://genie-bazar-bd.vercel.app/
-                </a>
+                  {settings.site_name} Official Storefront
+                </button>
               </li>
             </ul>
           </div>
