@@ -676,6 +676,13 @@ export async function trackOrderVerified(
   return localDb.trackOrderVerified(orderCode, phone);
 }
 
+export async function verifyOrderForGaming(
+  orderCode: string
+): Promise<{ valid: boolean; order_code: string; status: OrderStatus } | null> {
+  if (await canUseSupabase(true)) return supa.verifyOrderForGaming(orderCode);
+  return localDb.verifyOrderForGaming(orderCode);
+}
+
 export async function listAllOrders(
   search = '',
   statusFilter = ''

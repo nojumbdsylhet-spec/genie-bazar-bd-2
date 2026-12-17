@@ -340,7 +340,7 @@ export function AdminAnalyticsPanel({
         <div className="flex items-center gap-2">
           <Gamepad2 className="w-5 h-5 text-[#008A2E]" aria-hidden="true" />
           <h2 className="font-display font-bold text-base text-[#003B24]">
-            Game Play Statistics (All 8 Games)
+            Game Play Statistics
           </h2>
         </div>
 

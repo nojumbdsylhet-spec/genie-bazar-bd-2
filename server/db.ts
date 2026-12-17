@@ -237,198 +237,51 @@ function seedDefaults(database: Database.Database = db): void {
       upsertSetting.run(key, value);
     }
 
-    const seedFlag = database
-      .prepare("SELECT value FROM settings WHERE key = '_initial_seed_done'")
+    const cleanedFlag = database
+      .prepare("SELECT value FROM settings WHERE key = '_demo_shop_cleaned'")
       .get() as { value: string } | undefined;
 
-    if (seedFlag?.value === 'true') {
-      return;
+    if (cleanedFlag?.value !== 'true') {
+      const demoProductSlugs = [
+        'forest-studio-wireless-anc-headphones',
+        'apex-titanium-minimalist-smartwatch',
+        'heritage-structured-leather-commuter-tote',
+        'nordic-precision-pour-over-electric-kettle',
+      ];
+      const demoCategorySlugs = [
+        'audio-studio',
+        'smart-wearables',
+        'bags-carry',
+        'home-living',
+      ];
+      const demoHeroTitles = [
+        'Curated Everyday Essentials, Delivered Nationwide',
+        'Precision Tech & Modern Living',
+      ];
+      const demoPromoTitles = [
+        'Complimentary Nationwide Delivery Above ৳2,500',
+        'New Arrivals: Signature Leather & Acoustic Editions',
+      ];
+
+      const delProd = database.prepare('DELETE FROM products WHERE slug = ?');
+      for (const slug of demoProductSlugs) {
+        delProd.run(slug);
+      }
+      const delCat = database.prepare('DELETE FROM categories WHERE slug = ?');
+      for (const slug of demoCategorySlugs) {
+        delCat.run(slug);
+      }
+      const delHero = database.prepare('DELETE FROM hero_slides WHERE title = ?');
+      for (const title of demoHeroTitles) {
+        delHero.run(title);
+      }
+      const delPromo = database.prepare('DELETE FROM promo_slides WHERE title = ?');
+      for (const title of demoPromoTitles) {
+        delPromo.run(title);
+      }
+
+      upsertSetting.run('_demo_shop_cleaned', 'true');
     }
-
-    const catCount = (
-      database.prepare('SELECT COUNT(*) AS count FROM categories').get() as {
-        count: number;
-      }
-    ).count;
-    const prodCount = (
-      database.prepare('SELECT COUNT(*) AS count FROM products').get() as {
-        count: number;
-      }
-    ).count;
-    const heroCount = (
-      database.prepare('SELECT COUNT(*) AS count FROM hero_slides').get() as {
-        count: number;
-      }
-    ).count;
-    const promoCount = (
-      database.prepare('SELECT COUNT(*) AS count FROM promo_slides').get() as {
-        count: number;
-      }
-    ).count;
-
-    // If database already had user-managed items from before this flag existed, mark seeded and exit
-    if (catCount > 0 || prodCount > 0 || heroCount > 0 || promoCount > 0) {
-      upsertSetting.run('_initial_seed_done', 'true');
-      return;
-    }
-
-    const insertCat = database.prepare(
-      'INSERT INTO categories (name, slug, description, sort_order, is_active) VALUES (?, ?, ?, ?, 1)'
-    );
-    insertCat.run('Audio & Studio', 'audio-studio', 'Wireless headphones and acoustic gear', 1);
-    insertCat.run('Smart Wearables', 'smart-wearables', 'Minimalist watches and daily trackers', 2);
-    insertCat.run('Bags & Carry', 'bags-carry', 'Full-grain leather totes and work bags', 3);
-    insertCat.run('Home & Living', 'home-living', 'Modern kitchenware and countertop essentials', 4);
-
-    const insertHero = database.prepare(
-      'INSERT INTO hero_slides (title, description, image_url, button_text, button_link, sort_order, is_active) VALUES (?, ?, ?, ?, ?, ?, 1)'
-    );
-    insertHero.run(
-      'Curated Everyday Essentials, Delivered Nationwide',
-      'Thoughtfully crafted audio gear, leather carry goods, and architectural home objects built to last.',
-      '/src/assets/images/hero_genie_flagship_1797089953943.jpg',
-      'Explore Collection',
-      '#featured-products',
-      1
-    );
-    insertHero.run(
-      'Precision Tech & Modern Living',
-      'Upgrade your daily routine with minimalist smart wearables and warm countertop appliances.',
-      '/src/assets/images/hero_genie_electronics_1797089955358.jpg',
-      'Shop Smart Gear',
-      '#featured-products',
-      2
-    );
-
-    const insertPromo = database.prepare(
-      'INSERT INTO promo_slides (title, subtitle, image_url, link_url, link_text, sort_order, is_active) VALUES (?, ?, ?, ?, ?, ?, 1)'
-    );
-    insertPromo.run(
-      'Complimentary Nationwide Delivery Above ৳2,500',
-      'Every direct order ships securely across all 64 districts of Bangladesh with live order tracking.',
-      '/src/assets/images/promo_genie_festival_1797089955403.jpg',
-      '#featured-products',
-      'Browse Featured Items',
-      1
-    );
-    insertPromo.run(
-      'New Arrivals: Signature Leather & Acoustic Editions',
-      'Explore limited-batch studio headphones and structured commuter carry crafted for everyday durability.',
-      '/src/assets/images/hero_genie_flagship_1797089953943.jpg',
-      '#featured-products',
-      'View New Arrivals',
-      2
-    );
-
-    const now = new Date().toISOString();
-    const getCatId = (slug: string): number | null => {
-      const row = database
-        .prepare('SELECT id FROM categories WHERE slug = ?')
-        .get(slug) as { id: number } | undefined;
-      return row ? row.id : null;
-    };
-
-    const insertProduct = database.prepare(
-      `INSERT INTO products (
-        name, slug, category_id, price, compare_at_price, description, details,
-        images, stock, product_type, external_url, is_featured, is_active, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?)`
-    );
-
-    insertProduct.run(
-      'Forest Studio Wireless ANC Headphones',
-      'forest-studio-wireless-anc-headphones',
-      getCatId('audio-studio'),
-      4850,
-      5600,
-      'Matte forest-green and brushed aluminum over-ear headphones engineered for balanced studio clarity, 40-hour battery life, and adaptive active noise cancellation.',
-      JSON.stringify([
-        '40mm custom acoustic drivers with deep bass response',
-        'Up to 40 hours continuous playback via USB-C fast charge',
-        'Memory-foam lambskin ear cushions for all-day comfort',
-        'Dual-device Bluetooth 5.3 + braided 3.5mm audio cable included',
-      ]),
-      JSON.stringify([
-        '/src/assets/images/product_audio_headphones_1797089956221.jpg',
-        '/src/assets/images/hero_genie_flagship_1797089953943.jpg',
-      ]),
-      24,
-      'direct',
-      '',
-      now,
-      now
-    );
-
-    insertProduct.run(
-      'Apex Titanium Minimalist Smartwatch',
-      'apex-titanium-minimalist-smartwatch',
-      getCatId('smart-wearables'),
-      6200,
-      7100,
-      'Brushed titanium case paired with a breathable olive woven strap. Features sapphire glass, 10-day battery endurance, heart-rate monitoring, and crisp AMOLED always-on dial.',
-      JSON.stringify([
-        'Grade-5 brushed titanium chassis with 5ATM water resistance',
-        '1.43-inch high-brightness sapphire AMOLED display',
-        '10-day battery life with magnetic fast charging puck',
-        '22mm quick-release woven nylon comfort strap',
-      ]),
-      JSON.stringify([
-        '/src/assets/images/product_smart_watch_1797089954862.jpg',
-        '/src/assets/images/hero_genie_electronics_1797089955358.jpg',
-      ]),
-      18,
-      'direct',
-      '',
-      now,
-      now
-    );
-
-    insertProduct.run(
-      'Heritage Structured Leather Commuter Tote',
-      'heritage-structured-leather-commuter-tote',
-      getCatId('bags-carry'),
-      5400,
-      6200,
-      'Full-grain saddle tan and deep emerald leather tote crafted with solid brass hardware, padded 15-inch laptop sleeve, and detachable shoulder strap.',
-      JSON.stringify([
-        'Vegetable-tanned full-grain leather exterior',
-        'Fits up to 15-inch laptops in a dedicated padded divider',
-        'Solid brass rivets, YKK Excella top zipper, and reinforced base',
-        'Includes detachable adjustable crossbody leather strap',
-      ]),
-      JSON.stringify([
-        '/src/assets/images/product_leather_tote_1797089955253.jpg',
-        '/src/assets/images/hero_genie_flagship_1797089953943.jpg',
-      ]),
-      14,
-      'direct',
-      '',
-      now,
-      now
-    );
-
-    insertProduct.run(
-      'Nordic Precision Pour-Over Electric Kettle',
-      'nordic-precision-pour-over-electric-kettle',
-      getCatId('home-living'),
-      4100,
-      4600,
-      'Countertop matte ceramic-coated gooseneck kettle with solid oak handle and degree-by-degree PID temperature hold—available directly through our partner showroom.',
-      JSON.stringify([
-        '0.9L 304 stainless steel interior with matte warm finish',
-        'Precision gooseneck spout for controlled pour-over flow',
-        'Variable temperature control from 40°C to 100°C',
-        '1200W rapid boil base with 60-minute hold mode',
-      ]),
-      JSON.stringify([
-        '/src/assets/images/hero_genie_electronics_1797089955358.jpg',
-      ]),
-      12,
-      'external',
-      'https://example.com/nordic-kettle',
-      now,
-      now
-    );
 
     upsertSetting.run('_initial_seed_done', 'true');
   });
@@ -886,6 +739,25 @@ export function trackOrderVerified(orderCode: string, phone: string): OrderRecor
 
   if (!row) return null;
   return getOrderRecord(row.id);
+}
+
+export function verifyOrderForGaming(
+  orderCode: string
+): { valid: boolean; order_code: string; status: OrderStatus } | null {
+  const cleanCode = orderCode.trim().toUpperCase();
+  if (cleanCode.length < 4) return null;
+
+  const row = db
+    .prepare('SELECT order_code, status FROM orders WHERE UPPER(order_code) = ?')
+    .get(cleanCode) as { order_code: string; status: OrderStatus } | undefined;
+
+  if (!row) return null;
+  const status = row.status || 'Pending';
+  return {
+    valid: status !== 'Cancelled',
+    order_code: row.order_code,
+    status,
+  };
 }
 
 export function listAllOrders(search = '', statusFilter = ''): OrderRecord[] {

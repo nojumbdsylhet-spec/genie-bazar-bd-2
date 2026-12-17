@@ -6,9 +6,9 @@ import {
   User,
   X,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { isSafeHttpOrLocalUrl } from '../lib/format.ts';
 import type { PublicAnalyticsSummary, PublicSettings } from '../types.ts';
-import { ResilientImage } from './ResilientImage.tsx';
 
 export type ActiveView =
   | 'home'
@@ -44,6 +44,16 @@ export function Header({
   analyticsSummary,
 }: HeaderProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [logoError, setLogoError] = useState(false);
+
+  const validLogoSrc =
+    settings.site_logo && isSafeHttpOrLocalUrl(settings.site_logo)
+      ? settings.site_logo
+      : '';
+
+  useEffect(() => {
+    setLogoError(false);
+  }, [validLogoSrc]);
 
   const handleNavClick = (view: ActiveView, sectionId?: string) => {
     setMobileMenuOpen(false);
@@ -54,27 +64,35 @@ export function Header({
     <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-[#003B24]/10">
       <div className="max-w-[1360px] mx-auto px-3 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between gap-2 sm:gap-4 h-14 sm:h-16">
-          {/* Logo (navigates and refreshes directly to domain home) */}
+          {/* Logo (navigates and replaces current location with domain home) */}
           <a
             href="https://genie-bazar-bd.vercel.app/"
-            onClick={() => setMobileMenuOpen(false)}
+            onClick={(e) => {
+              e.preventDefault();
+              setMobileMenuOpen(false);
+              window.location.replace('https://genie-bazar-bd.vercel.app/');
+            }}
             className="flex items-center gap-2 text-left min-w-0 shrink group cursor-pointer focus-visible:outline-2 focus-visible:outline-[#008A2E] rounded-md"
             aria-label={`${settings.site_name} home`}
           >
-            {settings.site_logo ? (
-              <ResilientImage
-                src={settings.site_logo}
+            {validLogoSrc && !logoError ? (
+              <img
+                src={validLogoSrc}
                 alt={settings.site_name}
-                className="h-8 sm:h-9 w-auto max-w-[110px] sm:max-w-[140px] object-contain shrink-0"
+                referrerPolicy="no-referrer"
+                onError={() => setLogoError(true)}
+                className="h-9 sm:h-11 w-auto max-w-[160px] sm:max-w-[200px] object-contain shrink-0"
               />
             ) : (
-              <span className="inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-[#008A2E] text-white font-display font-bold text-base sm:text-lg tracking-tight group-hover:bg-[#003B24] transition-colors shrink-0">
-                G
-              </span>
+              <>
+                <span className="inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-[#008A2E] text-white font-display font-bold text-base sm:text-lg tracking-tight group-hover:bg-[#003B24] transition-colors shrink-0">
+                  G
+                </span>
+                <span className="font-display font-bold text-base sm:text-xl tracking-tight text-[#003B24] truncate">
+                  {settings.site_name}
+                </span>
+              </>
             )}
-            <span className="font-display font-bold text-base sm:text-xl tracking-tight text-[#003B24] truncate">
-              {settings.site_name}
-            </span>
           </a>
 
           {/* Search Bar (Tablet & Desktop) */}
@@ -308,7 +326,7 @@ export function Header({
             className="w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium text-[#008A2E] hover:bg-[#EAF7E8] flex items-center gap-2 cursor-pointer"
           >
             <Gamepad2 className="w-4 h-4" aria-hidden="true" />
-            <span>Gaming Zone (8 Games)</span>
+            <span>Gaming Zone</span>
           </button>
           <button
             type="button"

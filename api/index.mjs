@@ -18,60 +18,32 @@ var ORDER_STATUSES = [
 ];
 var GAMING_ZONE_GAMES = [
   {
-    id: "snake",
-    name: "Snake Classic",
+    id: "snake-io",
+    name: "Snake.io: Slither Worms",
     genre: "Arcade",
-    description: "Steer the emerald serpent to collect golden fruit without hitting walls or your own tail.",
-    controlsHint: "Arrow Keys, WASD, or On-Screen Pad"
+    description: "Glide across the glowing arena, devour energy orbs, boost past rival worms, and grow into the longest serpent.",
+    controlsHint: "Mouse / Touch Drag or Arrow Keys \xB7 Hold Click / Space to Boost"
   },
   {
-    id: "brick-breaker",
-    name: "Brick Breaker",
-    genre: "Arcade",
-    description: "Bounce the energy orb with your paddle to clear all emerald and gold brick tiers.",
-    controlsHint: "Mouse, Touch Drag, or Left/Right Arrows"
+    id: "real-bus-driving",
+    name: "Real Bus Driving",
+    genre: "Driving",
+    description: "Steer your luxury city coach down the sunlit boulevard, dodge traffic, and pull into bus shelters to board passengers.",
+    controlsHint: "Arrow Keys / WASD or On-Screen Steering & Pedals"
   },
   {
-    id: "2048",
-    name: "2048 Slide",
-    genre: "Puzzle",
-    description: "Slide and merge matching numbered tiles across the 4x4 grid to forge the 2048 tile.",
-    controlsHint: "Arrow Keys, Swipe, or Direction Buttons"
+    id: "perfect-landing",
+    name: "Perfect Landing: Plane Pilot",
+    genre: "Flight",
+    description: "Control altitude, airspeed, and pitch through mountain winds to nail smooth centerline touchdowns on short airport runways.",
+    controlsHint: "Up/Down (Pitch), Left/Right (Throttle) or On-Screen Flight Controls"
   },
   {
-    id: "flappy-genie",
-    name: "Genie Hop",
-    genre: "Reflex",
-    description: "Time every tap to glide safely between stacked emerald pillars and beat your best streak.",
-    controlsHint: "Space, Click, or Tap Anywhere"
-  },
-  {
-    id: "memory-match",
-    name: "Memory Match",
-    genre: "Brain",
-    description: "Flip cards and match all 8 pairs in the fewest moves and shortest time.",
-    controlsHint: "Click or Tap Any Card"
-  },
-  {
-    id: "tic-tac-toe",
-    name: "Tic-Tac-Toe AI",
-    genre: "Strategy",
-    description: "Challenge an adaptive tactical bot or switch to local 2-player mode on the same device.",
-    controlsHint: "Click or Tap Any Open Square"
-  },
-  {
-    id: "whack-a-mole",
-    name: "Whack-a-Target",
-    genre: "Reflex",
-    description: "Strike popping gold targets inside the 3x3 arena before the 30-second clock expires.",
-    controlsHint: "Click or Tap Active Targets"
-  },
-  {
-    id: "space-shooter",
-    name: "Space Defender",
-    genre: "Action",
-    description: "Pilot the Genie starfighter, dodge incoming meteors, and blast enemy squadrons.",
-    controlsHint: "Arrow Keys / Touch Controls + Auto or Space Fire"
+    id: "dino-survivor",
+    name: "Dino Survivor",
+    genre: "Survival",
+    description: "Outrun relentless prehistoric dinosaur waves, auto-fire plasma bolts, collect XP gems, and unlock stacked survival upgrades.",
+    controlsHint: "WASD / Arrow Keys or Touch Pad \xB7 Auto-Fire Enabled"
   }
 ];
 
@@ -283,165 +255,46 @@ function seedDefaults(database = db) {
     for (const [key, value] of Object.entries(DEFAULT_SETTINGS)) {
       upsertSetting.run(key, value);
     }
-    const seedFlag = database.prepare("SELECT value FROM settings WHERE key = '_initial_seed_done'").get();
-    if (seedFlag?.value === "true") {
-      return;
+    const cleanedFlag = database.prepare("SELECT value FROM settings WHERE key = '_demo_shop_cleaned'").get();
+    if (cleanedFlag?.value !== "true") {
+      const demoProductSlugs = [
+        "forest-studio-wireless-anc-headphones",
+        "apex-titanium-minimalist-smartwatch",
+        "heritage-structured-leather-commuter-tote",
+        "nordic-precision-pour-over-electric-kettle"
+      ];
+      const demoCategorySlugs = [
+        "audio-studio",
+        "smart-wearables",
+        "bags-carry",
+        "home-living"
+      ];
+      const demoHeroTitles = [
+        "Curated Everyday Essentials, Delivered Nationwide",
+        "Precision Tech & Modern Living"
+      ];
+      const demoPromoTitles = [
+        "Complimentary Nationwide Delivery Above \u09F32,500",
+        "New Arrivals: Signature Leather & Acoustic Editions"
+      ];
+      const delProd = database.prepare("DELETE FROM products WHERE slug = ?");
+      for (const slug of demoProductSlugs) {
+        delProd.run(slug);
+      }
+      const delCat = database.prepare("DELETE FROM categories WHERE slug = ?");
+      for (const slug of demoCategorySlugs) {
+        delCat.run(slug);
+      }
+      const delHero = database.prepare("DELETE FROM hero_slides WHERE title = ?");
+      for (const title of demoHeroTitles) {
+        delHero.run(title);
+      }
+      const delPromo = database.prepare("DELETE FROM promo_slides WHERE title = ?");
+      for (const title of demoPromoTitles) {
+        delPromo.run(title);
+      }
+      upsertSetting.run("_demo_shop_cleaned", "true");
     }
-    const catCount = database.prepare("SELECT COUNT(*) AS count FROM categories").get().count;
-    const prodCount = database.prepare("SELECT COUNT(*) AS count FROM products").get().count;
-    const heroCount = database.prepare("SELECT COUNT(*) AS count FROM hero_slides").get().count;
-    const promoCount = database.prepare("SELECT COUNT(*) AS count FROM promo_slides").get().count;
-    if (catCount > 0 || prodCount > 0 || heroCount > 0 || promoCount > 0) {
-      upsertSetting.run("_initial_seed_done", "true");
-      return;
-    }
-    const insertCat = database.prepare(
-      "INSERT INTO categories (name, slug, description, sort_order, is_active) VALUES (?, ?, ?, ?, 1)"
-    );
-    insertCat.run("Audio & Studio", "audio-studio", "Wireless headphones and acoustic gear", 1);
-    insertCat.run("Smart Wearables", "smart-wearables", "Minimalist watches and daily trackers", 2);
-    insertCat.run("Bags & Carry", "bags-carry", "Full-grain leather totes and work bags", 3);
-    insertCat.run("Home & Living", "home-living", "Modern kitchenware and countertop essentials", 4);
-    const insertHero = database.prepare(
-      "INSERT INTO hero_slides (title, description, image_url, button_text, button_link, sort_order, is_active) VALUES (?, ?, ?, ?, ?, ?, 1)"
-    );
-    insertHero.run(
-      "Curated Everyday Essentials, Delivered Nationwide",
-      "Thoughtfully crafted audio gear, leather carry goods, and architectural home objects built to last.",
-      "/src/assets/images/hero_genie_flagship_1797089953943.jpg",
-      "Explore Collection",
-      "#featured-products",
-      1
-    );
-    insertHero.run(
-      "Precision Tech & Modern Living",
-      "Upgrade your daily routine with minimalist smart wearables and warm countertop appliances.",
-      "/src/assets/images/hero_genie_electronics_1797089955358.jpg",
-      "Shop Smart Gear",
-      "#featured-products",
-      2
-    );
-    const insertPromo = database.prepare(
-      "INSERT INTO promo_slides (title, subtitle, image_url, link_url, link_text, sort_order, is_active) VALUES (?, ?, ?, ?, ?, ?, 1)"
-    );
-    insertPromo.run(
-      "Complimentary Nationwide Delivery Above \u09F32,500",
-      "Every direct order ships securely across all 64 districts of Bangladesh with live order tracking.",
-      "/src/assets/images/promo_genie_festival_1797089955403.jpg",
-      "#featured-products",
-      "Browse Featured Items",
-      1
-    );
-    insertPromo.run(
-      "New Arrivals: Signature Leather & Acoustic Editions",
-      "Explore limited-batch studio headphones and structured commuter carry crafted for everyday durability.",
-      "/src/assets/images/hero_genie_flagship_1797089953943.jpg",
-      "#featured-products",
-      "View New Arrivals",
-      2
-    );
-    const now = (/* @__PURE__ */ new Date()).toISOString();
-    const getCatId = (slug) => {
-      const row = database.prepare("SELECT id FROM categories WHERE slug = ?").get(slug);
-      return row ? row.id : null;
-    };
-    const insertProduct = database.prepare(
-      `INSERT INTO products (
-        name, slug, category_id, price, compare_at_price, description, details,
-        images, stock, product_type, external_url, is_featured, is_active, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?)`
-    );
-    insertProduct.run(
-      "Forest Studio Wireless ANC Headphones",
-      "forest-studio-wireless-anc-headphones",
-      getCatId("audio-studio"),
-      4850,
-      5600,
-      "Matte forest-green and brushed aluminum over-ear headphones engineered for balanced studio clarity, 40-hour battery life, and adaptive active noise cancellation.",
-      JSON.stringify([
-        "40mm custom acoustic drivers with deep bass response",
-        "Up to 40 hours continuous playback via USB-C fast charge",
-        "Memory-foam lambskin ear cushions for all-day comfort",
-        "Dual-device Bluetooth 5.3 + braided 3.5mm audio cable included"
-      ]),
-      JSON.stringify([
-        "/src/assets/images/product_audio_headphones_1797089956221.jpg",
-        "/src/assets/images/hero_genie_flagship_1797089953943.jpg"
-      ]),
-      24,
-      "direct",
-      "",
-      now,
-      now
-    );
-    insertProduct.run(
-      "Apex Titanium Minimalist Smartwatch",
-      "apex-titanium-minimalist-smartwatch",
-      getCatId("smart-wearables"),
-      6200,
-      7100,
-      "Brushed titanium case paired with a breathable olive woven strap. Features sapphire glass, 10-day battery endurance, heart-rate monitoring, and crisp AMOLED always-on dial.",
-      JSON.stringify([
-        "Grade-5 brushed titanium chassis with 5ATM water resistance",
-        "1.43-inch high-brightness sapphire AMOLED display",
-        "10-day battery life with magnetic fast charging puck",
-        "22mm quick-release woven nylon comfort strap"
-      ]),
-      JSON.stringify([
-        "/src/assets/images/product_smart_watch_1797089954862.jpg",
-        "/src/assets/images/hero_genie_electronics_1797089955358.jpg"
-      ]),
-      18,
-      "direct",
-      "",
-      now,
-      now
-    );
-    insertProduct.run(
-      "Heritage Structured Leather Commuter Tote",
-      "heritage-structured-leather-commuter-tote",
-      getCatId("bags-carry"),
-      5400,
-      6200,
-      "Full-grain saddle tan and deep emerald leather tote crafted with solid brass hardware, padded 15-inch laptop sleeve, and detachable shoulder strap.",
-      JSON.stringify([
-        "Vegetable-tanned full-grain leather exterior",
-        "Fits up to 15-inch laptops in a dedicated padded divider",
-        "Solid brass rivets, YKK Excella top zipper, and reinforced base",
-        "Includes detachable adjustable crossbody leather strap"
-      ]),
-      JSON.stringify([
-        "/src/assets/images/product_leather_tote_1797089955253.jpg",
-        "/src/assets/images/hero_genie_flagship_1797089953943.jpg"
-      ]),
-      14,
-      "direct",
-      "",
-      now,
-      now
-    );
-    insertProduct.run(
-      "Nordic Precision Pour-Over Electric Kettle",
-      "nordic-precision-pour-over-electric-kettle",
-      getCatId("home-living"),
-      4100,
-      4600,
-      "Countertop matte ceramic-coated gooseneck kettle with solid oak handle and degree-by-degree PID temperature hold\u2014available directly through our partner showroom.",
-      JSON.stringify([
-        "0.9L 304 stainless steel interior with matte warm finish",
-        "Precision gooseneck spout for controlled pour-over flow",
-        "Variable temperature control from 40\xB0C to 100\xB0C",
-        "1200W rapid boil base with 60-minute hold mode"
-      ]),
-      JSON.stringify([
-        "/src/assets/images/hero_genie_electronics_1797089955358.jpg"
-      ]),
-      12,
-      "external",
-      "https://example.com/nordic-kettle",
-      now,
-      now
-    );
     upsertSetting.run("_initial_seed_done", "true");
   });
   seedTx();
@@ -800,6 +653,18 @@ function trackOrderVerified(orderCode, phone) {
   ).get(cleanCode, cleanPhone);
   if (!row) return null;
   return getOrderRecord(row.id);
+}
+function verifyOrderForGaming(orderCode) {
+  const cleanCode = orderCode.trim().toUpperCase();
+  if (cleanCode.length < 4) return null;
+  const row = db.prepare("SELECT order_code, status FROM orders WHERE UPPER(order_code) = ?").get(cleanCode);
+  if (!row) return null;
+  const status = row.status || "Pending";
+  return {
+    valid: status !== "Cancelled",
+    order_code: row.order_code,
+    status
+  };
 }
 function listAllOrders(search = "", statusFilter = "") {
   let sql = "SELECT id FROM orders WHERE 1=1";
@@ -2015,6 +1880,20 @@ async function trackOrderVerified2(orderCode, phone) {
   if (!data) return null;
   return getOrderRecord2(Number(data.id));
 }
+async function verifyOrderForGaming2(orderCode) {
+  const cleanCode = orderCode.trim().toUpperCase();
+  if (cleanCode.length < 4) return null;
+  const client = getSupabaseAdmin();
+  const { data, error } = await client.from("orders").select("order_code, status").ilike("order_code", cleanCode).maybeSingle();
+  if (error) throwSupabaseError("verifyOrderForGaming", error);
+  if (!data) return null;
+  const status = data.status || "Pending";
+  return {
+    valid: status !== "Cancelled",
+    order_code: String(data.order_code),
+    status
+  };
+}
 async function listAllOrders2(search = "", statusFilter = "") {
   const client = getSupabaseAdmin();
   let query = client.from("orders").select("*").order("id", { ascending: false });
@@ -3031,6 +2910,10 @@ async function trackOrderVerified3(orderCode, phone) {
   if (await canUseSupabase(true)) return trackOrderVerified2(orderCode, phone);
   return trackOrderVerified(orderCode, phone);
 }
+async function verifyOrderForGaming3(orderCode) {
+  if (await canUseSupabase(true)) return verifyOrderForGaming2(orderCode);
+  return verifyOrderForGaming(orderCode);
+}
 async function listAllOrders3(search = "", statusFilter = "") {
   if (await canUseSupabase()) return listAllOrders2(search, statusFilter);
   return listAllOrders(search, statusFilter);
@@ -3586,6 +3469,36 @@ ${itemLines}`,
       res.json({ order });
     })
   );
+  app2.post(
+    "/api/gaming/verify-unlock",
+    asyncHandler(async (req, res) => {
+      const orderCode = typeof req.body?.order_code === "string" ? req.body.order_code.trim() : "";
+      if (orderCode.length < 4) {
+        res.status(400).json({
+          error: "Please enter a valid Order ID received after ordering a product."
+        });
+        return;
+      }
+      const result = await verifyOrderForGaming3(orderCode);
+      if (!result) {
+        res.status(404).json({
+          error: "Order ID not found. Place an order in the shop to get an Order ID and unlock 3 days of Gaming Zone access."
+        });
+        return;
+      }
+      if (!result.valid) {
+        res.status(403).json({
+          error: "This Order ID was cancelled and cannot unlock Gaming Zone."
+        });
+        return;
+      }
+      res.json({
+        valid: true,
+        order_code: result.order_code,
+        unlock_days: 3
+      });
+    })
+  );
   app2.get(
     "/api/admin/auth/status",
     asyncHandler(async (_req, res) => {
@@ -3742,6 +3655,23 @@ ${itemLines}`,
       res.json({ recoveryKey });
     })
   );
+  const isValidImageBuffer = (buf) => {
+    if (!buf || buf.length < 12) return false;
+    if (buf[0] === 137 && buf[1] === 80 && buf[2] === 78 && buf[3] === 71 && buf[4] === 13 && buf[5] === 10 && buf[6] === 26 && buf[7] === 10) {
+      return true;
+    }
+    if (buf[0] === 255 && buf[1] === 216 && buf[2] === 255) {
+      return true;
+    }
+    const header6 = buf.slice(0, 6).toString("ascii");
+    if (header6 === "GIF87a" || header6 === "GIF89a") {
+      return true;
+    }
+    if (buf.slice(0, 4).toString("ascii") === "RIFF" && buf.slice(8, 12).toString("ascii") === "WEBP") {
+      return true;
+    }
+    return false;
+  };
   app2.post("/api/admin/upload", requireAdmin2, (req, res) => {
     upload.single("image")(req, res, async (err) => {
       if (err) {
@@ -3750,6 +3680,12 @@ ${itemLines}`,
       }
       if (!req.file) {
         res.status(400).json({ error: "No image file provided." });
+        return;
+      }
+      if (!isValidImageBuffer(req.file.buffer)) {
+        res.status(400).json({
+          error: "The selected file is not a valid PNG, JPG, GIF, or WebP image (it may be corrupted or an HTML webpage saved as an image). Please select a real image file."
+        });
         return;
       }
       try {

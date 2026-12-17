@@ -1,7 +1,8 @@
 import { Clock, Globe, Mail, MapPin, Phone } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { isSafeHttpOrLocalUrl } from '../lib/format.ts';
 import type { PublicAnalyticsSummary, PublicSettings } from '../types.ts';
 import type { ActiveView } from './Header.tsx';
-import { ResilientImage } from './ResilientImage.tsx';
 
 interface FooterProps {
   settings: PublicSettings;
@@ -16,6 +17,17 @@ export function Footer({
   onNavigate,
   analyticsSummary,
 }: FooterProps) {
+  const [logoError, setLogoError] = useState(false);
+
+  const validLogoSrc =
+    settings.site_logo && isSafeHttpOrLocalUrl(settings.site_logo)
+      ? settings.site_logo
+      : '';
+
+  useEffect(() => {
+    setLogoError(false);
+  }, [validLogoSrc]);
+
   return (
     <footer
       id="site-footer"
@@ -27,23 +39,31 @@ export function Footer({
           <div className="space-y-4">
             <a
               href="https://genie-bazar-bd.vercel.app/"
-              className="flex items-center gap-2.5 text-left cursor-pointer"
+              onClick={(e) => {
+                e.preventDefault();
+                window.location.replace('https://genie-bazar-bd.vercel.app/');
+              }}
+              className="inline-flex items-center gap-2.5 text-left cursor-pointer"
               aria-label={`${settings.site_name} home`}
             >
-              {settings.site_logo ? (
-                <ResilientImage
-                  src={settings.site_logo}
+              {validLogoSrc && !logoError ? (
+                <img
+                  src={validLogoSrc}
                   alt={settings.site_name}
-                  className="h-9 w-auto max-w-[140px] object-contain bg-white rounded p-1"
+                  referrerPolicy="no-referrer"
+                  onError={() => setLogoError(true)}
+                  className="h-10 sm:h-12 w-auto max-w-[180px] object-contain bg-white rounded-md p-1.5"
                 />
               ) : (
-                <span className="inline-flex items-center justify-center w-9 h-9 rounded-lg bg-[#008A2E] text-white font-display font-bold text-lg">
-                  G
-                </span>
+                <>
+                  <span className="inline-flex items-center justify-center w-9 h-9 rounded-lg bg-[#008A2E] text-white font-display font-bold text-lg">
+                    G
+                  </span>
+                  <span className="font-display font-bold text-xl tracking-tight text-white">
+                    {settings.site_name}
+                  </span>
+                </>
               )}
-              <span className="font-display font-bold text-xl tracking-tight text-white">
-                {settings.site_name}
-              </span>
             </a>
             <p className="text-sm text-white/80 leading-relaxed">
               {settings.about_text}
@@ -79,7 +99,7 @@ export function Footer({
                   onClick={() => onNavigate('gaming')}
                   className="hover:text-[#FFD43B] transition-colors cursor-pointer"
                 >
-                  Gaming Zone (8 Games)
+                  Gaming Zone
                 </button>
               </li>
               <li>

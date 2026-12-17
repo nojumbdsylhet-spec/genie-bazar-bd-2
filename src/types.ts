@@ -172,60 +172,36 @@ export interface GameMeta {
 
 export const GAMING_ZONE_GAMES: GameMeta[] = [
   {
-    id: 'snake',
-    name: 'Snake Classic',
+    id: 'snake-io',
+    name: 'Snake.io: Slither Worms',
     genre: 'Arcade',
-    description: 'Steer the emerald serpent to collect golden fruit without hitting walls or your own tail.',
-    controlsHint: 'Arrow Keys, WASD, or On-Screen Pad',
+    description:
+      'Glide across the glowing arena, devour energy orbs, boost past rival worms, and grow into the longest serpent.',
+    controlsHint: 'Mouse / Touch Drag or Arrow Keys · Hold Click / Space to Boost',
   },
   {
-    id: 'brick-breaker',
-    name: 'Brick Breaker',
-    genre: 'Arcade',
-    description: 'Bounce the energy orb with your paddle to clear all emerald and gold brick tiers.',
-    controlsHint: 'Mouse, Touch Drag, or Left/Right Arrows',
+    id: 'real-bus-driving',
+    name: 'Real Bus Driving',
+    genre: 'Driving',
+    description:
+      'Steer your luxury city coach down the sunlit boulevard, dodge traffic, and pull into bus shelters to board passengers.',
+    controlsHint: 'Arrow Keys / WASD or On-Screen Steering & Pedals',
   },
   {
-    id: '2048',
-    name: '2048 Slide',
-    genre: 'Puzzle',
-    description: 'Slide and merge matching numbered tiles across the 4x4 grid to forge the 2048 tile.',
-    controlsHint: 'Arrow Keys, Swipe, or Direction Buttons',
+    id: 'perfect-landing',
+    name: 'Perfect Landing: Plane Pilot',
+    genre: 'Flight',
+    description:
+      'Control altitude, airspeed, and pitch through mountain winds to nail smooth centerline touchdowns on short airport runways.',
+    controlsHint: 'Up/Down (Pitch), Left/Right (Throttle) or On-Screen Flight Controls',
   },
   {
-    id: 'flappy-genie',
-    name: 'Genie Hop',
-    genre: 'Reflex',
-    description: 'Time every tap to glide safely between stacked emerald pillars and beat your best streak.',
-    controlsHint: 'Space, Click, or Tap Anywhere',
-  },
-  {
-    id: 'memory-match',
-    name: 'Memory Match',
-    genre: 'Brain',
-    description: 'Flip cards and match all 8 pairs in the fewest moves and shortest time.',
-    controlsHint: 'Click or Tap Any Card',
-  },
-  {
-    id: 'tic-tac-toe',
-    name: 'Tic-Tac-Toe AI',
-    genre: 'Strategy',
-    description: 'Challenge an adaptive tactical bot or switch to local 2-player mode on the same device.',
-    controlsHint: 'Click or Tap Any Open Square',
-  },
-  {
-    id: 'whack-a-mole',
-    name: 'Whack-a-Target',
-    genre: 'Reflex',
-    description: 'Strike popping gold targets inside the 3x3 arena before the 30-second clock expires.',
-    controlsHint: 'Click or Tap Active Targets',
-  },
-  {
-    id: 'space-shooter',
-    name: 'Space Defender',
-    genre: 'Action',
-    description: 'Pilot the Genie starfighter, dodge incoming meteors, and blast enemy squadrons.',
-    controlsHint: 'Arrow Keys / Touch Controls + Auto or Space Fire',
+    id: 'dino-survivor',
+    name: 'Dino Survivor',
+    genre: 'Survival',
+    description:
+      'Outrun relentless prehistoric dinosaur waves, auto-fire plasma bolts, collect XP gems, and unlock stacked survival upgrades.',
+    controlsHint: 'WASD / Arrow Keys or Touch Pad · Auto-Fire Enabled',
   },
 ];
 

@@ -507,6 +507,44 @@ export function createApp(): express.Express {
     })
   );
 
+  // Verify Customer Order ID for 3-Day Gaming Zone Unlock (no PII returned)
+  app.post(
+    '/api/gaming/verify-unlock',
+    asyncHandler(async (req, res) => {
+      const orderCode =
+        typeof req.body?.order_code === 'string' ? req.body.order_code.trim() : '';
+
+      if (orderCode.length < 4) {
+        res.status(400).json({
+          error: 'Please enter a valid Order ID received after ordering a product.',
+        });
+        return;
+      }
+
+      const result = await dataStore.verifyOrderForGaming(orderCode);
+      if (!result) {
+        res.status(404).json({
+          error:
+            'Order ID not found. Place an order in the shop to get an Order ID and unlock 3 days of Gaming Zone access.',
+        });
+        return;
+      }
+
+      if (!result.valid) {
+        res.status(403).json({
+          error: 'This Order ID was cancelled and cannot unlock Gaming Zone.',
+        });
+        return;
+      }
+
+      res.json({
+        valid: true,
+        order_code: result.order_code,
+        unlock_days: 3,
+      });
+    })
+  );
+
   // ================= ADMIN AUTHENTICATION (No Public Signup) =================
 
   app.get(
@@ -711,6 +749,40 @@ export function createApp(): express.Express {
     })
   );
 
+  const isValidImageBuffer = (buf: Buffer): boolean => {
+    if (!buf || buf.length < 12) return false;
+    // PNG: 89 50 4E 47 0D 0A 1A 0A
+    if (
+      buf[0] === 0x89 &&
+      buf[1] === 0x50 &&
+      buf[2] === 0x4e &&
+      buf[3] === 0x47 &&
+      buf[4] === 0x0d &&
+      buf[5] === 0x0a &&
+      buf[6] === 0x1a &&
+      buf[7] === 0x0a
+    ) {
+      return true;
+    }
+    // JPEG: FF D8 FF
+    if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+      return true;
+    }
+    // GIF: GIF87a / GIF89a
+    const header6 = buf.slice(0, 6).toString('ascii');
+    if (header6 === 'GIF87a' || header6 === 'GIF89a') {
+      return true;
+    }
+    // WebP: RIFF....WEBP
+    if (
+      buf.slice(0, 4).toString('ascii') === 'RIFF' &&
+      buf.slice(8, 12).toString('ascii') === 'WEBP'
+    ) {
+      return true;
+    }
+    return false;
+  };
+
   app.post('/api/admin/upload', dataStore.requireAdmin, (req, res) => {
     upload.single('image')(req, res, async (err) => {
       if (err) {
@@ -719,6 +791,13 @@ export function createApp(): express.Express {
       }
       if (!req.file) {
         res.status(400).json({ error: 'No image file provided.' });
+        return;
+      }
+      if (!isValidImageBuffer(req.file.buffer)) {
+        res.status(400).json({
+          error:
+            'The selected file is not a valid PNG, JPG, GIF, or WebP image (it may be corrupted or an HTML webpage saved as an image). Please select a real image file.',
+        });
         return;
       }
       try {

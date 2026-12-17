@@ -1,5 +1,5 @@
 import { Loader2, Trash2, Upload } from 'lucide-react';
-import { useState, type ChangeEvent } from 'react';
+import { useState, type ChangeEvent, type ClipboardEvent } from 'react';
 import { ResilientImage } from '../ResilientImage.tsx';
 
 interface ImageUploadFieldProps {
@@ -69,6 +69,23 @@ async function compressImageIfNeeded(file: File): Promise<File> {
   });
 }
 
+async function verifyImageDecodes(file: File): Promise<boolean> {
+  return new Promise((resolve) => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const valid = img.naturalWidth > 0 && img.naturalHeight > 0;
+      URL.revokeObjectURL(objectUrl);
+      resolve(valid);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve(false);
+    };
+    img.src = objectUrl;
+  });
+}
+
 export function ImageUploadField({
   label,
   value,
@@ -79,13 +96,19 @@ export function ImageUploadField({
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
 
-  const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
-    const rawFile = e.target.files?.[0];
-    if (!rawFile) return;
+  const uploadFile = async (rawFile: File) => {
     setError('');
     setUploading(true);
 
     try {
+      const isDecodable = await verifyImageDecodes(rawFile);
+      if (!isDecodable) {
+        setError(
+          'This file is not a valid image (it may be corrupted or an HTML webpage saved as .png). Please choose a real PNG, JPG, GIF, or WebP image.'
+        );
+        return;
+      }
+
       const preparedFile = await compressImageIfNeeded(rawFile);
       if (preparedFile.size > 4 * 1024 * 1024) {
         setError('Image is too large (max 4 MB after compression). Please choose a smaller image.');
@@ -116,8 +139,24 @@ export function ImageUploadField({
       setError('Upload failed due to network error.');
     } finally {
       setUploading(false);
-      e.target.value = '';
     }
+  };
+
+  const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const rawFile = e.target.files?.[0];
+    if (!rawFile) return;
+    await uploadFile(rawFile);
+    e.target.value = '';
+  };
+
+  const handlePaste = async (e: ClipboardEvent<HTMLInputElement>) => {
+    const items = Array.from(e.clipboardData?.items || []);
+    const imageItem = items.find((item) => item.type.startsWith('image/'));
+    if (!imageItem) return;
+    const file = imageItem.getAsFile();
+    if (!file) return;
+    e.preventDefault();
+    await uploadFile(file);
   };
 
   return (
@@ -133,7 +172,8 @@ export function ImageUploadField({
           type="text"
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          placeholder={placeholder}
+          onPaste={handlePaste}
+          placeholder={`${placeholder} (or paste image)`}
           className="flex-1 h-10 px-3 rounded-lg border border-[#003B24]/20 text-sm focus:border-[#008A2E] focus:outline-none"
         />
 

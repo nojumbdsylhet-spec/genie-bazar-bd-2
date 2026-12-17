@@ -87,21 +87,27 @@ export function ProductGrid({
       {products.length === 0 ? (
         <div className="bg-[#EAF7E8]/50 border border-[#003B24]/10 rounded-xl p-12 text-center">
           <p className="font-display text-lg font-semibold text-[#003B24] mb-2">
-            No products found
+            {selectedCategoryId !== null || searchQuery.trim()
+              ? 'No matching products found'
+              : 'No products added yet'}
           </p>
           <p className="text-sm text-[#003B24]/70 mb-5">
-            Try clearing your search or selecting another category.
+            {selectedCategoryId !== null || searchQuery.trim()
+              ? 'Try clearing your search or selecting another category.'
+              : 'Add your first product from the Admin Portal to display items in the store.'}
           </p>
-          <button
-            type="button"
-            onClick={() => {
-              onSelectCategory(null);
-              onClearSearch();
-            }}
-            className="px-5 py-2.5 rounded-lg bg-[#008A2E] text-white text-sm font-medium hover:bg-[#003B24] transition-colors cursor-pointer"
-          >
-            Show All Products
-          </button>
+          {selectedCategoryId !== null || searchQuery.trim() ? (
+            <button
+              type="button"
+              onClick={() => {
+                onSelectCategory(null);
+                onClearSearch();
+              }}
+              className="px-5 py-2.5 rounded-lg bg-[#008A2E] text-white text-sm font-medium hover:bg-[#003B24] transition-colors cursor-pointer"
+            >
+              Show All Products
+            </button>
+          ) : null}
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">

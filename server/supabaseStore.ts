@@ -850,6 +850,30 @@ export async function trackOrderVerified(
   return getOrderRecord(Number(data.id));
 }
 
+export async function verifyOrderForGaming(
+  orderCode: string
+): Promise<{ valid: boolean; order_code: string; status: OrderStatus } | null> {
+  const cleanCode = orderCode.trim().toUpperCase();
+  if (cleanCode.length < 4) return null;
+
+  const client = getSupabaseAdmin();
+  const { data, error } = await client
+    .from('orders')
+    .select('order_code, status')
+    .ilike('order_code', cleanCode)
+    .maybeSingle();
+
+  if (error) throwSupabaseError('verifyOrderForGaming', error);
+  if (!data) return null;
+
+  const status = (data.status as OrderStatus) || 'Pending';
+  return {
+    valid: status !== 'Cancelled',
+    order_code: String(data.order_code),
+    status,
+  };
+}
+
 export async function listAllOrders(
   search = '',
   statusFilter = ''

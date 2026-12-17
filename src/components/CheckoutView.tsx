@@ -116,6 +116,9 @@ export function CheckoutView({
               <p className="font-mono-num text-xl font-bold text-[#003B24] mt-0.5">
                 {order.order_code}
               </p>
+              <span className="block text-[11px] text-[#008A2E] font-medium mt-1">
+                Also unlocks 3 days of Gaming Zone access!
+              </span>
             </div>
             <div>
               <span className="text-xs text-[#003B24]/65">Verification Phone</span>
