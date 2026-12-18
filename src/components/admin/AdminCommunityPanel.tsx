@@ -66,7 +66,7 @@ export function AdminCommunityPanel({
   const [newsConfigDraft, setNewsConfigDraft] = useState<DailyNewsConfig>({
     auto_collect: true,
     auto_publish_verified: true,
-    expiry_hours: 3,
+    expiry_hours: 24,
     archive_retention_days: 0,
   });
 
@@ -648,17 +648,17 @@ export function AdminCommunityPanel({
           </label>
           <div>
             <label className="block text-[11px] font-semibold text-[#003B24]/70 mb-1">
-              Post Lifetime (Hours · Default 3h)
+              Post Lifetime (Hours · Default 24h)
             </label>
             <input
               type="number"
               min={1}
-              max={72}
+              max={24}
               value={newsConfigDraft.expiry_hours}
               onChange={(e) =>
                 setNewsConfigDraft({
                   ...newsConfigDraft,
-                  expiry_hours: Math.max(1, Math.min(72, Number(e.target.value) || 3)),
+                  expiry_hours: Math.max(1, Math.min(24, Number(e.target.value) || 24)),
                 })
               }
               className="w-full h-9 px-2.5 rounded-lg border border-[#003B24]/20 text-xs font-mono-num"

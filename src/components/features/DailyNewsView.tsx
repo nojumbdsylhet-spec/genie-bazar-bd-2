@@ -1,18 +1,24 @@
 import {
   ArrowLeft,
   BookOpen,
+  Check,
   Clock,
+  Copy,
+  ExternalLink,
   Globe,
   Loader2,
+  MessageCircle,
   Newspaper,
   RefreshCw,
+  Share2,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatDateTime } from '../../lib/format.ts';
 import type { PublicDailyNewsPayload, PublicNewsArticle } from '../../types.ts';
 
 interface DailyNewsViewProps {
+  initialArticleId?: string | null;
   onBackToStore: () => void;
 }
 
@@ -27,12 +33,27 @@ function formatRemainingTime(expiresAtIso: string, nowMs: number): string {
   return `${minutes}m left`;
 }
 
-export function DailyNewsView({ onBackToStore }: DailyNewsViewProps) {
+function buildNewsShareUrl(articleId: string): string {
+  const origin =
+    typeof window !== 'undefined' && window.location.origin
+      ? window.location.origin
+      : 'https://genie-bazar-bd.vercel.app';
+  const params = new URLSearchParams();
+  params.set('view', 'news');
+  params.set('article', articleId);
+  return `${origin}/?${params.toString()}`;
+}
+
+export function DailyNewsView({ initialArticleId, onBackToStore }: DailyNewsViewProps) {
   const [payload, setPayload] = useState<PublicDailyNewsPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [selectedArticle, setSelectedArticle] = useState<PublicNewsArticle | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [copiedArticleId, setCopiedArticleId] = useState<string | null>(null);
+  const [shareToast, setShareToast] = useState<{ id: string; text: string } | null>(null);
+  const [missingSharedNotice, setMissingSharedNotice] = useState(false);
+  const handledDeepLinkRef = useRef<string | null>(null);
 
   const loadNews = useCallback(async () => {
     setLoading(true);
@@ -79,6 +100,21 @@ export function DailyNewsView({ onBackToStore }: DailyNewsViewProps) {
     });
   }, [payload, nowMs]);
 
+  // Automatically open a shared ?view=news&article=... post if still active within 24h
+  useEffect(() => {
+    if (!payload || !initialArticleId) return;
+    if (handledDeepLinkRef.current === initialArticleId) return;
+    handledDeepLinkRef.current = initialArticleId;
+
+    const match = activeArticles.find((a) => a.id === initialArticleId);
+    if (match) {
+      setSelectedArticle(match);
+      setMissingSharedNotice(false);
+    } else {
+      setMissingSharedNotice(true);
+    }
+  }, [payload, initialArticleId, activeArticles]);
+
   useEffect(() => {
     if (selectedArticle) {
       const exp = Date.parse(selectedArticle.expires_at);
@@ -87,6 +123,155 @@ export function DailyNewsView({ onBackToStore }: DailyNewsViewProps) {
       }
     }
   }, [selectedArticle, nowMs]);
+
+  const showArticleToast = useCallback((id: string, text: string) => {
+    setShareToast({ id, text });
+    window.setTimeout(() => {
+      setShareToast((prev) => (prev?.id === id && prev?.text === text ? null : prev));
+    }, 2800);
+  }, []);
+
+  const copyNewsLink = useCallback(
+    async (article: PublicNewsArticle, customMsg?: string) => {
+      const shareUrl = buildNewsShareUrl(article.id);
+      try {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          await navigator.clipboard.writeText(shareUrl);
+        } else {
+          const input = document.createElement('input');
+          input.value = shareUrl;
+          document.body.appendChild(input);
+          input.select();
+          document.execCommand('copy');
+          document.body.removeChild(input);
+        }
+        setCopiedArticleId(article.id);
+        showArticleToast(article.id, customMsg || 'News link copied!');
+        window.setTimeout(() => {
+          setCopiedArticleId((prev) => (prev === article.id ? null : prev));
+        }, 2500);
+      } catch {
+        showArticleToast(article.id, 'Unable to copy automatically.');
+      }
+    },
+    [showArticleToast]
+  );
+
+  const handleSupportedAppsShare = useCallback(
+    async (article: PublicNewsArticle) => {
+      const shareUrl = buildNewsShareUrl(article.id);
+      const shareTitle = `${article.title} — GENIE BAZAR News`;
+      const shareText = `${article.title}\nGENIE BAZAR Daily News পড়ুন:`;
+      if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+        try {
+          await navigator.share({
+            title: shareTitle,
+            text: shareText,
+            url: shareUrl,
+          });
+          return;
+        } catch (err) {
+          if (err instanceof Error && err.name === 'AbortError') return;
+        }
+      }
+      await copyNewsLink(article, 'Link copied! Paste in any supported app.');
+    },
+    [copyNewsLink]
+  );
+
+  const renderShareButtons = (article: PublicNewsArticle, compact = false) => {
+    const shareUrl = buildNewsShareUrl(article.id);
+    const shareMessage = `${article.title} — GENIE BAZAR Daily News\n${shareUrl}`;
+    const facebookHref = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(
+      shareUrl
+    )}&quote=${encodeURIComponent(article.title)}`;
+    const whatsappHref = `https://wa.me/?text=${encodeURIComponent(shareMessage)}`;
+    const isCopied = copiedArticleId === article.id;
+    const toastForThis = shareToast?.id === article.id ? shareToast.text : '';
+
+    return (
+      <div
+        className="space-y-2"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#003B24]/70">
+            <Share2 className="w-3 h-3 text-[#008A2E] shrink-0" aria-hidden="true" />
+            <span>Share News</span>
+          </span>
+          {toastForThis ? (
+            <span
+              role="status"
+              className="text-[10px] font-semibold text-[#008A2E] bg-[#EAF7E8] px-2 py-0.5 rounded"
+            >
+              {toastForThis}
+            </span>
+          ) : null}
+        </div>
+
+        <div className={`grid ${compact ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-2 sm:flex sm:flex-wrap'} gap-1.5`}>
+          <a
+            href={facebookHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(e) => e.stopPropagation()}
+            className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#003B24] text-white text-[11px] font-semibold hover:bg-[#008A2E] transition-colors touch-manipulation"
+            aria-label={`Share "${article.title}" on Facebook`}
+          >
+            <span>Facebook</span>
+            <ExternalLink className="w-3 h-3 opacity-80 shrink-0" aria-hidden="true" />
+          </a>
+
+          <a
+            href={whatsappHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(e) => e.stopPropagation()}
+            className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#008A2E] text-white text-[11px] font-semibold hover:bg-[#003B24] transition-colors touch-manipulation"
+            aria-label={`Share "${article.title}" on WhatsApp`}
+          >
+            <MessageCircle className="w-3 h-3 shrink-0" aria-hidden="true" />
+            <span>WhatsApp</span>
+          </a>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              handleSupportedAppsShare(article);
+            }}
+            className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FFD43B]/90 text-[#003B24] text-[11px] font-bold hover:bg-[#FFD43B] transition-colors cursor-pointer touch-manipulation"
+            title="অন্যান্য সমর্থিত অ্যাপে শেয়ার করুন"
+            aria-label={`Share "${article.title}" with other supported apps`}
+          >
+            <Share2 className="w-3 h-3 shrink-0" aria-hidden="true" />
+            <span>অন্যান্য অ্যাপ</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              copyNewsLink(article);
+            }}
+            className={`inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer touch-manipulation ${
+              isCopied
+                ? 'bg-[#EAF7E8] border-[#008A2E] text-[#008A2E]'
+                : 'bg-white border-[#003B24]/20 text-[#003B24] hover:bg-[#EAF7E8]'
+            }`}
+            aria-label={`Copy news link for "${article.title}"`}
+          >
+            {isCopied ? (
+              <Check className="w-3 h-3 text-[#008A2E] shrink-0" aria-hidden="true" />
+            ) : (
+              <Copy className="w-3 h-3 text-[#008A2E] shrink-0" aria-hidden="true" />
+            )}
+            <span>{isCopied ? 'Copied' : 'Copy News Link'}</span>
+          </button>
+        </div>
+      </div>
+    );
+  };
 
   if (loading && !payload) {
     return (
@@ -130,7 +315,7 @@ export function DailyNewsView({ onBackToStore }: DailyNewsViewProps) {
     );
   }
 
-  const expiryHours = payload.expiryHours || 3;
+  const expiryHours = payload.expiryHours || 24;
 
   return (
     <main className="max-w-[1360px] mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-8 lg:py-10 space-y-6">
@@ -146,7 +331,7 @@ export function DailyNewsView({ onBackToStore }: DailyNewsViewProps) {
               Daily News
             </h1>
             <p className="text-xs sm:text-sm text-white/85">
-              সর্বশেষ সংবাদ সরাসরি GENIE BAZAR ওয়েবসাইটেই পড়ুন। প্রতিটি খবর {expiryHours} ঘণ্টা পর্যন্ত লাইভ থাকে এবং সময় শেষ হলে স্বয়ংক্রিয়ভাবে মুছে যায়।
+              সর্বশেষ সংবাদ সরাসরি GENIE BAZAR ওয়েবসাইটেই পড়ুন এবং বন্ধুদের সাথে শেয়ার করুন। প্রতিটি খবর সর্বোচ্চ {expiryHours} ঘণ্টা পর্যন্ত দৃশ্যমান থাকে এবং সময় শেষ হলে স্বয়ংক্রিয়ভাবে মুছে যায়।
             </p>
           </div>
 
@@ -158,7 +343,7 @@ export function DailyNewsView({ onBackToStore }: DailyNewsViewProps) {
               </span>
             </div>
             <div className="rounded-xl bg-white/12 border border-white/15 px-5 py-3 text-center">
-              <span className="text-[11px] text-white/75 block">Auto-Delete</span>
+              <span className="text-[11px] text-white/75 block">Max Visible</span>
               <span className="font-mono-num text-xl font-bold text-[#4ADE80]">
                 {expiryHours}h
               </span>
@@ -166,6 +351,25 @@ export function DailyNewsView({ onBackToStore }: DailyNewsViewProps) {
           </div>
         </div>
       </section>
+
+      {missingSharedNotice ? (
+        <div
+          role="status"
+          className="bg-[#EAF7E8] border border-[#008A2E]/30 rounded-xl px-4 py-3 flex items-center justify-between gap-3 text-xs sm:text-sm text-[#003B24]"
+        >
+          <span>
+            শেয়ার করা খবরটির {expiryHours} ঘণ্টার সময়সীমা শেষ হওয়ায় এটি স্বয়ংক্রিয়ভাবে মুছে গেছে। নিচে সাম্প্রতিক লাইভ খবরগুলো দেখুন।
+          </span>
+          <button
+            type="button"
+            onClick={() => setMissingSharedNotice(false)}
+            className="p-1 rounded hover:bg-white text-[#003B24] shrink-0 cursor-pointer"
+            aria-label="Dismiss notice"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      ) : null}
 
       {/* Toolbar */}
       <section className="bg-white border border-[#003B24]/15 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 shadow-sm">
@@ -246,21 +450,28 @@ export function DailyNewsView({ onBackToStore }: DailyNewsViewProps) {
                   ) : null}
                 </div>
 
-                <div className="pt-3 border-t border-[#003B24]/10 flex items-center justify-between gap-2">
-                  <span className="text-[11px] text-[#003B24]/60">
-                    GENIE BAZAR News
-                  </span>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setSelectedArticle(article);
-                    }}
-                    className="inline-flex items-center gap-1.5 text-xs font-bold text-[#008A2E] hover:text-[#003B24] cursor-pointer shrink-0"
-                  >
-                    <BookOpen className="w-3.5 h-3.5" />
-                    <span>বিস্তারিত পড়ুন</span>
-                  </button>
+                <div className="pt-3 border-t border-[#003B24]/10 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-[#003B24]/60">
+                      GENIE BAZAR News
+                    </span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedArticle(article);
+                      }}
+                      className="inline-flex items-center gap-1.5 text-xs font-bold text-[#008A2E] hover:text-[#003B24] cursor-pointer shrink-0"
+                    >
+                      <BookOpen className="w-3.5 h-3.5" />
+                      <span>বিস্তারিত পড়ুন</span>
+                    </button>
+                  </div>
+
+                  {/* Share Options per News Card */}
+                  <div className="pt-2.5 border-t border-[#003B24]/10">
+                    {renderShareButtons(article, true)}
+                  </div>
                 </div>
               </article>
             );
@@ -327,17 +538,20 @@ export function DailyNewsView({ onBackToStore }: DailyNewsViewProps) {
               </div>
             </div>
 
-            <div className="px-5 py-3.5 bg-[#EAF7E8]/45 border-t border-[#003B24]/10 flex items-center justify-between gap-3">
-              <span className="text-[11px] text-[#003B24]/65">
-                সময় শেষ হলে পোস্টটি স্বয়ংক্রিয়ভাবে মুছে যাবে।
-              </span>
-              <button
-                type="button"
-                onClick={() => setSelectedArticle(null)}
-                className="px-4 py-2 rounded-xl bg-[#008A2E] text-white text-xs font-bold hover:bg-[#003B24] cursor-pointer"
-              >
-                বন্ধ করুন
-              </button>
+            <div className="px-5 py-4 bg-[#EAF7E8]/45 border-t border-[#003B24]/10 space-y-3">
+              {renderShareButtons(selectedArticle)}
+              <div className="pt-2 border-t border-[#003B24]/10 flex items-center justify-between gap-3">
+                <span className="text-[11px] text-[#003B24]/65">
+                  সর্বোচ্চ {expiryHours} ঘণ্টা পর পোস্টটি স্বয়ংক্রিয়ভাবে মুছে যাবে।
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedArticle(null)}
+                  className="px-4 py-2 rounded-xl bg-[#008A2E] text-white text-xs font-bold hover:bg-[#003B24] cursor-pointer"
+                >
+                  বন্ধ করুন
+                </button>
+              </div>
             </div>
           </div>
         </div>

@@ -75,6 +75,10 @@ export default function App() {
     if (typeof window === 'undefined') return null;
     return new URLSearchParams(window.location.search).get('game');
   });
+  const [initialNewsArticleId, setInitialNewsArticleId] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    return new URLSearchParams(window.location.search).get('article');
+  });
   const [selectedProductId, setSelectedProductId] = useState<number | null>(null);
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -339,9 +343,13 @@ export default function App() {
     (view: ActiveView, sectionId?: string) => {
       setActiveView(view);
       if (view === 'gaming') {
+        setInitialNewsArticleId(null);
         fetchStorefront();
       } else {
         setInitialGameId(null);
+        if (view !== 'news') {
+          setInitialNewsArticleId(null);
+        }
         if (typeof window !== 'undefined' && window.location.search) {
           window.history.replaceState(null, '', window.location.pathname);
         }
@@ -563,10 +571,12 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex flex-col bg-white text-[#003B24]">
-      {/* 1. Top Announcement Bar */}
+      {/* 1. Top Announcement Bar (Online Visitor Counter + Free Delivery Offer) */}
       <AnnouncementBar
         enabled={storefront.settings.announcement_enabled}
         text={storefront.settings.announcement_text}
+        analyticsSummary={analyticsSummary}
+        freeDeliveryThreshold={storefront.settings.free_delivery_threshold}
       />
 
       {/* 2 & 3. Header + Navigation Menu */}
@@ -581,7 +591,6 @@ export default function App() {
         cartCount={cartCount}
         onOpenCart={() => setCartOpen(true)}
         isAdminLoggedIn={Boolean(adminToken)}
-        analyticsSummary={analyticsSummary}
       />
 
       <div className="flex-1">
@@ -710,6 +719,7 @@ export default function App() {
 
         {activeView === 'news' ? (
           <DailyNewsView
+            initialArticleId={initialNewsArticleId}
             onBackToStore={() => handleNavigate('home', 'featured-products')}
           />
         ) : null}

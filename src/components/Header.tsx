@@ -12,12 +12,8 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { formatPrice, isSafeHttpOrLocalUrl } from '../lib/format.ts';
-import type {
-  CommunityFeatureFlags,
-  PublicAnalyticsSummary,
-  PublicSettings,
-} from '../types.ts';
+import { isSafeHttpOrLocalUrl } from '../lib/format.ts';
+import type { CommunityFeatureFlags, PublicSettings } from '../types.ts';
 
 export type ActiveView =
   | 'home'
@@ -43,7 +39,6 @@ interface HeaderProps {
   cartCount: number;
   onOpenCart: () => void;
   isAdminLoggedIn: boolean;
-  analyticsSummary?: PublicAnalyticsSummary | null;
 }
 
 export function Header({
@@ -57,7 +52,6 @@ export function Header({
   cartCount,
   onOpenCart,
   isAdminLoggedIn,
-  analyticsSummary,
 }: HeaderProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [logoError, setLogoError] = useState(false);
@@ -184,7 +178,7 @@ export function Header({
           </div>
         </div>
 
-        {/* Mobile Search Bar + Live Online Readout */}
+        {/* Mobile Search Bar + Quick Feature Strip */}
         <div className="md:hidden pb-2.5 space-y-1.5">
           <div className="relative w-full">
             <Search
@@ -204,17 +198,7 @@ export function Header({
               className="w-full h-9 pl-9 pr-3 text-sm bg-[#EAF7E8]/55 border border-[#003B24]/15 rounded-lg text-[#003B24] placeholder:text-[#003B24]/45 focus:bg-white focus:border-[#008A2E] focus:outline-none"
             />
           </div>
-          <div className="flex items-center justify-between gap-2 text-[11px] text-[#003B24]/80 font-mono-num px-0.5">
-            {analyticsSummary ? (
-              <span className="inline-flex items-center gap-1.5 truncate">
-                <span className="w-2 h-2 rounded-full bg-[#008A2E] animate-pulse shrink-0" aria-hidden="true" />
-                Online: {analyticsSummary.online_visitors} · Today:{' '}
-                {analyticsSummary.today_visitors.toLocaleString('en-US')}
-              </span>
-            ) : (
-              <span />
-            )}
-            <div className="flex items-center gap-2.5 overflow-x-auto pb-0.5 shrink-0 max-w-[65%]">
+          <div className="flex items-center gap-3 text-[11px] text-[#003B24]/80 px-0.5 overflow-x-auto pb-0.5">
               <button
                 type="button"
                 onClick={() => handleNavClick('gaming')}
@@ -273,7 +257,6 @@ export function Header({
                   <span>Daily News</span>
                 </button>
               ) : null}
-            </div>
           </div>
         </div>
       </div>
@@ -417,25 +400,6 @@ export function Header({
             >
               Admin Portal
             </button>
-          </div>
-
-          <div className="flex items-center gap-4 text-xs text-[#003B24]/75 whitespace-nowrap shrink-0">
-            {analyticsSummary ? (
-              <span
-                className="inline-flex items-center gap-1.5 font-mono-num text-[#003B24]"
-                title={`Online: ${analyticsSummary.online_visitors} | Unique Visitors: ${analyticsSummary.total_unique_visitors} | Page Views: ${analyticsSummary.total_page_views}`}
-              >
-                <span className="w-2 h-2 rounded-full bg-[#008A2E] animate-pulse" aria-hidden="true" />
-                <span>Online: {analyticsSummary.online_visitors}</span>
-                <span className="hidden lg:inline">
-                  · Visitors: {analyticsSummary.total_unique_visitors.toLocaleString('en-US')}
-                </span>
-              </span>
-            ) : null}
-            <span className="hidden xl:inline text-[#003B24]/65">
-              Free delivery over{' '}
-              {formatPrice(settings.free_delivery_threshold, settings.currency_symbol)}
-            </span>
           </div>
         </div>
       </nav>

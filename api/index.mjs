@@ -3123,7 +3123,7 @@ async function getAdminAnalytics3() {
 // server/communityStore.ts
 var RETENTION_DAYS = 3;
 var DAY_MS = 24 * 60 * 60 * 1e3;
-var DEFAULT_NEWS_EXPIRY_HOURS = 3;
+var DEFAULT_NEWS_EXPIRY_HOURS = 24;
 var EXT_KEYS = {
   flags: "_gb_ext_feature_flags_v1",
   quiz: "_gb_ext_daily_quiz_v1",
@@ -3170,6 +3170,7 @@ var DEFAULT_NEWS_STATE = {
   articles: [],
   expiredKeys: [],
   seeded20BdV1: false,
+  migrated24hV1: true,
   lastCollectedAt: null
 };
 async function readExtJson(key, fallback) {
@@ -3768,13 +3769,14 @@ async function ensureNewsSeeded(rawState) {
     config: {
       auto_collect: rawState.config?.auto_collect ?? true,
       auto_publish_verified: rawState.config?.auto_publish_verified ?? true,
-      expiry_hours: Math.min(72, Math.max(1, Number(rawState.config?.expiry_hours) || DEFAULT_NEWS_EXPIRY_HOURS)),
+      expiry_hours: Math.min(24, Math.max(1, Number(rawState.config?.expiry_hours) || DEFAULT_NEWS_EXPIRY_HOURS)),
       archive_retention_days: 0
     },
     sources: Array.isArray(rawState.sources) ? rawState.sources : [],
     articles: Array.isArray(rawState.articles) ? rawState.articles : [],
     expiredKeys: Array.isArray(rawState.expiredKeys) ? rawState.expiredKeys : [],
     seeded20BdV1: Boolean(rawState.seeded20BdV1),
+    migrated24hV1: Boolean(rawState.migrated24hV1),
     lastCollectedAt: rawState.lastCollectedAt || null
   };
   let changed = false;
@@ -3811,6 +3813,32 @@ async function ensureNewsSeeded(rawState) {
     };
     changed = true;
   }
+  if (!state.migrated24hV1) {
+    const targetHours = DEFAULT_NEWS_EXPIRY_HOURS;
+    const expiryMs = targetHours * 60 * 60 * 1e3;
+    const nowMs = Date.now();
+    const updatedArticles = state.articles.map((a) => {
+      if (a.status === "archived") return a;
+      const pubMs = Date.parse(a.published_at);
+      const colMs = Date.parse(a.collected_at);
+      const anchor = !Number.isNaN(pubMs) ? Math.min(pubMs, nowMs) : !Number.isNaN(colMs) ? colMs : nowMs;
+      return {
+        ...a,
+        expires_at: new Date(anchor + expiryMs).toISOString()
+      };
+    });
+    state = {
+      ...state,
+      config: {
+        ...state.config,
+        expiry_hours: targetHours,
+        archive_retention_days: 0
+      },
+      articles: updatedArticles,
+      migrated24hV1: true
+    };
+    changed = true;
+  }
   if (changed) {
     await writeExtJson(EXT_KEYS.news, state);
   }
@@ -3818,7 +3846,7 @@ async function ensureNewsSeeded(rawState) {
 }
 function runNewsLifecycle(state) {
   const now = Date.now();
-  const expiryHours = Math.min(72, Math.max(1, Number(state.config.expiry_hours) || DEFAULT_NEWS_EXPIRY_HOURS));
+  const expiryHours = Math.min(24, Math.max(1, Number(state.config.expiry_hours) || DEFAULT_NEWS_EXPIRY_HOURS));
   const expiryMs = expiryHours * 60 * 60 * 1e3;
   let changed = false;
   const kept = [];
@@ -4072,7 +4100,7 @@ async function collectApprovedNews(force = false) {
   let newlyCollected = 0;
   let newlyPublished = 0;
   let newlyPending = 0;
-  const expiryHours = Math.min(72, Math.max(1, Number(state.config.expiry_hours) || DEFAULT_NEWS_EXPIRY_HOURS));
+  const expiryHours = Math.min(24, Math.max(1, Number(state.config.expiry_hours) || DEFAULT_NEWS_EXPIRY_HOURS));
   const expiryMs = expiryHours * 60 * 60 * 1e3;
   const updatedSources = [...state.sources];
   const newArticles = [];
@@ -4186,7 +4214,7 @@ async function getPublicDailyNews() {
     }
   }
   const now = Date.now();
-  const expiryHours = Math.min(72, Math.max(1, Number(state.config?.expiry_hours) || DEFAULT_NEWS_EXPIRY_HOURS));
+  const expiryHours = Math.min(24, Math.max(1, Number(state.config?.expiry_hours) || DEFAULT_NEWS_EXPIRY_HOURS));
   const latest = (state.articles || []).filter((a) => a.status === "published" && Date.parse(a.expires_at) > now).sort((a, b) => Date.parse(b.published_at) - Date.parse(a.published_at)).map((a) => ({
     id: a.id,
     title: a.title,
@@ -4252,7 +4280,7 @@ async function deleteNewsSource(id) {
 async function updateNewsConfig(patch) {
   let state = await readExtJson(EXT_KEYS.news, DEFAULT_NEWS_STATE);
   state = await ensureNewsSeeded(state);
-  const nextHours = patch.expiry_hours !== void 0 ? Math.min(72, Math.max(1, Math.round(Number(patch.expiry_hours) || DEFAULT_NEWS_EXPIRY_HOURS))) : state.config?.expiry_hours ?? DEFAULT_NEWS_EXPIRY_HOURS;
+  const nextHours = patch.expiry_hours !== void 0 ? Math.min(24, Math.max(1, Math.round(Number(patch.expiry_hours) || DEFAULT_NEWS_EXPIRY_HOURS))) : state.config?.expiry_hours ?? DEFAULT_NEWS_EXPIRY_HOURS;
   const config = {
     auto_collect: patch.auto_collect !== void 0 ? Boolean(patch.auto_collect) : state.config?.auto_collect ?? true,
     auto_publish_verified: patch.auto_publish_verified !== void 0 ? Boolean(patch.auto_publish_verified) : state.config?.auto_publish_verified ?? true,
@@ -4277,7 +4305,7 @@ async function updateNewsConfig(patch) {
 async function updateNewsArticleStatus(id, action) {
   let state = await readExtJson(EXT_KEYS.news, DEFAULT_NEWS_STATE);
   state = await ensureNewsSeeded(state);
-  const expiryMs = Math.min(72, Math.max(1, Number(state.config?.expiry_hours) || DEFAULT_NEWS_EXPIRY_HOURS)) * 60 * 60 * 1e3;
+  const expiryMs = Math.min(24, Math.max(1, Number(state.config?.expiry_hours) || DEFAULT_NEWS_EXPIRY_HOURS)) * 60 * 60 * 1e3;
   let articles = state.articles || [];
   const expiredKeys = new Set(state.expiredKeys || []);
   if (action === "delete" || action === "archive") {

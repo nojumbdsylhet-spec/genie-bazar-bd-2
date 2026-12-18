@@ -22,7 +22,7 @@ import { getSupabaseAdmin, getSupabaseReader } from './supabaseClient.ts';
 
 const RETENTION_DAYS = 3;
 const DAY_MS = 24 * 60 * 60 * 1000;
-const DEFAULT_NEWS_EXPIRY_HOURS = 3;
+const DEFAULT_NEWS_EXPIRY_HOURS = 24;
 
 const EXT_KEYS = {
   flags: '_gb_ext_feature_flags_v1',
@@ -54,6 +54,7 @@ interface NewsStoreState {
   articles: NewsArticle[];
   expiredKeys?: string[];
   seeded20BdV1?: boolean;
+  migrated24hV1?: boolean;
   lastCollectedAt: string | null;
 }
 
@@ -91,6 +92,7 @@ const DEFAULT_NEWS_STATE: NewsStoreState = {
   articles: [],
   expiredKeys: [],
   seeded20BdV1: false,
+  migrated24hV1: true,
   lastCollectedAt: null,
 };
 
@@ -822,13 +824,14 @@ async function ensureNewsSeeded(rawState: NewsStoreState): Promise<NewsStoreStat
     config: {
       auto_collect: rawState.config?.auto_collect ?? true,
       auto_publish_verified: rawState.config?.auto_publish_verified ?? true,
-      expiry_hours: Math.min(72, Math.max(1, Number(rawState.config?.expiry_hours) || DEFAULT_NEWS_EXPIRY_HOURS)),
+      expiry_hours: Math.min(24, Math.max(1, Number(rawState.config?.expiry_hours) || DEFAULT_NEWS_EXPIRY_HOURS)),
       archive_retention_days: 0,
     },
     sources: Array.isArray(rawState.sources) ? rawState.sources : [],
     articles: Array.isArray(rawState.articles) ? rawState.articles : [],
     expiredKeys: Array.isArray(rawState.expiredKeys) ? rawState.expiredKeys : [],
     seeded20BdV1: Boolean(rawState.seeded20BdV1),
+    migrated24hV1: Boolean(rawState.migrated24hV1),
     lastCollectedAt: rawState.lastCollectedAt || null,
   };
 
@@ -869,6 +872,38 @@ async function ensureNewsSeeded(rawState: NewsStoreState): Promise<NewsStoreStat
     changed = true;
   }
 
+  if (!state.migrated24hV1) {
+    const targetHours = DEFAULT_NEWS_EXPIRY_HOURS;
+    const expiryMs = targetHours * 60 * 60 * 1000;
+    const nowMs = Date.now();
+    const updatedArticles = state.articles.map((a) => {
+      if (a.status === 'archived') return a;
+      const pubMs = Date.parse(a.published_at);
+      const colMs = Date.parse(a.collected_at);
+      const anchor = !Number.isNaN(pubMs)
+        ? Math.min(pubMs, nowMs)
+        : !Number.isNaN(colMs)
+        ? colMs
+        : nowMs;
+      return {
+        ...a,
+        expires_at: new Date(anchor + expiryMs).toISOString(),
+      };
+    });
+
+    state = {
+      ...state,
+      config: {
+        ...state.config,
+        expiry_hours: targetHours,
+        archive_retention_days: 0,
+      },
+      articles: updatedArticles,
+      migrated24hV1: true,
+    };
+    changed = true;
+  }
+
   if (changed) {
     await writeExtJson(EXT_KEYS.news, state);
   }
@@ -877,7 +912,7 @@ async function ensureNewsSeeded(rawState: NewsStoreState): Promise<NewsStoreStat
 
 function runNewsLifecycle(state: NewsStoreState): { state: NewsStoreState; changed: boolean } {
   const now = Date.now();
-  const expiryHours = Math.min(72, Math.max(1, Number(state.config.expiry_hours) || DEFAULT_NEWS_EXPIRY_HOURS));
+  const expiryHours = Math.min(24, Math.max(1, Number(state.config.expiry_hours) || DEFAULT_NEWS_EXPIRY_HOURS));
   const expiryMs = expiryHours * 60 * 60 * 1000;
   let changed = false;
   const kept: NewsArticle[] = [];
@@ -1245,7 +1280,7 @@ export async function collectApprovedNews(force = false): Promise<{
   let newlyCollected = 0;
   let newlyPublished = 0;
   let newlyPending = 0;
-  const expiryHours = Math.min(72, Math.max(1, Number(state.config.expiry_hours) || DEFAULT_NEWS_EXPIRY_HOURS));
+  const expiryHours = Math.min(24, Math.max(1, Number(state.config.expiry_hours) || DEFAULT_NEWS_EXPIRY_HOURS));
   const expiryMs = expiryHours * 60 * 60 * 1000;
 
   const updatedSources: NewsSource[] = [...state.sources];
@@ -1306,7 +1341,7 @@ export async function collectApprovedNews(force = false): Promise<{
         if (existingLinks.has(lowerUrl) || expiredLinks.has(lowerUrl)) continue;
         if (!item.title || item.title.length < 8) continue;
 
-        // Enforce strict 3-hour window: reject posts already published > expiryHours ago
+        // Enforce strict expiry window (default/max 24h): reject posts already published > expiryHours ago
         const pubMs = Date.parse(item.publishedAt);
         if (item.validDate && !Number.isNaN(pubMs)) {
           const ageMs = nowMs - pubMs;
@@ -1395,7 +1430,7 @@ export async function getPublicDailyNews(): Promise<PublicDailyNewsPayload> {
   }
 
   const now = Date.now();
-  const expiryHours = Math.min(72, Math.max(1, Number(state.config?.expiry_hours) || DEFAULT_NEWS_EXPIRY_HOURS));
+  const expiryHours = Math.min(24, Math.max(1, Number(state.config?.expiry_hours) || DEFAULT_NEWS_EXPIRY_HOURS));
 
   // Public payload strictly strips all source names, source URLs, and external links
   const latest: PublicNewsArticle[] = (state.articles || [])
@@ -1486,7 +1521,7 @@ export async function updateNewsConfig(
   state = await ensureNewsSeeded(state);
   const nextHours =
     patch.expiry_hours !== undefined
-      ? Math.min(72, Math.max(1, Math.round(Number(patch.expiry_hours) || DEFAULT_NEWS_EXPIRY_HOURS)))
+      ? Math.min(24, Math.max(1, Math.round(Number(patch.expiry_hours) || DEFAULT_NEWS_EXPIRY_HOURS)))
       : state.config?.expiry_hours ?? DEFAULT_NEWS_EXPIRY_HOURS;
   const config: DailyNewsConfig = {
     auto_collect:
@@ -1525,7 +1560,7 @@ export async function updateNewsArticleStatus(
   let state = await readExtJson<NewsStoreState>(EXT_KEYS.news, DEFAULT_NEWS_STATE);
   state = await ensureNewsSeeded(state);
   const expiryMs =
-    Math.min(72, Math.max(1, Number(state.config?.expiry_hours) || DEFAULT_NEWS_EXPIRY_HOURS)) *
+    Math.min(24, Math.max(1, Number(state.config?.expiry_hours) || DEFAULT_NEWS_EXPIRY_HOURS)) *
     60 *
     60 *
     1000;
