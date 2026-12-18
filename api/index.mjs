@@ -1,5 +1,5 @@
 // server/app.ts
-import crypto5 from "crypto";
+import crypto7 from "crypto";
 import "dotenv/config";
 import { EventEmitter } from "events";
 import express from "express";
@@ -262,7 +262,64 @@ function initSchema(database) {
 
     CREATE INDEX IF NOT EXISTS idx_game_plays_game_id ON game_plays(game_id);
     CREATE INDEX IF NOT EXISTS idx_game_plays_played_at ON game_plays(played_at);
+
+    CREATE TABLE IF NOT EXISTS registered_customers (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      auth_user_id TEXT UNIQUE,
+      full_name TEXT NOT NULL,
+      email TEXT NOT NULL UNIQUE,
+      email_normalized TEXT NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL DEFAULT '',
+      phone TEXT NOT NULL DEFAULT '',
+      delivery_address TEXT NOT NULL DEFAULT '',
+      email_verified INTEGER NOT NULL DEFAULT 0,
+      account_status TEXT NOT NULL DEFAULT 'Unverified' CHECK(account_status IN ('Unverified', 'Active', 'Suspended')),
+      verify_token_hash TEXT NOT NULL DEFAULT '',
+      verify_expires_at TEXT,
+      reset_token_hash TEXT NOT NULL DEFAULT '',
+      reset_expires_at TEXT,
+      verified_at TEXT,
+      last_login_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS newsletter_subscribers (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      customer_id INTEGER REFERENCES registered_customers(id) ON DELETE CASCADE,
+      auth_user_id TEXT UNIQUE,
+      email TEXT NOT NULL UNIQUE,
+      email_normalized TEXT NOT NULL UNIQUE,
+      subscriber_name TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'Pending' CHECK(status IN ('Pending', 'Active', 'Unsubscribed')),
+      verification_status INTEGER NOT NULL DEFAULT 0,
+      unsubscribe_token TEXT NOT NULL UNIQUE,
+      subscribed_at TEXT,
+      unsubscribed_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS product_email_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+      subscriber_id INTEGER REFERENCES newsletter_subscribers(id) ON DELETE SET NULL,
+      subscriber_email TEXT NOT NULL,
+      status TEXT NOT NULL CHECK(status IN ('sent', 'failed', 'skipped')),
+      provider TEXT NOT NULL DEFAULT '',
+      error_message TEXT NOT NULL DEFAULT '',
+      sent_at TEXT NOT NULL,
+      UNIQUE(product_id, subscriber_email)
+    );
   `);
+  const orderCols = database.prepare("PRAGMA table_info('orders')").all();
+  const colNames = new Set(orderCols.map((c) => c.name));
+  if (!colNames.has("registered_customer_id")) {
+    database.exec("ALTER TABLE orders ADD COLUMN registered_customer_id INTEGER");
+  }
+  if (!colNames.has("customer_email")) {
+    database.exec("ALTER TABLE orders ADD COLUMN customer_email TEXT NOT NULL DEFAULT ''");
+  }
 }
 var db = new Database(DB_PATH);
 initSchema(db);
@@ -4361,6 +4418,2106 @@ async function getAdminCommunityOverview() {
   };
 }
 
+// server/customerStore.ts
+import crypto5 from "crypto";
+
+// server/emailService.ts
+function escapeHtml(raw) {
+  return String(raw || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+function sanitizeAbsoluteUrl(raw, appUrl) {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return "";
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
+    const base = appUrl.replace(/\/+$/, "");
+    return base ? `${base}${trimmed}` : "";
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return parsed.toString();
+    }
+  } catch {
+    return "";
+  }
+  return "";
+}
+function resolveAppUrl(reqOriginHeader) {
+  const envUrl = (process.env.APP_URL || "").trim().replace(/\/+$/, "");
+  if (envUrl) return envUrl;
+  const headerUrl = (reqOriginHeader || "").trim().replace(/\/+$/, "");
+  if (headerUrl && (headerUrl.startsWith("https://") || headerUrl.startsWith("http://"))) {
+    return headerUrl;
+  }
+  return "http://localhost:3000";
+}
+function getEmailServiceStatus() {
+  const resendKey = (process.env.RESEND_API_KEY || "").trim();
+  const brevoKey = (process.env.BREVO_API_KEY || "").trim();
+  const fromEmail = (process.env.RESEND_FROM_EMAIL || process.env.BREVO_FROM_EMAIL || process.env.BREVO_SENDER_EMAIL || process.env.EMAIL_FROM || process.env.ADMIN_EMAIL || "onboarding@resend.dev").trim();
+  if (resendKey) {
+    return {
+      configured: true,
+      provider: "resend",
+      fromEmail
+    };
+  }
+  if (brevoKey) {
+    return {
+      configured: true,
+      provider: "brevo",
+      fromEmail
+    };
+  }
+  return {
+    configured: false,
+    provider: "supabase-auth-only",
+    fromEmail: ""
+  };
+}
+async function sendTransactionalEmail(input) {
+  const status = getEmailServiceStatus();
+  const fromName = (process.env.EMAIL_FROM_NAME || "GENIE BAZAR").trim() || "GENIE BAZAR";
+  if (status.provider === "resend") {
+    const apiKey = (process.env.RESEND_API_KEY || "").trim();
+    const fromHeader = status.fromEmail.includes("<") ? status.fromEmail : `${fromName} <${status.fromEmail}>`;
+    try {
+      const res = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          from: fromHeader,
+          to: [input.to],
+          subject: input.subject,
+          html: input.html,
+          text: input.text,
+          ...input.replyTo ? { reply_to: input.replyTo } : {}
+        })
+      });
+      if (!res.ok) {
+        const errBody = await res.text();
+        return {
+          ok: false,
+          provider: "resend",
+          error: `Resend HTTP ${res.status}: ${errBody.slice(0, 200)}`
+        };
+      }
+      return { ok: true, provider: "resend" };
+    } catch (err) {
+      return {
+        ok: false,
+        provider: "resend",
+        error: err instanceof Error ? err.message : "Resend network error"
+      };
+    }
+  }
+  if (status.provider === "brevo") {
+    const apiKey = (process.env.BREVO_API_KEY || "").trim();
+    const senderEmail = status.fromEmail.replace(/^.*<([^>]+)>.*$/, "$1").trim();
+    if (!senderEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(senderEmail)) {
+      return {
+        ok: false,
+        provider: "brevo",
+        error: "BREVO_FROM_EMAIL / EMAIL_FROM must be a valid verified sender email."
+      };
+    }
+    try {
+      const res = await fetch("https://api.brevo.com/v3/smtp/email", {
+        method: "POST",
+        headers: {
+          "api-key": apiKey,
+          "Content-Type": "application/json",
+          Accept: "application/json"
+        },
+        body: JSON.stringify({
+          sender: { name: fromName, email: senderEmail },
+          to: [{ email: input.to, name: input.toName || input.to }],
+          subject: input.subject,
+          htmlContent: input.html,
+          textContent: input.text,
+          ...input.replyTo ? { replyTo: { email: input.replyTo } } : {}
+        })
+      });
+      if (!res.ok) {
+        const errBody = await res.text();
+        return {
+          ok: false,
+          provider: "brevo",
+          error: `Brevo HTTP ${res.status}: ${errBody.slice(0, 200)}`
+        };
+      }
+      return { ok: true, provider: "brevo" };
+    } catch (err) {
+      return {
+        ok: false,
+        provider: "brevo",
+        error: err instanceof Error ? err.message : "Brevo network error"
+      };
+    }
+  }
+  return {
+    ok: false,
+    provider: "none",
+    error: "No email delivery provider API key (RESEND_API_KEY or BREVO_API_KEY) is configured."
+  };
+}
+async function sendCustomerVerificationEmail(input) {
+  const safeName = escapeHtml(input.fullName || "Customer");
+  const safeSite = escapeHtml(input.siteName || "GENIE BAZAR");
+  const safeUrl = sanitizeAbsoluteUrl(input.verifyUrl, input.verifyUrl);
+  const html = `
+  <div style="font-family: 'Plus Jakarta Sans', Arial, sans-serif; background:#f4f8f4; padding:28px 16px; color:#003B24;">
+    <div style="max-width:560px; margin:0 auto; background:#ffffff; border:1px solid #d5e6d8; border-radius:16px; overflow:hidden;">
+      <div style="background:#003B24; padding:22px 24px; color:#ffffff;">
+        <h1 style="margin:0; font-size:20px; font-weight:700; letter-spacing:0.3px;">${safeSite}</h1>
+        <p style="margin:6px 0 0; font-size:13px; color:#EAF7E8;">Verify Your Customer Email</p>
+      </div>
+      <div style="padding:24px; font-size:14px; line-height:1.65; color:#003B24;">
+        <p style="margin-top:0;">Assalamu Alaikum / Hello <strong>${safeName}</strong>,</p>
+        <p>Thank you for creating a customer account at <strong>${safeSite}</strong>. Please click the button below to verify your email address and activate your account.</p>
+        <p style="background:#EAF7E8; border-left:4px solid #008A2E; padding:12px 14px; border-radius:8px; font-size:13px;">
+          Once verified, your account will automatically receive new product launch &amp; offer email updates. You can unsubscribe anytime with one click.
+        </p>
+        <div style="text-align:center; margin:24px 0;">
+          <a href="${escapeHtml(safeUrl)}" style="display:inline-block; background:#008A2E; color:#ffffff; text-decoration:none; font-weight:700; padding:12px 26px; border-radius:10px; font-size:14px;">
+            Verify Email &amp; Activate Account
+          </a>
+        </div>
+        <p style="font-size:12px; color:#4b6b5d; word-break:break-all;">
+          If the button does not work, copy and paste this link into your browser:<br />
+          <a href="${escapeHtml(safeUrl)}" style="color:#008A2E;">${escapeHtml(safeUrl)}</a>
+        </p>
+      </div>
+    </div>
+  </div>`;
+  const text = `Hello ${input.fullName || "Customer"},
+
+Please verify your email to activate your ${input.siteName || "GENIE BAZAR"} customer account and newsletter updates:
+${safeUrl}
+`;
+  return sendTransactionalEmail({
+    to: input.email,
+    toName: input.fullName,
+    subject: `Verify your ${input.siteName || "GENIE BAZAR"} account`,
+    html,
+    text
+  });
+}
+async function sendCustomerPasswordResetEmail(input) {
+  const safeName = escapeHtml(input.fullName || "Customer");
+  const safeSite = escapeHtml(input.siteName || "GENIE BAZAR");
+  const safeUrl = sanitizeAbsoluteUrl(input.resetUrl, input.resetUrl);
+  const html = `
+  <div style="font-family: 'Plus Jakarta Sans', Arial, sans-serif; background:#f4f8f4; padding:28px 16px; color:#003B24;">
+    <div style="max-width:560px; margin:0 auto; background:#ffffff; border:1px solid #d5e6d8; border-radius:16px; overflow:hidden;">
+      <div style="background:#003B24; padding:22px 24px; color:#ffffff;">
+        <h1 style="margin:0; font-size:20px; font-weight:700;">${safeSite}</h1>
+        <p style="margin:6px 0 0; font-size:13px; color:#FFD43B;">Password Reset Request</p>
+      </div>
+      <div style="padding:24px; font-size:14px; line-height:1.65;">
+        <p style="margin-top:0;">Hello <strong>${safeName}</strong>,</p>
+        <p>We received a request to reset your ${safeSite} customer account password. Click below to choose a new password (valid for 30 minutes):</p>
+        <div style="text-align:center; margin:24px 0;">
+          <a href="${escapeHtml(safeUrl)}" style="display:inline-block; background:#008A2E; color:#ffffff; text-decoration:none; font-weight:700; padding:12px 26px; border-radius:10px; font-size:14px;">
+            Reset My Password
+          </a>
+        </div>
+        <p style="font-size:12px; color:#4b6b5d;">If you did not request this, you can safely ignore this email.</p>
+      </div>
+    </div>
+  </div>`;
+  const text = `Hello ${input.fullName || "Customer"},
+
+Reset your ${input.siteName || "GENIE BAZAR"} password using this link:
+${safeUrl}
+`;
+  return sendTransactionalEmail({
+    to: input.email,
+    toName: input.fullName,
+    subject: `Reset your ${input.siteName || "GENIE BAZAR"} password`,
+    html,
+    text
+  });
+}
+async function sendProductLaunchEmail(input) {
+  const safeSite = escapeHtml(input.siteName || "GENIE BAZAR");
+  const safeProductName = escapeHtml(input.product.name);
+  const safeDescription = escapeHtml(
+    input.product.description || "Explore this newly arrived product at GENIE BAZAR."
+  );
+  const currency = escapeHtml(input.currencySymbol || "\u09F3");
+  const base = input.appUrl.replace(/\/+$/, "");
+  const viewProductUrl = `${base}/?product=${encodeURIComponent(String(input.product.id))}`;
+  const unsubscribeUrl = `${base}/?view=unsubscribe&token=${encodeURIComponent(
+    input.unsubscribeToken
+  )}`;
+  const rawImage = Array.isArray(input.product.images) ? input.product.images[0] || "" : "";
+  const imageUrl = sanitizeAbsoluteUrl(rawImage, base);
+  const hasOffer = input.product.compare_at_price !== null && Number(input.product.compare_at_price) > Number(input.product.price);
+  const sellingPriceFormatted = `${currency}${Number(input.product.price).toLocaleString("en-US")}`;
+  const originalPriceFormatted = hasOffer ? `${currency}${Number(input.product.compare_at_price).toLocaleString("en-US")}` : "";
+  const html = `
+  <div style="font-family: 'Plus Jakarta Sans', Arial, sans-serif; background:#f4f8f4; padding:28px 16px; color:#003B24;">
+    <div style="max-width:580px; margin:0 auto; background:#ffffff; border:1px solid #d5e6d8; border-radius:16px; overflow:hidden;">
+      <div style="background:#003B24; padding:20px 24px; color:#ffffff; display:flex; align-items:center; justify-content:space-between;">
+        <div>
+          <h1 style="margin:0; font-size:20px; font-weight:700;">${safeSite}</h1>
+          <p style="margin:4px 0 0; font-size:12px; color:#FFD43B; font-weight:600;">NEW PRODUCT ARRIVAL</p>
+        </div>
+      </div>
+      ${imageUrl ? `<div style="background:#EAF7E8; text-align:center; padding:16px;">
+              <img src="${escapeHtml(imageUrl)}" alt="${safeProductName}" style="max-width:100%; max-height:300px; border-radius:12px; object-fit:cover;" />
+             </div>` : ""}
+      <div style="padding:24px; font-size:14px; line-height:1.65; color:#003B24;">
+        <h2 style="margin:0 0 10px; font-size:20px; font-weight:700; color:#003B24;">${safeProductName}</h2>
+        <div style="margin:12px 0 16px; padding:12px 14px; background:#EAF7E8; border-radius:10px;">
+          ${hasOffer ? `<span style="font-size:12px; font-weight:700; color:#008A2E; text-transform:uppercase; display:block;">Offer Price</span>
+                 <span style="font-size:22px; font-weight:800; color:#003B24;">${sellingPriceFormatted}</span>
+                 <span style="font-size:14px; color:#6b7d73; text-decoration:line-through; margin-left:10px;">${originalPriceFormatted}</span>` : `<span style="font-size:12px; font-weight:700; color:#008A2E; text-transform:uppercase; display:block;">Product Price</span>
+                 <span style="font-size:22px; font-weight:800; color:#003B24;">${sellingPriceFormatted}</span>`}
+        </div>
+        <p style="margin:0 0 22px; color:#2b4a3b;">${safeDescription}</p>
+        <div style="text-align:center; margin:24px 0;">
+          <a href="${escapeHtml(viewProductUrl)}" style="display:inline-block; background:#008A2E; color:#ffffff; text-decoration:none; font-weight:700; padding:13px 28px; border-radius:10px; font-size:14px;">
+            View Product
+          </a>
+        </div>
+        <hr style="border:none; border-top:1px solid #e3ece4; margin:24px 0 16px;" />
+        <p style="margin:0; font-size:11px; color:#5e786c; text-align:center;">
+          You are receiving this email because you verified your ${safeSite} customer account.<br />
+          Don&apos;t want product update emails anymore?
+          <a href="${escapeHtml(unsubscribeUrl)}" style="color:#008A2E; font-weight:600;">Unsubscribe here</a>.
+        </p>
+      </div>
+    </div>
+  </div>`;
+  const text = `${input.siteName} \u2014 New Product: ${input.product.name}
+Price: ${hasOffer ? `${sellingPriceFormatted} (Was ${originalPriceFormatted})` : sellingPriceFormatted}
+
+${input.product.description || ""}
+
+View Product: ${viewProductUrl}
+
+Unsubscribe: ${unsubscribeUrl}
+`;
+  return sendTransactionalEmail({
+    to: input.subscriberEmail,
+    toName: input.subscriberName,
+    subject: `New Arrival: ${input.product.name} \u2014 ${input.siteName}`,
+    html,
+    text
+  });
+}
+
+// server/customerStore.ts
+var CUSTOMER_COOKIE_NAME = "gb_customer_session";
+var CUSTOMER_SESSION_TTL_MS = 90 * 24 * 60 * 60 * 1e3;
+var VERIFY_TOKEN_TTL_MS = 24 * 60 * 60 * 1e3;
+var RESET_TOKEN_TTL_MS = 30 * 60 * 1e3;
+var RUNTIME_CUSTOMER_SECRET = crypto5.randomBytes(32).toString("hex");
+var FALLBACK_KEYS = {
+  customers: "_gb_reg_customers_v1",
+  subscribers: "_gb_newsletter_subs_v1",
+  emailLogs: "_gb_product_email_logs_v1"
+};
+function getCustomerSessionSecret() {
+  const explicit = process.env.SESSION_SECRET?.trim();
+  if (explicit) return explicit;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (serviceKey) {
+    return crypto5.createHmac("sha256", "genie-bazar-customer-session-v1").update(serviceKey).digest("hex");
+  }
+  return RUNTIME_CUSTOMER_SECRET;
+}
+function sha256Hex(raw) {
+  return crypto5.createHash("sha256").update(raw).digest("hex");
+}
+function randomTokenHex(bytes = 24) {
+  return crypto5.randomBytes(bytes).toString("hex");
+}
+function normalizeEmail(raw) {
+  return raw.trim().toLowerCase();
+}
+function validateEmailAddress(raw) {
+  const email = normalizeEmail(raw);
+  if (!email || email.length > 180 || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+    return null;
+  }
+  return email;
+}
+function validateCustomerPassword(password) {
+  if (typeof password !== "string" || password.length < 8) {
+    return "Password must be at least 8 characters long.";
+  }
+  if (password.length > 128) {
+    return "Password must be 128 characters or fewer.";
+  }
+  if (!/[A-Za-z]/.test(password) || !/\d/.test(password)) {
+    return "Password must include at least one letter and one number.";
+  }
+  return null;
+}
+function signCustomerToken(payload) {
+  const encoded = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+  const sig = crypto5.createHmac("sha256", getCustomerSessionSecret()).update(encoded).digest("base64url");
+  return `${encoded}.${sig}`;
+}
+function verifyCustomerToken(token) {
+  const parts = token.split(".");
+  if (parts.length !== 2) return null;
+  const [encoded, sig] = parts;
+  if (!encoded || !sig) return null;
+  const expectedSig = crypto5.createHmac("sha256", getCustomerSessionSecret()).update(encoded).digest("base64url");
+  if (!timingSafeTextEqual(sig, expectedSig)) return null;
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(encoded, "base64url").toString("utf8")
+    );
+    if (!parsed || typeof parsed.exp !== "number" || parsed.exp < Date.now()) {
+      return null;
+    }
+    if (!parsed.email || typeof parsed.cid !== "number") return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+function parseCookies(cookieHeader) {
+  const out = {};
+  if (!cookieHeader) return out;
+  for (const part of cookieHeader.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    try {
+      out[key] = decodeURIComponent(val);
+    } catch {
+      out[key] = val;
+    }
+  }
+  return out;
+}
+function isHttpsRequest(req) {
+  if (req.secure) return true;
+  const proto = String(req.headers["x-forwarded-proto"] || "").toLowerCase();
+  if (proto.includes("https")) return true;
+  const appUrl = String(process.env.APP_URL || "").toLowerCase();
+  if (appUrl.startsWith("https://")) return true;
+  const origin = String(req.headers.origin || "").toLowerCase();
+  return origin.startsWith("https://");
+}
+function setCustomerSessionCookie(req, res, customer) {
+  const token = signCustomerToken({
+    cid: customer.id,
+    uid: customer.auth_user_id,
+    email: customer.email.toLowerCase(),
+    exp: Date.now() + CUSTOMER_SESSION_TTL_MS
+  });
+  const secure = isHttpsRequest(req);
+  const maxAgeSec = Math.floor(CUSTOMER_SESSION_TTL_MS / 1e3);
+  const attrs = [
+    `${CUSTOMER_COOKIE_NAME}=${encodeURIComponent(token)}`,
+    "Path=/",
+    `Max-Age=${maxAgeSec}`,
+    "HttpOnly",
+    secure ? "SameSite=None" : "SameSite=Lax"
+  ];
+  if (secure) {
+    attrs.push("Secure");
+  }
+  res.append("Set-Cookie", attrs.join("; "));
+}
+function clearCustomerSessionCookie(req, res) {
+  const secure = isHttpsRequest(req);
+  const attrs = [
+    `${CUSTOMER_COOKIE_NAME}=`,
+    "Path=/",
+    "Max-Age=0",
+    "HttpOnly",
+    secure ? "SameSite=None" : "SameSite=Lax"
+  ];
+  if (secure) {
+    attrs.push("Secure");
+  }
+  res.append("Set-Cookie", attrs.join("; "));
+}
+function readCustomerCookieToken(req) {
+  const cookies = parseCookies(req.headers.cookie);
+  const raw = cookies[CUSTOMER_COOKIE_NAME];
+  if (!raw) return null;
+  return verifyCustomerToken(raw);
+}
+function verifyCookieCsrf(req) {
+  const method = req.method.toUpperCase();
+  if (method === "GET" || method === "HEAD" || method === "OPTIONS") return true;
+  const origin = req.headers.origin;
+  if (origin) {
+    const allowedOrigins = /* @__PURE__ */ new Set();
+    const envAppUrl = String(process.env.APP_URL || "").trim();
+    if (envAppUrl) {
+      try {
+        allowedOrigins.add(new URL(envAppUrl).origin.toLowerCase());
+      } catch {
+      }
+    }
+    const host = String(req.headers["x-forwarded-host"] || req.headers.host || "").trim();
+    const proto = String(req.headers["x-forwarded-proto"] || req.protocol || "http").split(",")[0].trim();
+    if (host) {
+      allowedOrigins.add(`${proto}://${host}`.toLowerCase());
+      allowedOrigins.add(`https://${host}`.toLowerCase());
+      allowedOrigins.add(`http://${host}`.toLowerCase());
+    }
+    try {
+      const originNormalized = new URL(origin).origin.toLowerCase();
+      if (!allowedOrigins.has(originNormalized)) {
+        return false;
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  return req.headers["x-requested-with"] === "XMLHttpRequest";
+}
+var customerTablesCheckedAt = 0;
+var customerTablesAvailable = false;
+async function hasNormalizedCustomerTables(force = false) {
+  if (!await canUseSupabase() || !hasSupabaseServiceRole()) return false;
+  const now = Date.now();
+  if (!force && now - customerTablesCheckedAt < 1e4) {
+    return customerTablesAvailable;
+  }
+  customerTablesCheckedAt = now;
+  try {
+    const admin = getSupabaseAdmin();
+    const [r1, r2, r3] = await Promise.all([
+      admin.from("registered_customers").select("id").limit(1),
+      admin.from("newsletter_subscribers").select("id").limit(1),
+      admin.from("product_email_logs").select("id").limit(1)
+    ]);
+    customerTablesAvailable = !r1.error && !r2.error && !r3.error;
+  } catch {
+    customerTablesAvailable = false;
+  }
+  return customerTablesAvailable;
+}
+async function readSupabaseSettingJson(key, fallback) {
+  const admin = getSupabaseAdmin();
+  const { data, error } = await admin.from("store_settings").select("value").eq("key", key).maybeSingle();
+  if (error || !data?.value) return fallback;
+  try {
+    return JSON.parse(String(data.value));
+  } catch {
+    return fallback;
+  }
+}
+async function writeSupabaseSettingJson(key, value) {
+  const admin = getSupabaseAdmin();
+  const { error } = await admin.from("store_settings").upsert(
+    {
+      key,
+      value: JSON.stringify(value),
+      updated_at: (/* @__PURE__ */ new Date()).toISOString()
+    },
+    { onConflict: "key" }
+  );
+  if (error) {
+    throw new Error(error.message || "Unable to persist customer data.");
+  }
+}
+function stripSensitiveCustomer(c) {
+  return {
+    id: Number(c.id),
+    auth_user_id: c.auth_user_id ? String(c.auth_user_id) : null,
+    full_name: String(c.full_name || ""),
+    email: String(c.email || ""),
+    phone: String(c.phone || ""),
+    delivery_address: String(c.delivery_address || ""),
+    email_verified: Boolean(c.email_verified),
+    account_status: c.account_status || "Unverified",
+    verified_at: c.verified_at ? String(c.verified_at) : null,
+    last_login_at: c.last_login_at ? String(c.last_login_at) : null,
+    created_at: String(c.created_at || ""),
+    updated_at: String(c.updated_at || "")
+  };
+}
+function stripPublicSubscriber(s) {
+  return {
+    id: Number(s.id),
+    customer_id: s.customer_id === null || s.customer_id === void 0 ? null : Number(s.customer_id),
+    auth_user_id: s.auth_user_id ? String(s.auth_user_id) : null,
+    email: String(s.email || ""),
+    subscriber_name: String(s.subscriber_name || ""),
+    status: s.status || "Pending",
+    verification_status: Boolean(s.verification_status),
+    subscribed_at: s.subscribed_at ? String(s.subscribed_at) : null,
+    unsubscribed_at: s.unsubscribed_at ? String(s.unsubscribed_at) : null,
+    created_at: String(s.created_at || ""),
+    updated_at: String(s.updated_at || "")
+  };
+}
+async function readFallbackCustomers() {
+  return readSupabaseSettingJson(FALLBACK_KEYS.customers, []);
+}
+async function writeFallbackCustomers(rows) {
+  await writeSupabaseSettingJson(FALLBACK_KEYS.customers, rows);
+}
+async function readFallbackSubscribers() {
+  return readSupabaseSettingJson(FALLBACK_KEYS.subscribers, []);
+}
+async function writeFallbackSubscribers(rows) {
+  await writeSupabaseSettingJson(FALLBACK_KEYS.subscribers, rows);
+}
+async function readFallbackEmailLogs() {
+  return readSupabaseSettingJson(FALLBACK_KEYS.emailLogs, []);
+}
+async function writeFallbackEmailLogs(rows) {
+  await writeSupabaseSettingJson(FALLBACK_KEYS.emailLogs, rows.slice(0, 500));
+}
+var TOKEN_META_KEY = "_gb_customer_token_meta_v1";
+async function upsertTokenMeta(emailNorm, patch) {
+  const map = await readSupabaseSettingJson(TOKEN_META_KEY, {});
+  const cur = map[emailNorm] || { email_normalized: emailNorm };
+  map[emailNorm] = { ...cur, ...patch, email_normalized: emailNorm };
+  await writeSupabaseSettingJson(TOKEN_META_KEY, map);
+}
+async function getTokenMetaByVerifyHash(tokenHash) {
+  const map = await readSupabaseSettingJson(TOKEN_META_KEY, {});
+  for (const entry of Object.values(map)) {
+    if (entry.verify_token_hash && timingSafeTextEqual(entry.verify_token_hash, tokenHash)) {
+      return entry;
+    }
+  }
+  return null;
+}
+async function getTokenMetaByResetHash(tokenHash) {
+  const map = await readSupabaseSettingJson(TOKEN_META_KEY, {});
+  for (const entry of Object.values(map)) {
+    if (entry.reset_token_hash && timingSafeTextEqual(entry.reset_token_hash, tokenHash)) {
+      return entry;
+    }
+  }
+  return null;
+}
+async function findCustomerByEmail(emailNorm) {
+  if (await hasNormalizedCustomerTables()) {
+    const admin = getSupabaseAdmin();
+    const { data } = await admin.from("registered_customers").select("*").eq("email_normalized", emailNorm).maybeSingle();
+    return data ? data : null;
+  }
+  if (await canUseSupabase()) {
+    const list = await readFallbackCustomers();
+    return list.find((c) => c.email.toLowerCase() === emailNorm) || null;
+  }
+  const row = getDb().prepare("SELECT * FROM registered_customers WHERE email_normalized = ?").get(emailNorm);
+  return row ? {
+    id: Number(row.id),
+    auth_user_id: row.auth_user_id ? String(row.auth_user_id) : null,
+    full_name: String(row.full_name),
+    email: String(row.email),
+    phone: String(row.phone || ""),
+    delivery_address: String(row.delivery_address || ""),
+    email_verified: Boolean(row.email_verified),
+    account_status: String(row.account_status),
+    verified_at: row.verified_at ? String(row.verified_at) : null,
+    last_login_at: row.last_login_at ? String(row.last_login_at) : null,
+    created_at: String(row.created_at),
+    updated_at: String(row.updated_at),
+    password_hash: String(row.password_hash || ""),
+    verify_token_hash: String(row.verify_token_hash || ""),
+    verify_expires_at: row.verify_expires_at ? String(row.verify_expires_at) : null,
+    reset_token_hash: String(row.reset_token_hash || ""),
+    reset_expires_at: row.reset_expires_at ? String(row.reset_expires_at) : null
+  } : null;
+}
+async function findCustomerById(id) {
+  if (await hasNormalizedCustomerTables()) {
+    const admin = getSupabaseAdmin();
+    const { data } = await admin.from("registered_customers").select("*").eq("id", id).maybeSingle();
+    return data ? data : null;
+  }
+  if (await canUseSupabase()) {
+    const list = await readFallbackCustomers();
+    return list.find((c) => c.id === id) || null;
+  }
+  const row = getDb().prepare("SELECT * FROM registered_customers WHERE id = ?").get(id);
+  return row ? findCustomerByEmail(String(row.email_normalized)) : null;
+}
+async function upsertCustomerRecord(input) {
+  const emailNorm = normalizeEmail(input.email);
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  if (await hasNormalizedCustomerTables()) {
+    const admin = getSupabaseAdmin();
+    const existing2 = await findCustomerByEmail(emailNorm);
+    if (existing2) {
+      const { data: data2, error: error2 } = await admin.from("registered_customers").update({
+        auth_user_id: input.auth_user_id ?? existing2.auth_user_id,
+        full_name: input.full_name || existing2.full_name,
+        email: emailNorm,
+        email_normalized: emailNorm,
+        email_verified: input.email_verified,
+        account_status: input.account_status,
+        verified_at: input.verified_at !== void 0 ? input.verified_at : existing2.verified_at,
+        last_login_at: input.last_login_at !== void 0 ? input.last_login_at : existing2.last_login_at,
+        phone: input.phone !== void 0 ? input.phone : existing2.phone,
+        delivery_address: input.delivery_address !== void 0 ? input.delivery_address : existing2.delivery_address,
+        updated_at: now
+      }).eq("id", existing2.id).select("*").single();
+      if (error2) throw new Error(error2.message);
+      return stripSensitiveCustomer(data2);
+    }
+    const { data, error } = await admin.from("registered_customers").insert({
+      auth_user_id: input.auth_user_id,
+      full_name: input.full_name,
+      email: emailNorm,
+      email_normalized: emailNorm,
+      phone: input.phone || "",
+      delivery_address: input.delivery_address || "",
+      email_verified: input.email_verified,
+      account_status: input.account_status,
+      verified_at: input.verified_at ?? null,
+      last_login_at: input.last_login_at ?? null,
+      created_at: now,
+      updated_at: now
+    }).select("*").single();
+    if (error) throw new Error(error.message);
+    return stripSensitiveCustomer(data);
+  }
+  if (await canUseSupabase()) {
+    const list = await readFallbackCustomers();
+    const idx = list.findIndex((c) => c.email.toLowerCase() === emailNorm);
+    if (idx >= 0) {
+      const existing2 = list[idx];
+      const updated = {
+        ...existing2,
+        auth_user_id: input.auth_user_id ?? existing2.auth_user_id,
+        full_name: input.full_name || existing2.full_name,
+        email: emailNorm,
+        email_verified: input.email_verified,
+        account_status: input.account_status,
+        verified_at: input.verified_at !== void 0 ? input.verified_at : existing2.verified_at,
+        last_login_at: input.last_login_at !== void 0 ? input.last_login_at : existing2.last_login_at,
+        phone: input.phone !== void 0 ? input.phone : existing2.phone,
+        delivery_address: input.delivery_address !== void 0 ? input.delivery_address : existing2.delivery_address,
+        updated_at: now
+      };
+      list[idx] = updated;
+      await writeFallbackCustomers(list);
+      return stripSensitiveCustomer(updated);
+    }
+    const maxId = list.reduce((m, c) => Math.max(m, Number(c.id) || 0), 0);
+    const created = {
+      id: maxId + 1,
+      auth_user_id: input.auth_user_id,
+      full_name: input.full_name,
+      email: emailNorm,
+      phone: input.phone || "",
+      delivery_address: input.delivery_address || "",
+      email_verified: input.email_verified,
+      account_status: input.account_status,
+      verified_at: input.verified_at ?? null,
+      last_login_at: input.last_login_at ?? null,
+      created_at: now,
+      updated_at: now
+    };
+    list.unshift(created);
+    await writeFallbackCustomers(list);
+    return stripSensitiveCustomer(created);
+  }
+  const existing = await findCustomerByEmail(emailNorm);
+  const database = getDb();
+  if (existing) {
+    database.prepare(
+      `UPDATE registered_customers
+         SET auth_user_id = ?, full_name = ?, email_verified = ?, account_status = ?,
+             verified_at = ?, last_login_at = ?, phone = ?, delivery_address = ?,
+             password_hash = COALESCE(NULLIF(?, ''), password_hash), updated_at = ?
+         WHERE id = ?`
+    ).run(
+      input.auth_user_id ?? existing.auth_user_id,
+      input.full_name || existing.full_name,
+      input.email_verified ? 1 : 0,
+      input.account_status,
+      input.verified_at !== void 0 ? input.verified_at : existing.verified_at,
+      input.last_login_at !== void 0 ? input.last_login_at : existing.last_login_at,
+      input.phone !== void 0 ? input.phone : existing.phone,
+      input.delivery_address !== void 0 ? input.delivery_address : existing.delivery_address,
+      input.password_hash || "",
+      now,
+      existing.id
+    );
+    await persistDbAfterWrite();
+    return stripSensitiveCustomer(await findCustomerById(existing.id));
+  }
+  const res = database.prepare(
+    `INSERT INTO registered_customers
+       (auth_user_id, full_name, email, email_normalized, password_hash, phone, delivery_address,
+        email_verified, account_status, verified_at, last_login_at, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    input.auth_user_id,
+    input.full_name,
+    emailNorm,
+    emailNorm,
+    input.password_hash || "",
+    input.phone || "",
+    input.delivery_address || "",
+    input.email_verified ? 1 : 0,
+    input.account_status,
+    input.verified_at ?? null,
+    input.last_login_at ?? null,
+    now,
+    now
+  );
+  await persistDbAfterWrite();
+  return stripSensitiveCustomer(await findCustomerById(Number(res.lastInsertRowid)));
+}
+async function getSubscriberByEmail(emailNorm) {
+  if (await hasNormalizedCustomerTables()) {
+    const admin = getSupabaseAdmin();
+    const { data } = await admin.from("newsletter_subscribers").select("*").eq("email_normalized", emailNorm).maybeSingle();
+    return data ? data : null;
+  }
+  if (await canUseSupabase()) {
+    const list = await readFallbackSubscribers();
+    return list.find((s) => s.email_normalized === emailNorm || s.email.toLowerCase() === emailNorm) || null;
+  }
+  const row = getDb().prepare("SELECT * FROM newsletter_subscribers WHERE email_normalized = ?").get(emailNorm);
+  return row ? {
+    id: Number(row.id),
+    customer_id: row.customer_id === null ? null : Number(row.customer_id),
+    auth_user_id: row.auth_user_id ? String(row.auth_user_id) : null,
+    email: String(row.email),
+    email_normalized: String(row.email_normalized),
+    subscriber_name: String(row.subscriber_name || ""),
+    status: String(row.status),
+    verification_status: Boolean(row.verification_status),
+    unsubscribe_token: String(row.unsubscribe_token),
+    subscribed_at: row.subscribed_at ? String(row.subscribed_at) : null,
+    unsubscribed_at: row.unsubscribed_at ? String(row.unsubscribed_at) : null,
+    created_at: String(row.created_at),
+    updated_at: String(row.updated_at)
+  } : null;
+}
+async function ensureActiveSubscriberForVerifiedCustomer(customer, preserveUnsubscribed = true) {
+  const emailNorm = normalizeEmail(customer.email);
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const existing = await getSubscriberByEmail(emailNorm);
+  const nextStatus = preserveUnsubscribed && existing?.status === "Unsubscribed" ? "Unsubscribed" : "Active";
+  const nextSubscribedAt = existing?.subscribed_at || now;
+  const nextUnsubscribedAt = nextStatus === "Unsubscribed" ? existing?.unsubscribed_at || now : null;
+  const unsubToken = existing?.unsubscribe_token || randomTokenHex(24);
+  if (await hasNormalizedCustomerTables()) {
+    const admin = getSupabaseAdmin();
+    if (existing) {
+      const { data: data2, error: error2 } = await admin.from("newsletter_subscribers").update({
+        customer_id: customer.id,
+        auth_user_id: customer.auth_user_id,
+        subscriber_name: customer.full_name,
+        status: nextStatus,
+        verification_status: true,
+        subscribed_at: nextSubscribedAt,
+        unsubscribed_at: nextUnsubscribedAt,
+        updated_at: now
+      }).eq("id", existing.id).select("*").single();
+      if (error2) throw new Error(error2.message);
+      return stripPublicSubscriber(data2);
+    }
+    const { data, error } = await admin.from("newsletter_subscribers").insert({
+      customer_id: customer.id,
+      auth_user_id: customer.auth_user_id,
+      email: emailNorm,
+      email_normalized: emailNorm,
+      subscriber_name: customer.full_name,
+      status: "Active",
+      verification_status: true,
+      unsubscribe_token: unsubToken,
+      subscribed_at: now,
+      unsubscribed_at: null,
+      created_at: now,
+      updated_at: now
+    }).select("*").single();
+    if (error) throw new Error(error.message);
+    return stripPublicSubscriber(data);
+  }
+  if (await canUseSupabase()) {
+    const list = await readFallbackSubscribers();
+    const idx = list.findIndex((s) => s.email_normalized === emailNorm || s.email.toLowerCase() === emailNorm);
+    if (idx >= 0) {
+      const updated = {
+        ...list[idx],
+        customer_id: customer.id,
+        auth_user_id: customer.auth_user_id,
+        subscriber_name: customer.full_name,
+        status: nextStatus,
+        verification_status: true,
+        subscribed_at: nextSubscribedAt,
+        unsubscribed_at: nextUnsubscribedAt,
+        updated_at: now
+      };
+      list[idx] = updated;
+      await writeFallbackSubscribers(list);
+      return stripPublicSubscriber(updated);
+    }
+    const maxId = list.reduce((m, s) => Math.max(m, Number(s.id) || 0), 0);
+    const created = {
+      id: maxId + 1,
+      customer_id: customer.id,
+      auth_user_id: customer.auth_user_id,
+      email: emailNorm,
+      email_normalized: emailNorm,
+      subscriber_name: customer.full_name,
+      status: "Active",
+      verification_status: true,
+      unsubscribe_token: unsubToken,
+      subscribed_at: now,
+      unsubscribed_at: null,
+      created_at: now,
+      updated_at: now
+    };
+    list.unshift(created);
+    await writeFallbackSubscribers(list);
+    return stripPublicSubscriber(created);
+  }
+  const database = getDb();
+  if (existing) {
+    database.prepare(
+      `UPDATE newsletter_subscribers
+         SET customer_id = ?, auth_user_id = ?, subscriber_name = ?, status = ?,
+             verification_status = 1, subscribed_at = ?, unsubscribed_at = ?, updated_at = ?
+         WHERE id = ?`
+    ).run(
+      customer.id,
+      customer.auth_user_id,
+      customer.full_name,
+      nextStatus,
+      nextSubscribedAt,
+      nextUnsubscribedAt,
+      now,
+      existing.id
+    );
+    await persistDbAfterWrite();
+    return stripPublicSubscriber(await getSubscriberByEmail(emailNorm));
+  }
+  database.prepare(
+    `INSERT INTO newsletter_subscribers
+       (customer_id, auth_user_id, email, email_normalized, subscriber_name, status,
+        verification_status, unsubscribe_token, subscribed_at, unsubscribed_at, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, 'Active', 1, ?, ?, NULL, ?, ?)`
+  ).run(
+    customer.id,
+    customer.auth_user_id,
+    emailNorm,
+    emailNorm,
+    customer.full_name,
+    unsubToken,
+    now,
+    now,
+    now
+  );
+  await persistDbAfterWrite();
+  return stripPublicSubscriber(await getSubscriberByEmail(emailNorm));
+}
+async function registerPublicCustomer(input) {
+  const fullName = input.fullName.trim();
+  if (fullName.length < 2) {
+    throw new Error("Please enter your full name (at least 2 characters).");
+  }
+  const emailNorm = validateEmailAddress(input.email);
+  if (!emailNorm) {
+    throw new Error("Please enter a valid email address.");
+  }
+  const pwErr = validateCustomerPassword(input.password);
+  if (pwErr) {
+    throw new Error(pwErr);
+  }
+  if (input.password !== input.confirmPassword) {
+    throw new Error("Password and Confirm Password do not match.");
+  }
+  const existingCustomer = await findCustomerByEmail(emailNorm);
+  if (existingCustomer) {
+    throw new Error("An account with this email already exists. Please sign in or use Forgot Password.");
+  }
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const usingSupabase = await canUseSupabase();
+  const emailStatus = getEmailServiceStatus();
+  let authUserId = null;
+  let verificationSent = false;
+  let provider = emailStatus.provider;
+  if (usingSupabase) {
+    const admin = hasSupabaseServiceRole() ? getSupabaseAdmin() : null;
+    const anon = getSupabaseAnon();
+    if (admin) {
+      const { data: createdAuth, error: createErr } = await admin.auth.admin.createUser({
+        email: emailNorm,
+        password: input.password,
+        email_confirm: true,
+        user_metadata: { full_name: fullName, role: "customer" }
+      });
+      if (createErr) {
+        if (/already|registered|exists/i.test(createErr.message)) {
+          throw new Error("An account with this email already exists. Please sign in instead.");
+        }
+        throw new Error(createErr.message || "Unable to register customer account.");
+      }
+      authUserId = createdAuth?.user?.id || null;
+    } else if (anon) {
+      const { data: signUpData, error: signUpErr } = await anon.auth.signUp({
+        email: emailNorm,
+        password: input.password,
+        options: {
+          data: { full_name: fullName, role: "customer" }
+        }
+      });
+      if (signUpErr) {
+        if (/already|registered|exists/i.test(signUpErr.message)) {
+          throw new Error("An account with this email already exists. Please sign in instead.");
+        }
+        throw new Error(signUpErr.message || "Unable to register customer account.");
+      }
+      if (signUpData?.user && Array.isArray(signUpData.user.identities) && signUpData.user.identities.length === 0) {
+        throw new Error("An account with this email already exists. Please sign in instead.");
+      }
+      authUserId = signUpData?.user?.id || null;
+    } else {
+      throw new Error("Supabase Authentication is not configured on the server.");
+    }
+    const customer2 = await upsertCustomerRecord({
+      auth_user_id: authUserId,
+      full_name: fullName,
+      email: emailNorm,
+      email_verified: true,
+      account_status: "Active",
+      verified_at: now,
+      last_login_at: now
+    });
+    const subscriber2 = await ensureActiveSubscriberForVerifiedCustomer(customer2, true);
+    if (emailStatus.configured) {
+      try {
+        const settings = await getPublicSettings3();
+        const accountUrl = `${input.appUrl.replace(/\/+$/, "")}/?view=account`;
+        const sendRes = await sendCustomerVerificationEmail({
+          email: emailNorm,
+          fullName,
+          verifyUrl: accountUrl,
+          siteName: settings.site_name
+        });
+        verificationSent = sendRes.ok;
+        provider = sendRes.provider;
+      } catch {
+      }
+    }
+    return {
+      customer: customer2,
+      subscriber: subscriber2,
+      autoLoggedIn: true,
+      verificationSent,
+      provider,
+      message: "Account created and signed in automatically! Your session will stay active until you sign out."
+    };
+  }
+  const customer = await upsertCustomerRecord({
+    auth_user_id: null,
+    full_name: fullName,
+    email: emailNorm,
+    email_verified: true,
+    account_status: "Active",
+    verified_at: now,
+    last_login_at: now,
+    password_hash: hashSecret(input.password)
+  });
+  const subscriber = await ensureActiveSubscriberForVerifiedCustomer(customer, true);
+  if (emailStatus.configured) {
+    try {
+      const settings = await getPublicSettings3();
+      const accountUrl = `${input.appUrl.replace(/\/+$/, "")}/?view=account`;
+      const sendRes = await sendCustomerVerificationEmail({
+        email: emailNorm,
+        fullName,
+        verifyUrl: accountUrl,
+        siteName: settings.site_name
+      });
+      verificationSent = sendRes.ok;
+      provider = sendRes.provider;
+    } catch {
+    }
+  }
+  return {
+    customer,
+    subscriber,
+    autoLoggedIn: true,
+    verificationSent,
+    provider,
+    message: "Account created and signed in automatically! Your session will stay active until you sign out."
+  };
+}
+async function resendCustomerVerification(rawEmail, appUrl) {
+  const emailNorm = validateEmailAddress(rawEmail);
+  if (!emailNorm) {
+    throw new Error("Please enter a valid email address.");
+  }
+  const customer = await findCustomerByEmail(emailNorm);
+  if (!customer) {
+    return {
+      sent: true,
+      provider: "supabase-auth",
+      message: "If an unverified account exists for this email, a fresh verification email has been sent."
+    };
+  }
+  if (customer.email_verified && customer.account_status === "Active") {
+    throw new Error("This email address is already verified. You can sign in now.");
+  }
+  const rawVerifyToken = randomTokenHex(24);
+  const verifyTokenHash = sha256Hex(rawVerifyToken);
+  const verifyExpiresAt = new Date(Date.now() + VERIFY_TOKEN_TTL_MS).toISOString();
+  const verifyUrl = `${appUrl.replace(/\/+$/, "")}/?view=account&verify_token=${encodeURIComponent(
+    rawVerifyToken
+  )}`;
+  const emailStatus = getEmailServiceStatus();
+  const settings = await getPublicSettings3();
+  if (await canUseSupabase()) {
+    await upsertTokenMeta(emailNorm, {
+      verify_token_hash: verifyTokenHash,
+      verify_expires_at: verifyExpiresAt
+    });
+    if (emailStatus.configured) {
+      const sendRes = await sendCustomerVerificationEmail({
+        email: emailNorm,
+        fullName: customer.full_name,
+        verifyUrl,
+        siteName: settings.site_name
+      });
+      return {
+        sent: sendRes.ok,
+        provider: sendRes.provider,
+        message: sendRes.ok ? "Verification email resent! Check your inbox and spam folder." : sendRes.error || "Unable to send verification email right now."
+      };
+    }
+    const anon = getSupabaseAnon();
+    if (anon) {
+      const { error } = await anon.auth.resend({
+        type: "signup",
+        email: emailNorm,
+        options: {
+          emailRedirectTo: `${appUrl.replace(/\/+$/, "")}/?view=account&auth_action=verify`
+        }
+      });
+      if (error) {
+        throw new Error(error.message || "Unable to resend verification email.");
+      }
+      return {
+        sent: true,
+        provider: "supabase-auth",
+        message: "Verification email resent via Supabase Auth! Check your inbox."
+      };
+    }
+  } else {
+    getDb().prepare("UPDATE registered_customers SET verify_token_hash = ?, verify_expires_at = ? WHERE id = ?").run(verifyTokenHash, verifyExpiresAt, customer.id);
+    await persistDbAfterWrite();
+    if (emailStatus.configured) {
+      const sendRes = await sendCustomerVerificationEmail({
+        email: emailNorm,
+        fullName: customer.full_name,
+        verifyUrl,
+        siteName: settings.site_name
+      });
+      return {
+        sent: sendRes.ok,
+        provider: sendRes.provider,
+        message: sendRes.ok ? "Verification email resent!" : sendRes.error || "Send failed."
+      };
+    }
+  }
+  return {
+    sent: false,
+    provider: "none",
+    message: "Email provider is not configured on this server yet."
+  };
+}
+async function verifyCustomerEmail(input) {
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const usingSupabase = await canUseSupabase();
+  let verifiedEmail = "";
+  let verifiedAuthUserId = null;
+  let fallbackName = "Customer";
+  if (usingSupabase) {
+    const admin = hasSupabaseServiceRole() ? getSupabaseAdmin() : null;
+    const anon = getSupabaseAnon();
+    if (input.verifyToken?.trim()) {
+      const tokenHash = sha256Hex(input.verifyToken.trim());
+      const meta = await getTokenMetaByVerifyHash(tokenHash);
+      if (!meta || meta.verify_expires_at && new Date(meta.verify_expires_at).getTime() < Date.now()) {
+        throw new Error("Verification link is invalid or has expired. Please request a new one.");
+      }
+      verifiedEmail = meta.email_normalized;
+      const cust = await findCustomerByEmail(verifiedEmail);
+      if (!cust) {
+        throw new Error("Customer account not found.");
+      }
+      verifiedAuthUserId = cust.auth_user_id;
+      fallbackName = cust.full_name;
+      if (admin && verifiedAuthUserId) {
+        await admin.auth.admin.updateUserById(verifiedAuthUserId, { email_confirm: true });
+      }
+      await upsertTokenMeta(verifiedEmail, { verify_token_hash: "", verify_expires_at: null });
+    } else if (input.tokenHash?.trim() && anon) {
+      const otpType = input.type === "email" ? "email" : "signup";
+      const { data, error } = await anon.auth.verifyOtp({
+        token_hash: input.tokenHash.trim(),
+        type: otpType
+      });
+      if (error || !data?.user?.email) {
+        throw new Error(error?.message || "Invalid or expired Supabase verification link.");
+      }
+      verifiedEmail = normalizeEmail(data.user.email);
+      verifiedAuthUserId = data.user.id;
+      fallbackName = String(data.user.user_metadata?.full_name || verifiedEmail.split("@")[0]);
+    } else if (input.code?.trim() && anon) {
+      const { data, error } = await anon.auth.exchangeCodeForSession(input.code.trim());
+      if (error || !data?.user?.email) {
+        throw new Error(error?.message || "Invalid or expired verification code.");
+      }
+      verifiedEmail = normalizeEmail(data.user.email);
+      verifiedAuthUserId = data.user.id;
+      fallbackName = String(data.user.user_metadata?.full_name || verifiedEmail.split("@")[0]);
+    } else if (input.accessToken?.trim()) {
+      const reader = admin || anon;
+      if (!reader) throw new Error("Supabase Auth unavailable.");
+      const { data, error } = await reader.auth.getUser(input.accessToken.trim());
+      if (error || !data?.user?.email) {
+        throw new Error(error?.message || "Verification session is invalid or expired.");
+      }
+      if (!data.user.email_confirmed_at) {
+        throw new Error("Email confirmation is not completed yet.");
+      }
+      verifiedEmail = normalizeEmail(data.user.email);
+      verifiedAuthUserId = data.user.id;
+      fallbackName = String(data.user.user_metadata?.full_name || verifiedEmail.split("@")[0]);
+    } else {
+      throw new Error("Missing verification token.");
+    }
+  } else {
+    if (!input.verifyToken?.trim()) {
+      throw new Error("Missing verification token.");
+    }
+    const tokenHash = sha256Hex(input.verifyToken.trim());
+    const row = getDb().prepare("SELECT * FROM registered_customers WHERE verify_token_hash = ?").get(tokenHash);
+    if (!row) {
+      throw new Error("Verification link is invalid or already used.");
+    }
+    if (row.verify_expires_at && new Date(String(row.verify_expires_at)).getTime() < Date.now()) {
+      throw new Error("Verification link has expired. Please request a new one.");
+    }
+    verifiedEmail = String(row.email_normalized);
+    fallbackName = String(row.full_name || "Customer");
+    getDb().prepare("UPDATE registered_customers SET verify_token_hash = '', verify_expires_at = NULL WHERE id = ?").run(Number(row.id));
+    await persistDbAfterWrite();
+  }
+  const existing = await findCustomerByEmail(verifiedEmail);
+  const activeCustomer = await upsertCustomerRecord({
+    auth_user_id: verifiedAuthUserId || existing?.auth_user_id || null,
+    full_name: existing?.full_name || fallbackName,
+    email: verifiedEmail,
+    email_verified: true,
+    account_status: existing?.account_status === "Suspended" ? "Suspended" : "Active",
+    verified_at: existing?.verified_at || now,
+    last_login_at: now
+  });
+  if (activeCustomer.account_status === "Suspended") {
+    throw new Error("This account has been suspended. Contact support for assistance.");
+  }
+  const subscriber = await ensureActiveSubscriberForVerifiedCustomer(activeCustomer, true);
+  return { customer: activeCustomer, subscriber };
+}
+async function loginCustomer(input) {
+  const emailNorm = validateEmailAddress(input.email);
+  if (!emailNorm || !input.password) {
+    throw new Error("Please enter a valid email address and password.");
+  }
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const usingSupabase = await canUseSupabase();
+  let authUserId = null;
+  let supabaseConfirmedAt = null;
+  let metaFullName = "";
+  if (usingSupabase) {
+    const anon = getSupabaseAnon();
+    if (!anon) {
+      throw new Error("Supabase Authentication is not configured.");
+    }
+    const { data: authData, error: authErr } = await anon.auth.signInWithPassword({
+      email: emailNorm,
+      password: input.password
+    });
+    if (authErr || !authData?.user) {
+      if (authErr && /email not confirmed/i.test(authErr.message)) {
+        const err = new Error("Please verify your email address before signing in.");
+        err.code = "EMAIL_NOT_VERIFIED";
+        err.status = 403;
+        throw err;
+      }
+      throw new Error("Invalid email or password.");
+    }
+    authUserId = authData.user.id;
+    supabaseConfirmedAt = authData.user.email_confirmed_at || null;
+    metaFullName = String(authData.user.user_metadata?.full_name || emailNorm.split("@")[0]);
+    let customer2 = await findCustomerByEmail(emailNorm);
+    if (!customer2) {
+      customer2 = {
+        id: 0,
+        auth_user_id: authUserId,
+        full_name: metaFullName,
+        email: emailNorm,
+        phone: "",
+        delivery_address: "",
+        email_verified: Boolean(supabaseConfirmedAt),
+        account_status: supabaseConfirmedAt ? "Active" : "Unverified",
+        verified_at: supabaseConfirmedAt,
+        last_login_at: now,
+        created_at: now,
+        updated_at: now
+      };
+    }
+    if (customer2.account_status === "Suspended") {
+      const err = new Error("Your account has been suspended. Please contact support.");
+      err.status = 403;
+      throw err;
+    }
+    const updated2 = await upsertCustomerRecord({
+      auth_user_id: authUserId,
+      full_name: customer2.full_name || metaFullName,
+      email: emailNorm,
+      email_verified: true,
+      account_status: "Active",
+      verified_at: customer2.verified_at || supabaseConfirmedAt || now,
+      last_login_at: now
+    });
+    const subscriber2 = await ensureActiveSubscriberForVerifiedCustomer(updated2, true);
+    return { customer: updated2, subscriber: subscriber2 };
+  }
+  const customer = await findCustomerByEmail(emailNorm);
+  if (!customer || !customer.password_hash || !verifySecret(input.password, customer.password_hash)) {
+    throw new Error("Invalid email or password.");
+  }
+  if (customer.account_status === "Suspended") {
+    const err = new Error("Your account has been suspended.");
+    err.status = 403;
+    throw err;
+  }
+  const updated = await upsertCustomerRecord({
+    auth_user_id: customer.auth_user_id,
+    full_name: customer.full_name,
+    email: emailNorm,
+    email_verified: true,
+    account_status: "Active",
+    verified_at: customer.verified_at || now,
+    last_login_at: now
+  });
+  const subscriber = await ensureActiveSubscriberForVerifiedCustomer(updated, true);
+  return { customer: updated, subscriber };
+}
+async function loginOrCreateOAuthCustomer(input) {
+  const emailNorm = validateEmailAddress(input.email);
+  if (!emailNorm) {
+    throw new Error("Your social account did not provide a valid email address.");
+  }
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const cleanName = String(input.fullName || "").trim().slice(0, 120) || emailNorm.split("@")[0];
+  const existing = await findCustomerByEmail(emailNorm);
+  if (existing && existing.account_status === "Suspended") {
+    const err = new Error("Your account has been suspended. Please contact support.");
+    err.status = 403;
+    throw err;
+  }
+  let authUserId = existing?.auth_user_id || null;
+  if (!authUserId && await canUseSupabase() && hasSupabaseServiceRole()) {
+    const admin = getSupabaseAdmin();
+    try {
+      const { data: created } = await admin.auth.admin.createUser({
+        email: emailNorm,
+        email_confirm: true,
+        password: randomTokenHex(24) + "Aa1!",
+        user_metadata: {
+          full_name: cleanName,
+          role: "customer",
+          oauth_provider: input.provider,
+          oauth_provider_id: input.providerUserId
+        }
+      });
+      if (created?.user?.id) {
+        authUserId = created.user.id;
+      }
+    } catch {
+    }
+  }
+  const customer = await upsertCustomerRecord({
+    auth_user_id: authUserId,
+    full_name: existing?.full_name || cleanName,
+    email: emailNorm,
+    phone: existing?.phone,
+    delivery_address: existing?.delivery_address,
+    email_verified: true,
+    account_status: "Active",
+    verified_at: existing?.verified_at || now,
+    last_login_at: now
+  });
+  const subscriber = await ensureActiveSubscriberForVerifiedCustomer(customer, true);
+  return { customer, subscriber };
+}
+async function startCustomerPasswordReset(rawEmail, appUrl) {
+  const emailNorm = validateEmailAddress(rawEmail);
+  if (!emailNorm) {
+    throw new Error("Please enter a valid email address.");
+  }
+  const genericMessage = "If an account exists for this email address, a password reset link has been sent.";
+  const customer = await findCustomerByEmail(emailNorm);
+  if (!customer) {
+    return { sent: true, provider: "none", message: genericMessage };
+  }
+  const rawResetToken = randomTokenHex(24);
+  const resetTokenHash = sha256Hex(rawResetToken);
+  const resetExpiresAt = new Date(Date.now() + RESET_TOKEN_TTL_MS).toISOString();
+  const resetUrl = `${appUrl.replace(/\/+$/, "")}/?view=account&reset_token=${encodeURIComponent(
+    rawResetToken
+  )}`;
+  const emailStatus = getEmailServiceStatus();
+  const settings = await getPublicSettings3();
+  if (await canUseSupabase()) {
+    await upsertTokenMeta(emailNorm, {
+      reset_token_hash: resetTokenHash,
+      reset_expires_at: resetExpiresAt
+    });
+    if (emailStatus.configured) {
+      const sendRes = await sendCustomerPasswordResetEmail({
+        email: emailNorm,
+        fullName: customer.full_name,
+        resetUrl,
+        siteName: settings.site_name
+      });
+      return { sent: sendRes.ok, provider: sendRes.provider, message: genericMessage };
+    }
+    const anon = getSupabaseAnon();
+    if (anon) {
+      await anon.auth.resetPasswordForEmail(emailNorm, {
+        redirectTo: `${appUrl.replace(/\/+$/, "")}/?view=account&auth_action=reset`
+      });
+      return { sent: true, provider: "supabase-auth", message: genericMessage };
+    }
+  } else {
+    getDb().prepare("UPDATE registered_customers SET reset_token_hash = ?, reset_expires_at = ? WHERE id = ?").run(resetTokenHash, resetExpiresAt, customer.id);
+    await persistDbAfterWrite();
+    if (emailStatus.configured) {
+      const sendRes = await sendCustomerPasswordResetEmail({
+        email: emailNorm,
+        fullName: customer.full_name,
+        resetUrl,
+        siteName: settings.site_name
+      });
+      return { sent: sendRes.ok, provider: sendRes.provider, message: genericMessage };
+    }
+  }
+  return { sent: false, provider: "none", message: genericMessage };
+}
+async function completeCustomerPasswordReset(input) {
+  const pwErr = validateCustomerPassword(input.newPassword);
+  if (pwErr) throw new Error(pwErr);
+  if (input.newPassword !== input.confirmPassword) {
+    throw new Error("Password and Confirm Password do not match.");
+  }
+  const usingSupabase = await canUseSupabase();
+  if (usingSupabase) {
+    const admin = hasSupabaseServiceRole() ? getSupabaseAdmin() : null;
+    const anon = getSupabaseAnon();
+    if (input.resetToken?.trim()) {
+      const tokenHash2 = sha256Hex(input.resetToken.trim());
+      const meta = await getTokenMetaByResetHash(tokenHash2);
+      if (!meta || meta.reset_expires_at && new Date(meta.reset_expires_at).getTime() < Date.now()) {
+        throw new Error("Password reset link is invalid or has expired.");
+      }
+      const customer = await findCustomerByEmail(meta.email_normalized);
+      if (!customer || !customer.auth_user_id || !admin) {
+        throw new Error("Unable to reset password for this account.");
+      }
+      const { error } = await admin.auth.admin.updateUserById(customer.auth_user_id, {
+        password: input.newPassword
+      });
+      if (error) throw new Error(error.message);
+      await upsertTokenMeta(meta.email_normalized, { reset_token_hash: "", reset_expires_at: null });
+      return;
+    }
+    if (input.tokenHash?.trim() && anon && admin) {
+      const { data, error } = await anon.auth.verifyOtp({
+        token_hash: input.tokenHash.trim(),
+        type: "recovery"
+      });
+      if (error || !data?.user?.id) {
+        throw new Error(error?.message || "Recovery link is invalid or has expired.");
+      }
+      const upd = await admin.auth.admin.updateUserById(data.user.id, {
+        password: input.newPassword
+      });
+      if (upd.error) throw new Error(upd.error.message);
+      return;
+    }
+    if (input.accessToken?.trim() && admin) {
+      const { data, error } = await admin.auth.getUser(input.accessToken.trim());
+      if (error || !data?.user?.id) {
+        throw new Error("Recovery session is invalid or has expired.");
+      }
+      const upd = await admin.auth.admin.updateUserById(data.user.id, {
+        password: input.newPassword
+      });
+      if (upd.error) throw new Error(upd.error.message);
+      return;
+    }
+    throw new Error("Missing password reset token.");
+  }
+  if (!input.resetToken?.trim()) {
+    throw new Error("Missing password reset token.");
+  }
+  const tokenHash = sha256Hex(input.resetToken.trim());
+  const row = getDb().prepare("SELECT id, reset_expires_at FROM registered_customers WHERE reset_token_hash = ?").get(tokenHash);
+  if (!row) {
+    throw new Error("Password reset link is invalid or already used.");
+  }
+  if (row.reset_expires_at && new Date(row.reset_expires_at).getTime() < Date.now()) {
+    throw new Error("Password reset link has expired.");
+  }
+  getDb().prepare(
+    "UPDATE registered_customers SET password_hash = ?, reset_token_hash = '', reset_expires_at = NULL, updated_at = ? WHERE id = ?"
+  ).run(hashSecret(input.newPassword), (/* @__PURE__ */ new Date()).toISOString(), row.id);
+  await persistDbAfterWrite();
+}
+async function requireCustomer(req, res, next) {
+  if (!verifyCookieCsrf(req)) {
+    res.status(403).json({ error: "Cross-site request validation failed." });
+    return;
+  }
+  const payload = readCustomerCookieToken(req);
+  if (!payload) {
+    res.status(401).json({ error: "Customer sign in required." });
+    return;
+  }
+  try {
+    const customer = await findCustomerByEmail(payload.email);
+    if (!customer || !customer.email_verified || customer.account_status !== "Active") {
+      clearCustomerSessionCookie(req, res);
+      res.status(401).json({ error: "Customer session is no longer active." });
+      return;
+    }
+    req.customer = stripSensitiveCustomer(customer);
+    next();
+  } catch (err) {
+    next(err);
+  }
+}
+async function getAuthenticatedCustomerState(req) {
+  const payload = readCustomerCookieToken(req);
+  if (!payload) return null;
+  const raw = await findCustomerByEmail(payload.email);
+  if (!raw || !raw.email_verified || raw.account_status !== "Active") {
+    return null;
+  }
+  const customer = stripSensitiveCustomer(raw);
+  const sub = await getSubscriberByEmail(customer.email.toLowerCase());
+  return {
+    customer,
+    subscriber: sub ? stripPublicSubscriber(sub) : null
+  };
+}
+async function updateCustomerProfile(customerId, emailNorm, updates) {
+  const existing = await findCustomerByEmail(emailNorm);
+  if (!existing || existing.id !== customerId) {
+    throw new Error("Customer account not found.");
+  }
+  const updated = await upsertCustomerRecord({
+    auth_user_id: existing.auth_user_id,
+    full_name: updates.full_name.trim() || existing.full_name,
+    email: existing.email,
+    email_verified: existing.email_verified,
+    account_status: existing.account_status,
+    phone: updates.phone.trim(),
+    delivery_address: updates.delivery_address.trim()
+  });
+  const sub = await getSubscriberByEmail(emailNorm);
+  if (sub) {
+    if (await hasNormalizedCustomerTables()) {
+      await getSupabaseAdmin().from("newsletter_subscribers").update({ subscriber_name: updated.full_name, updated_at: (/* @__PURE__ */ new Date()).toISOString() }).eq("id", sub.id);
+    } else if (await canUseSupabase()) {
+      const list = await readFallbackSubscribers();
+      const idx = list.findIndex((s) => s.id === sub.id);
+      if (idx >= 0) {
+        list[idx] = { ...list[idx], subscriber_name: updated.full_name, updated_at: (/* @__PURE__ */ new Date()).toISOString() };
+        await writeFallbackSubscribers(list);
+      }
+    } else {
+      getDb().prepare("UPDATE newsletter_subscribers SET subscriber_name = ?, updated_at = ? WHERE id = ?").run(updated.full_name, (/* @__PURE__ */ new Date()).toISOString(), sub.id);
+      await persistDbAfterWrite();
+    }
+  }
+  const freshSub = await getSubscriberByEmail(emailNorm);
+  return {
+    customer: updated,
+    subscriber: freshSub ? stripPublicSubscriber(freshSub) : null
+  };
+}
+async function linkOrderToCustomer(orderId, customer) {
+  const emailNorm = normalizeEmail(customer.email);
+  try {
+    if (await canUseSupabase()) {
+      const admin = getSupabaseAdmin();
+      if (await hasNormalizedCustomerTables()) {
+        await admin.from("orders").update({
+          registered_customer_id: customer.id,
+          customer_email: emailNorm
+        }).eq("id", orderId);
+      } else {
+        const orderLinks = await readSupabaseSettingJson(
+          "_gb_order_customer_emails_v1",
+          {}
+        );
+        orderLinks[String(orderId)] = emailNorm;
+        await writeSupabaseSettingJson("_gb_order_customer_emails_v1", orderLinks);
+      }
+      return;
+    }
+    getDb().prepare("UPDATE orders SET registered_customer_id = ?, customer_email = ? WHERE id = ?").run(customer.id, emailNorm, orderId);
+    await persistDbAfterWrite();
+  } catch (err) {
+    console.warn("[OrderCustomerLink] Non-fatal link warning:", err);
+  }
+}
+async function listOrdersForCustomer(customer) {
+  const emailNorm = normalizeEmail(customer.email);
+  const phoneNorm = normalizePhone(customer.phone || "");
+  if (await canUseSupabase()) {
+    const admin = getSupabaseAdmin();
+    const allOrders = await listAllOrders2();
+    const matchedIds = /* @__PURE__ */ new Set();
+    if (await hasNormalizedCustomerTables()) {
+      const { data: rows2 } = await admin.from("orders").select("id, registered_customer_id, customer_email, customer_phone_normalized");
+      for (const r of rows2 || []) {
+        if (Number(r.registered_customer_id) === customer.id || String(r.customer_email || "").toLowerCase() === emailNorm || phoneNorm.length >= 6 && String(r.customer_phone_normalized || "") === phoneNorm) {
+          matchedIds.add(Number(r.id));
+        }
+      }
+    } else {
+      const orderLinks = await readSupabaseSettingJson(
+        "_gb_order_customer_emails_v1",
+        {}
+      );
+      for (const o of allOrders) {
+        if (orderLinks[String(o.id)] === emailNorm || phoneNorm.length >= 6 && normalizePhone(o.customer_phone) === phoneNorm) {
+          matchedIds.add(o.id);
+        }
+      }
+    }
+    return allOrders.filter((o) => matchedIds.has(o.id));
+  }
+  const allLocal = listAllOrders();
+  const rows = getDb().prepare(
+    `SELECT id FROM orders
+       WHERE registered_customer_id = ?
+          OR LOWER(customer_email) = ?
+          OR (? <> '' AND customer_phone_normalized = ?)`
+  ).all(customer.id, emailNorm, phoneNorm.length >= 6 ? phoneNorm : "", phoneNorm);
+  const idSet = new Set(rows.map((r) => Number(r.id)));
+  return allLocal.filter((o) => idSet.has(o.id));
+}
+async function unsubscribeByToken(token) {
+  const cleanToken = token.trim();
+  if (!cleanToken) {
+    throw new Error("Missing unsubscribe token.");
+  }
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  if (await hasNormalizedCustomerTables()) {
+    const admin = getSupabaseAdmin();
+    const { data: sub, error } = await admin.from("newsletter_subscribers").select("*").eq("unsubscribe_token", cleanToken).maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!sub) {
+      throw new Error("Unsubscribe link is invalid or expired.");
+    }
+    const { error: updErr } = await admin.from("newsletter_subscribers").update({
+      status: "Unsubscribed",
+      unsubscribed_at: sub.unsubscribed_at || now,
+      updated_at: now
+    }).eq("id", sub.id);
+    if (updErr) throw new Error(updErr.message);
+    return {
+      ok: true,
+      email: String(sub.email),
+      unsubscribedAt: String(sub.unsubscribed_at || now),
+      message: "You have been unsubscribed from product & offer emails. Your GENIE BAZAR customer account and orders remain active."
+    };
+  }
+  if (await canUseSupabase()) {
+    const list = await readFallbackSubscribers();
+    const idx = list.findIndex((s) => timingSafeTextEqual(s.unsubscribe_token, cleanToken));
+    if (idx < 0) {
+      throw new Error("Unsubscribe link is invalid or expired.");
+    }
+    const existing = list[idx];
+    const unsubAt2 = existing.unsubscribed_at || now;
+    list[idx] = {
+      ...existing,
+      status: "Unsubscribed",
+      unsubscribed_at: unsubAt2,
+      updated_at: now
+    };
+    await writeFallbackSubscribers(list);
+    return {
+      ok: true,
+      email: existing.email,
+      unsubscribedAt: unsubAt2,
+      message: "You have been unsubscribed from product & offer emails. Your GENIE BAZAR customer account and orders remain active."
+    };
+  }
+  const database = getDb();
+  const row = database.prepare("SELECT id, email, unsubscribed_at FROM newsletter_subscribers WHERE unsubscribe_token = ?").get(cleanToken);
+  if (!row) {
+    throw new Error("Unsubscribe link is invalid or expired.");
+  }
+  const unsubAt = row.unsubscribed_at || now;
+  database.prepare("UPDATE newsletter_subscribers SET status = 'Unsubscribed', unsubscribed_at = ?, updated_at = ? WHERE id = ?").run(unsubAt, now, row.id);
+  await persistDbAfterWrite();
+  return {
+    ok: true,
+    email: row.email,
+    unsubscribedAt: unsubAt,
+    message: "You have been unsubscribed from product & offer emails. Your GENIE BAZAR customer account and orders remain active."
+  };
+}
+async function updateOwnNewsletterStatus(customer, subscribe) {
+  const emailNorm = normalizeEmail(customer.email);
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const existing = await getSubscriberByEmail(emailNorm);
+  if (!existing) {
+    const created = await ensureActiveSubscriberForVerifiedCustomer(customer, false);
+    if (subscribe) return created;
+  }
+  const targetStatus = subscribe ? "Active" : "Unsubscribed";
+  const subscribedAt = subscribe ? existing?.subscribed_at || now : existing?.subscribed_at || now;
+  const unsubscribedAt = subscribe ? null : now;
+  if (await hasNormalizedCustomerTables()) {
+    const admin = getSupabaseAdmin();
+    const { data, error } = await admin.from("newsletter_subscribers").update({
+      status: targetStatus,
+      subscribed_at: subscribedAt,
+      unsubscribed_at: unsubscribedAt,
+      updated_at: now
+    }).eq("email_normalized", emailNorm).select("*").single();
+    if (error) throw new Error(error.message);
+    return stripPublicSubscriber(data);
+  }
+  if (await canUseSupabase()) {
+    const list = await readFallbackSubscribers();
+    const idx = list.findIndex((s) => s.email_normalized === emailNorm);
+    if (idx < 0) throw new Error("Subscriber record not found.");
+    list[idx] = {
+      ...list[idx],
+      status: targetStatus,
+      subscribed_at: subscribedAt,
+      unsubscribed_at: unsubscribedAt,
+      updated_at: now
+    };
+    await writeFallbackSubscribers(list);
+    return stripPublicSubscriber(list[idx]);
+  }
+  getDb().prepare(
+    "UPDATE newsletter_subscribers SET status = ?, subscribed_at = ?, unsubscribed_at = ?, updated_at = ? WHERE email_normalized = ?"
+  ).run(targetStatus, subscribedAt, unsubscribedAt, now, emailNorm);
+  await persistDbAfterWrite();
+  return stripPublicSubscriber(await getSubscriberByEmail(emailNorm));
+}
+async function notifySubscribersOnProductPublish(product, appUrl) {
+  if (!product.is_active) {
+    return {
+      attempted: 0,
+      sent: 0,
+      failed: 0,
+      skipped: 0,
+      provider: "none",
+      providerConfigured: getEmailServiceStatus().configured,
+      reason: "Draft / unpublished product \u2014 marketing email skipped."
+    };
+  }
+  const emailStatus = getEmailServiceStatus();
+  const settings = await getPublicSettings3();
+  let subscribers = [];
+  const alreadySentEmails = /* @__PURE__ */ new Set();
+  if (await hasNormalizedCustomerTables()) {
+    const admin = getSupabaseAdmin();
+    const [subsRes, logsRes] = await Promise.all([
+      admin.from("newsletter_subscribers").select("*").eq("status", "Active").eq("verification_status", true),
+      admin.from("product_email_logs").select("subscriber_email, status").eq("product_id", product.id)
+    ]);
+    subscribers = subsRes.data || [];
+    for (const l of logsRes.data || []) {
+      if (l.status === "sent") {
+        alreadySentEmails.add(String(l.subscriber_email).toLowerCase());
+      }
+    }
+  } else if (await canUseSupabase()) {
+    const [allSubs, allLogs] = await Promise.all([
+      readFallbackSubscribers(),
+      readFallbackEmailLogs()
+    ]);
+    subscribers = allSubs.filter((s) => s.status === "Active" && s.verification_status);
+    for (const l of allLogs) {
+      if (l.product_id === product.id && l.status === "sent") {
+        alreadySentEmails.add(l.subscriber_email.toLowerCase());
+      }
+    }
+  } else {
+    const database = getDb();
+    subscribers = database.prepare("SELECT * FROM newsletter_subscribers WHERE status = 'Active' AND verification_status = 1").all();
+    const sentRows = database.prepare("SELECT subscriber_email FROM product_email_logs WHERE product_id = ? AND status = 'sent'").all(product.id);
+    for (const r of sentRows) {
+      alreadySentEmails.add(r.subscriber_email.toLowerCase());
+    }
+  }
+  const pendingTargets = subscribers.filter(
+    (s) => !alreadySentEmails.has(s.email.toLowerCase())
+  );
+  const skipped = subscribers.length - pendingTargets.length;
+  if (pendingTargets.length === 0) {
+    return {
+      attempted: 0,
+      sent: 0,
+      failed: 0,
+      skipped,
+      provider: emailStatus.provider,
+      providerConfigured: emailStatus.configured,
+      reason: skipped > 0 ? "All active verified subscribers were already notified for this product." : "No active verified newsletter subscribers yet."
+    };
+  }
+  if (!emailStatus.configured) {
+    return {
+      attempted: pendingTargets.length,
+      sent: 0,
+      failed: 0,
+      skipped,
+      provider: emailStatus.provider,
+      providerConfigured: false,
+      reason: `Product published, but ${pendingTargets.length} subscriber(s) could not be emailed until RESEND_API_KEY or BREVO_API_KEY is added in server Secrets.`
+    };
+  }
+  let sent = 0;
+  let failed = 0;
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const newLogEntries = [];
+  for (const sub of pendingTargets) {
+    const res = await sendProductLaunchEmail({
+      product,
+      subscriberEmail: sub.email,
+      subscriberName: sub.subscriber_name,
+      unsubscribeToken: sub.unsubscribe_token,
+      siteName: settings.site_name,
+      currencySymbol: settings.currency_symbol,
+      appUrl
+    });
+    if (res.ok) {
+      sent += 1;
+    } else {
+      failed += 1;
+    }
+    const logEntry = {
+      id: Date.now() + Math.floor(Math.random() * 1e3),
+      product_id: product.id,
+      product_name: product.name,
+      subscriber_email: sub.email.toLowerCase(),
+      status: res.ok ? "sent" : "failed",
+      provider: res.provider,
+      error_message: res.error || "",
+      sent_at: now
+    };
+    newLogEntries.push(logEntry);
+    if (await hasNormalizedCustomerTables()) {
+      await getSupabaseAdmin().from("product_email_logs").upsert(
+        {
+          product_id: product.id,
+          subscriber_id: sub.id,
+          subscriber_email: sub.email.toLowerCase(),
+          status: logEntry.status,
+          provider: logEntry.provider,
+          error_message: logEntry.error_message,
+          sent_at: now
+        },
+        { onConflict: "product_id,subscriber_email" }
+      );
+    } else if (!await canUseSupabase()) {
+      getDb().prepare(
+        `INSERT INTO product_email_logs (product_id, subscriber_id, subscriber_email, status, provider, error_message, sent_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(product_id, subscriber_email) DO UPDATE SET
+             status = excluded.status, provider = excluded.provider, error_message = excluded.error_message, sent_at = excluded.sent_at`
+      ).run(product.id, sub.id, sub.email.toLowerCase(), logEntry.status, logEntry.provider, logEntry.error_message, now);
+    }
+  }
+  if (await canUseSupabase() && !await hasNormalizedCustomerTables()) {
+    const existingLogs = await readFallbackEmailLogs();
+    const filtered = existingLogs.filter(
+      (l) => !(l.product_id === product.id && newLogEntries.some((n) => n.subscriber_email === l.subscriber_email))
+    );
+    await writeFallbackEmailLogs([...newLogEntries, ...filtered]);
+  } else if (!await canUseSupabase()) {
+    await persistDbAfterWrite();
+  }
+  return {
+    attempted: pendingTargets.length,
+    sent,
+    failed,
+    skipped,
+    provider: emailStatus.provider,
+    providerConfigured: true
+  };
+}
+async function getAdminRegisteredCustomersAndSubscribers() {
+  const tablesReady = await hasNormalizedCustomerTables(true);
+  const emailService = getEmailServiceStatus();
+  let customers = [];
+  let subscribers = [];
+  let emailLogs = [];
+  let allOrders = [];
+  let orderLinks = {};
+  if (tablesReady) {
+    const admin = getSupabaseAdmin();
+    const [custRes, subRes, logRes, ordersList, orderMetaRes] = await Promise.all([
+      admin.from("registered_customers").select("*").order("created_at", { ascending: false }),
+      admin.from("newsletter_subscribers").select("*").order("created_at", { ascending: false }),
+      admin.from("product_email_logs").select("*, products(name)").order("sent_at", { ascending: false }).limit(100),
+      listAllOrders2(),
+      admin.from("orders").select("id, registered_customer_id, customer_email, customer_phone_normalized")
+    ]);
+    customers = custRes.data || [];
+    subscribers = subRes.data || [];
+    emailLogs = (logRes.data || []).map((row) => ({
+      id: Number(row.id),
+      product_id: Number(row.product_id),
+      product_name: row.products?.name || `Product #${row.product_id}`,
+      subscriber_email: String(row.subscriber_email),
+      status: String(row.status),
+      provider: String(row.provider || ""),
+      error_message: String(row.error_message || ""),
+      sent_at: String(row.sent_at)
+    }));
+    allOrders = ordersList;
+    for (const r of orderMetaRes.data || []) {
+      if (r.customer_email) {
+        orderLinks[String(r.id)] = String(r.customer_email).toLowerCase();
+      }
+    }
+  } else if (await canUseSupabase()) {
+    const [cList, sList, lList, oList, oLinks] = await Promise.all([
+      readFallbackCustomers(),
+      readFallbackSubscribers(),
+      readFallbackEmailLogs(),
+      listAllOrders2(),
+      readSupabaseSettingJson("_gb_order_customer_emails_v1", {})
+    ]);
+    customers = cList;
+    subscribers = sList;
+    emailLogs = lList;
+    allOrders = oList;
+    orderLinks = oLinks;
+  } else {
+    const database = getDb();
+    customers = database.prepare("SELECT * FROM registered_customers ORDER BY id DESC").all();
+    subscribers = database.prepare("SELECT * FROM newsletter_subscribers ORDER BY id DESC").all();
+    emailLogs = database.prepare(
+      `SELECT l.*, p.name AS product_name
+         FROM product_email_logs l
+         LEFT JOIN products p ON p.id = l.product_id
+         ORDER BY l.sent_at DESC LIMIT 100`
+    ).all();
+    allOrders = listAllOrders();
+    const oMeta = database.prepare("SELECT id, customer_email FROM orders").all();
+    for (const m of oMeta) {
+      if (m.customer_email) orderLinks[String(m.id)] = m.customer_email.toLowerCase();
+    }
+  }
+  const subByEmail = /* @__PURE__ */ new Map();
+  for (const s of subscribers) {
+    subByEmail.set((s.email_normalized || s.email).toLowerCase(), s);
+  }
+  const enrichedCustomers = customers.map((c) => {
+    const clean = stripSensitiveCustomer(c);
+    const emailNorm = clean.email.toLowerCase();
+    const phoneNorm = normalizePhone(clean.phone || "");
+    const matchingOrders = allOrders.filter(
+      (o) => orderLinks[String(o.id)] === emailNorm || phoneNorm.length >= 6 && normalizePhone(o.customer_phone) === phoneNorm
+    );
+    const sub = subByEmail.get(emailNorm);
+    return {
+      ...clean,
+      order_count: matchingOrders.length,
+      total_spent: matchingOrders.filter((o) => o.status !== "Cancelled").reduce((sum, o) => sum + Number(o.total_amount || 0), 0),
+      newsletter_status: sub?.status || (clean.email_verified ? "Active" : "Pending")
+    };
+  });
+  return {
+    registeredCustomers: enrichedCustomers,
+    newsletterSubscribers: subscribers.map(stripPublicSubscriber),
+    emailLogs,
+    emailService,
+    customerSchemaTablesReady: tablesReady
+  };
+}
+async function getAdminRegisteredCustomerOrders(customerId) {
+  const raw = await findCustomerById(customerId);
+  if (!raw) {
+    throw new Error("Registered customer not found.");
+  }
+  const customer = stripSensitiveCustomer(raw);
+  const orders = await listOrdersForCustomer(customer);
+  return { customer, orders };
+}
+
+// server/oauthHelpers.ts
+import crypto6 from "node:crypto";
+var STATE_TTL_MS = 10 * 60 * 1e3;
+var MAX_PENDING_STATES = 1e3;
+var globalStore = globalThis;
+var pendingStates = globalStore.__gbOAuthPendingStates ??= /* @__PURE__ */ new Map();
+var OAUTH_STATE_COOKIE_NAME = "oauth_state_nonce";
+function getOAuthAppUrl() {
+  const raw = process.env["APP_URL"] || "http://localhost:3000";
+  return raw.replace(/\/+$/, "");
+}
+function getOAuthRedirectUri(provider) {
+  return `${getOAuthAppUrl()}/auth/${provider}/callback`;
+}
+function sha256Hex2(value) {
+  return crypto6.createHash("sha256").update(value, "utf8").digest("hex");
+}
+function isHttpsOAuthRequest(req) {
+  if (req.secure) return true;
+  const proto = String(req.headers["x-forwarded-proto"] || "").toLowerCase();
+  if (proto.includes("https")) return true;
+  return getOAuthAppUrl().startsWith("https://");
+}
+function parseCookieValue(cookieHeader, name) {
+  if (!cookieHeader) return void 0;
+  for (const part of cookieHeader.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    if (key !== name) continue;
+    const rawVal = part.slice(idx + 1).trim();
+    try {
+      return decodeURIComponent(rawVal);
+    } catch {
+      return rawVal;
+    }
+  }
+  return void 0;
+}
+function setOAuthStateCookie(req, res, nonce, provider) {
+  const secure = isHttpsOAuthRequest(req);
+  const attrs = [
+    `${OAUTH_STATE_COOKIE_NAME}=${encodeURIComponent(nonce)}`,
+    `Path=/auth/${provider}/callback`,
+    "Max-Age=600",
+    "HttpOnly",
+    secure ? "SameSite=None" : "SameSite=Lax"
+  ];
+  if (secure) {
+    attrs.push("Secure");
+  }
+  res.append("Set-Cookie", attrs.join("; "));
+}
+function clearOAuthStateCookie(req, res, provider) {
+  const secure = isHttpsOAuthRequest(req);
+  const attrs = [
+    `${OAUTH_STATE_COOKIE_NAME}=`,
+    `Path=/auth/${provider}/callback`,
+    "Max-Age=0",
+    "HttpOnly",
+    secure ? "SameSite=None" : "SameSite=Lax"
+  ];
+  if (secure) {
+    attrs.push("Secure");
+  }
+  res.append("Set-Cookie", attrs.join("; "));
+}
+function createOAuthState(provider) {
+  const now = Date.now();
+  for (const [key, entry] of pendingStates.entries()) {
+    if (entry.expiresAt <= now) pendingStates.delete(key);
+  }
+  while (pendingStates.size >= MAX_PENDING_STATES) {
+    const oldestKey = pendingStates.keys().next().value;
+    if (!oldestKey) break;
+    pendingStates.delete(oldestKey);
+  }
+  const state = crypto6.randomBytes(32).toString("hex");
+  const nonce = crypto6.randomBytes(32).toString("hex");
+  pendingStates.set(state, {
+    nonceHash: sha256Hex2(nonce),
+    provider,
+    expiresAt: now + STATE_TTL_MS
+  });
+  return { state, nonce };
+}
+function consumeOAuthState(incomingState, cookieNonce, expectedProvider) {
+  if (!incomingState || !cookieNonce) return false;
+  const entry = pendingStates.get(incomingState);
+  if (!entry) return false;
+  pendingStates.delete(incomingState);
+  if (entry.expiresAt <= Date.now()) return false;
+  if (entry.provider !== expectedProvider) return false;
+  const expectedBuf = Buffer.from(entry.nonceHash, "utf8");
+  const actualBuf = Buffer.from(sha256Hex2(cookieNonce), "utf8");
+  return expectedBuf.length === actualBuf.length && crypto6.timingSafeEqual(expectedBuf, actualBuf);
+}
+function getOAuthProviderStatus() {
+  return {
+    google: {
+      configured: Boolean(
+        process.env["GOOGLE_CLIENT_ID"]?.trim() && process.env["GOOGLE_CLIENT_SECRET"]?.trim()
+      )
+    },
+    facebook: {
+      configured: Boolean(
+        process.env["FACEBOOK_CLIENT_ID"]?.trim() && process.env["FACEBOOK_CLIENT_SECRET"]?.trim()
+      )
+    }
+  };
+}
+function renderOAuthCallbackHtml(success, provider, errorMessage) {
+  const payload = success ? { type: "OAUTH_AUTH_SUCCESS", provider } : {
+    type: "OAUTH_AUTH_ERROR",
+    provider,
+    error: errorMessage || "Authentication failed"
+  };
+  const safeJson = JSON.stringify(payload).replace(/</g, "\\u003c");
+  const statusText = success ? "Sign in successful. This window will close automatically." : "Sign in could not be completed. You can close this window and try again.";
+  return `<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>GENIE BAZAR Sign In</title>
+  </head>
+  <body style="font-family:system-ui,-apple-system,sans-serif;padding:24px;text-align:center;color:#003B24;">
+    <script>
+      (function () {
+        var msg = ${safeJson};
+        if (window.opener) {
+          window.opener.postMessage(msg, window.location.origin);
+          window.close();
+        } else {
+          window.location.href = '/?view=account';
+        }
+      })();
+    </script>
+    <p>${statusText}</p>
+  </body>
+</html>`;
+}
+
 // server/app.ts
 var analyticsEvents = new EventEmitter();
 analyticsEvents.setMaxListeners(100);
@@ -4420,7 +6577,7 @@ function generateOrderCode() {
   const now = /* @__PURE__ */ new Date();
   const yy = String(now.getFullYear()).slice(-2);
   const mm = String(now.getMonth() + 1).padStart(2, "0");
-  const suffix = crypto5.randomInt(1e3, 9999);
+  const suffix = crypto7.randomInt(1e3, 9999);
   return `GB-${yy}${mm}-${suffix}`;
 }
 function createApp() {
@@ -4717,6 +6874,10 @@ data: ${JSON.stringify(payload)}
           deliveryFee: settings.delivery_fee,
           freeDeliveryThreshold: settings.free_delivery_threshold
         });
+        const signedInCustomer = await getAuthenticatedCustomerState(req);
+        if (signedInCustomer?.customer) {
+          await linkOrderToCustomer(order.id, signedInCustomer.customer);
+        }
         const whatsappRaw = await getWhatsAppNumber3();
         const whatsappDigits = whatsappRaw.replace(/[^\d]/g, "");
         let whatsappUrl = "";
@@ -4992,7 +7153,7 @@ ${itemLines}`,
       }
       try {
         const ext = MIME_TO_EXT[req.file.mimetype.toLowerCase()] || ".jpg";
-        const mediaId = `${crypto5.randomUUID()}${ext}`;
+        const mediaId = `${crypto7.randomUUID()}${ext}`;
         await saveMediaAsset3(mediaId, req.file.mimetype, req.file.buffer);
         const usingSupabase = await canUseSupabase();
         if (!process.env.VERCEL && !usingSupabase) {
@@ -5019,7 +7180,8 @@ ${itemLines}`,
         products,
         orders,
         customers,
-        analyticsSummary
+        analyticsSummary,
+        customerRegistry
       ] = await Promise.all([
         getAdminStats3(),
         getAdminSettings3(),
@@ -5029,7 +7191,8 @@ ${itemLines}`,
         listProducts3(false),
         listAllOrders3(),
         listCustomers3(),
-        getPublicAnalyticsSummary3()
+        getPublicAnalyticsSummary3(),
+        getAdminRegisteredCustomersAndSubscribers()
       ]);
       const persistence = await getPersistenceInfo(true);
       res.json({
@@ -5042,6 +7205,11 @@ ${itemLines}`,
         orders,
         customers,
         analyticsSummary,
+        registeredCustomers: customerRegistry.registeredCustomers,
+        newsletterSubscribers: customerRegistry.newsletterSubscribers,
+        emailLogs: customerRegistry.emailLogs,
+        emailService: customerRegistry.emailService,
+        customerSchemaTablesReady: customerRegistry.customerSchemaTablesReady,
         persistenceMode: persistence.persistenceMode,
         storageProvider: persistence.storageProvider,
         schemaPending: persistence.schemaPending,
@@ -5331,7 +7499,12 @@ ${itemLines}`,
         is_featured: isFeatured,
         is_active: isActive
       });
-      res.status(201).json(result);
+      const createdProduct = result.products.filter((p) => p.name === name).sort((a, b2) => b2.id - a.id)[0];
+      const appUrl = resolveAppUrl(
+        req.headers.origin || `${req.protocol}://${req.headers["x-forwarded-host"] || req.headers.host || ""}`
+      );
+      const emailNotification = createdProduct ? await notifySubscribersOnProductPublish(createdProduct, appUrl) : null;
+      res.status(201).json({ ...result, emailNotification });
     })
   );
   app2.put(
@@ -5379,7 +7552,12 @@ ${itemLines}`,
         is_featured: isFeatured,
         is_active: isActive
       });
-      res.json(result);
+      const updatedProduct = result.products.find((p) => p.id === id);
+      const appUrl = resolveAppUrl(
+        req.headers.origin || `${req.protocol}://${req.headers["x-forwarded-host"] || req.headers.host || ""}`
+      );
+      const emailNotification = updatedProduct ? await notifySubscribersOnProductPublish(updatedProduct, appUrl) : null;
+      res.json({ ...result, emailNotification });
     })
   );
   app2.patch(
@@ -5437,6 +7615,480 @@ ${itemLines}`,
     asyncHandler(async (_req, res) => {
       const customers = await listCustomers3();
       res.json({ customers });
+    })
+  );
+  app2.get(
+    "/api/admin/registered-customers",
+    requireAdmin2,
+    asyncHandler(async (_req, res) => {
+      const registry = await getAdminRegisteredCustomersAndSubscribers();
+      res.json(registry);
+    })
+  );
+  app2.get(
+    "/api/admin/registered-customers/:id/orders",
+    requireAdmin2,
+    asyncHandler(async (req, res) => {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        res.status(400).json({ error: "Invalid customer ID." });
+        return;
+      }
+      try {
+        const result = await getAdminRegisteredCustomerOrders(id);
+        res.json(result);
+      } catch (err) {
+        res.status(404).json({
+          error: err instanceof Error ? err.message : "Customer not found."
+        });
+      }
+    })
+  );
+  app2.post(
+    "/api/customer/signup",
+    asyncHandler(async (req, res) => {
+      const b = req.body || {};
+      const appUrl = resolveAppUrl(
+        req.headers.origin || `${req.protocol}://${req.headers["x-forwarded-host"] || req.headers.host || ""}`
+      );
+      try {
+        const result = await registerPublicCustomer({
+          fullName: typeof b.full_name === "string" ? b.full_name : "",
+          email: typeof b.email === "string" ? b.email : "",
+          password: typeof b.password === "string" ? b.password : "",
+          confirmPassword: typeof b.confirm_password === "string" ? b.confirm_password : "",
+          appUrl
+        });
+        setCustomerSessionCookie(req, res, result.customer);
+        res.status(201).json({ ok: true, ...result });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "Registration failed.";
+        const statusCode = /already exists/i.test(msg) ? 409 : 400;
+        res.status(statusCode).json({ error: msg });
+      }
+    })
+  );
+  app2.get("/api/customer/oauth/providers", (_req, res) => {
+    res.json(getOAuthProviderStatus());
+  });
+  app2.get("/api/customer/oauth/:provider/url", (req, res) => {
+    const rawProvider = String(req.params.provider || "").toLowerCase();
+    if (rawProvider !== "google" && rawProvider !== "facebook") {
+      res.status(404).json({ error: "Unsupported social login provider." });
+      return;
+    }
+    const provider = rawProvider;
+    const status = getOAuthProviderStatus();
+    if (!status[provider].configured) {
+      const secretNames = provider === "google" ? "GOOGLE_CLIENT_ID \u0993 GOOGLE_CLIENT_SECRET" : "FACEBOOK_CLIENT_ID \u0993 FACEBOOK_CLIENT_SECRET";
+      res.status(503).json({
+        error: `${provider === "google" ? "Google" : "Facebook"} OAuth \u098F\u0996\u09A8\u09CB \u09B8\u09C7\u099F\u0986\u09AA \u0995\u09B0\u09BE \u09B9\u09DF\u09A8\u09BF\u0964 Settings > Secrets-\u098F ${secretNames} \u09AF\u09CB\u0997 \u0995\u09B0\u09C1\u09A8\u0964`
+      });
+      return;
+    }
+    const { state, nonce } = createOAuthState(provider);
+    setOAuthStateCookie(req, res, nonce, provider);
+    const redirectUri = getOAuthRedirectUri(provider);
+    if (provider === "google") {
+      const params2 = new URLSearchParams({
+        client_id: process.env["GOOGLE_CLIENT_ID"].trim(),
+        redirect_uri: redirectUri,
+        response_type: "code",
+        scope: "openid email profile",
+        state,
+        prompt: "select_account"
+      });
+      res.json({ url: `https://accounts.google.com/o/oauth2/v2/auth?${params2.toString()}` });
+      return;
+    }
+    const params = new URLSearchParams({
+      client_id: process.env["FACEBOOK_CLIENT_ID"].trim(),
+      redirect_uri: redirectUri,
+      response_type: "code",
+      scope: "email,public_profile",
+      state
+    });
+    res.json({ url: `https://www.facebook.com/v20.0/dialog/oauth?${params.toString()}` });
+  });
+  app2.get(
+    ["/auth/google/callback", "/auth/google/callback/"],
+    asyncHandler(async (req, res) => {
+      const code = typeof req.query.code === "string" ? req.query.code : "";
+      const state = typeof req.query.state === "string" ? req.query.state : "";
+      const oauthError = typeof req.query.error === "string" ? req.query.error : "";
+      const stateNonce = parseCookieValue(req.headers.cookie, OAUTH_STATE_COOKIE_NAME);
+      clearOAuthStateCookie(req, res, "google");
+      if (oauthError) {
+        res.status(400).type("html").send(renderOAuthCallbackHtml(false, "google", `Google sign in cancelled: ${oauthError}`));
+        return;
+      }
+      if (!consumeOAuthState(state, stateNonce, "google")) {
+        res.status(400).type("html").send(
+          renderOAuthCallbackHtml(
+            false,
+            "google",
+            "Security state validation failed or expired. Please try signing in again."
+          )
+        );
+        return;
+      }
+      if (!code) {
+        res.status(400).type("html").send(renderOAuthCallbackHtml(false, "google", "Missing Google authorization code."));
+        return;
+      }
+      const clientId = process.env["GOOGLE_CLIENT_ID"]?.trim();
+      const clientSecret = process.env["GOOGLE_CLIENT_SECRET"]?.trim();
+      if (!clientId || !clientSecret) {
+        res.status(500).type("html").send(renderOAuthCallbackHtml(false, "google", "Google OAuth credentials are not configured on the server."));
+        return;
+      }
+      try {
+        const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({
+            code,
+            client_id: clientId,
+            client_secret: clientSecret,
+            redirect_uri: getOAuthRedirectUri("google"),
+            grant_type: "authorization_code"
+          }).toString()
+        });
+        const tokenJson = await tokenRes.json();
+        if (!tokenRes.ok || !tokenJson.access_token) {
+          res.status(400).type("html").send(
+            renderOAuthCallbackHtml(
+              false,
+              "google",
+              tokenJson.error_description || tokenJson.error || "Failed to exchange Google authorization code."
+            )
+          );
+          return;
+        }
+        const profileRes = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
+          headers: { Authorization: `Bearer ${tokenJson.access_token}` }
+        });
+        const profile = await profileRes.json();
+        if (!profileRes.ok || !profile.email || profile.email_verified === false) {
+          res.status(400).type("html").send(
+            renderOAuthCallbackHtml(
+              false,
+              "google",
+              "Google did not return a verified email address for this account."
+            )
+          );
+          return;
+        }
+        const result = await loginOrCreateOAuthCustomer({
+          provider: "google",
+          providerUserId: String(profile.sub || profile.email),
+          email: profile.email,
+          fullName: String(profile.name || profile.email.split("@")[0]),
+          emailVerified: true
+        });
+        setCustomerSessionCookie(req, res, result.customer);
+        res.status(200).type("html").send(renderOAuthCallbackHtml(true, "google"));
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "Unexpected error during Google authentication.";
+        const status = err?.status === 403 ? 403 : 500;
+        res.status(status).type("html").send(renderOAuthCallbackHtml(false, "google", message));
+      }
+    })
+  );
+  app2.get(
+    ["/auth/facebook/callback", "/auth/facebook/callback/"],
+    asyncHandler(async (req, res) => {
+      const code = typeof req.query.code === "string" ? req.query.code : "";
+      const state = typeof req.query.state === "string" ? req.query.state : "";
+      const oauthError = typeof req.query.error === "string" ? req.query.error : "";
+      const stateNonce = parseCookieValue(req.headers.cookie, OAUTH_STATE_COOKIE_NAME);
+      clearOAuthStateCookie(req, res, "facebook");
+      if (oauthError) {
+        res.status(400).type("html").send(renderOAuthCallbackHtml(false, "facebook", `Facebook sign in cancelled: ${oauthError}`));
+        return;
+      }
+      if (!consumeOAuthState(state, stateNonce, "facebook")) {
+        res.status(400).type("html").send(
+          renderOAuthCallbackHtml(
+            false,
+            "facebook",
+            "Security state validation failed or expired. Please try signing in again."
+          )
+        );
+        return;
+      }
+      if (!code) {
+        res.status(400).type("html").send(renderOAuthCallbackHtml(false, "facebook", "Missing Facebook authorization code."));
+        return;
+      }
+      const clientId = process.env["FACEBOOK_CLIENT_ID"]?.trim();
+      const clientSecret = process.env["FACEBOOK_CLIENT_SECRET"]?.trim();
+      if (!clientId || !clientSecret) {
+        res.status(500).type("html").send(renderOAuthCallbackHtml(false, "facebook", "Facebook OAuth credentials are not configured on the server."));
+        return;
+      }
+      try {
+        const tokenParams = new URLSearchParams({
+          client_id: clientId,
+          client_secret: clientSecret,
+          redirect_uri: getOAuthRedirectUri("facebook"),
+          code
+        });
+        const tokenRes = await fetch(
+          `https://graph.facebook.com/v20.0/oauth/access_token?${tokenParams.toString()}`
+        );
+        const tokenJson = await tokenRes.json();
+        if (!tokenRes.ok || !tokenJson.access_token) {
+          res.status(400).type("html").send(
+            renderOAuthCallbackHtml(
+              false,
+              "facebook",
+              tokenJson.error?.message || "Failed to exchange Facebook authorization code."
+            )
+          );
+          return;
+        }
+        const profileParams = new URLSearchParams({
+          fields: "id,name,email",
+          access_token: tokenJson.access_token
+        });
+        const profileRes = await fetch(
+          `https://graph.facebook.com/v20.0/me?${profileParams.toString()}`
+        );
+        const profile = await profileRes.json();
+        if (!profileRes.ok || !profile.id) {
+          res.status(400).type("html").send(
+            renderOAuthCallbackHtml(
+              false,
+              "facebook",
+              profile.error?.message || "Could not retrieve Facebook user profile."
+            )
+          );
+          return;
+        }
+        if (!profile.email) {
+          res.status(400).type("html").send(
+            renderOAuthCallbackHtml(
+              false,
+              "facebook",
+              "Facebook did not provide an email address. Please grant email permission or sign up with Email & Password."
+            )
+          );
+          return;
+        }
+        const result = await loginOrCreateOAuthCustomer({
+          provider: "facebook",
+          providerUserId: String(profile.id),
+          email: profile.email,
+          fullName: String(profile.name || profile.email.split("@")[0]),
+          emailVerified: true
+        });
+        setCustomerSessionCookie(req, res, result.customer);
+        res.status(200).type("html").send(renderOAuthCallbackHtml(true, "facebook"));
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "Unexpected error during Facebook authentication.";
+        const status = err?.status === 403 ? 403 : 500;
+        res.status(status).type("html").send(renderOAuthCallbackHtml(false, "facebook", message));
+      }
+    })
+  );
+  app2.post(
+    "/api/customer/resend-verification",
+    asyncHandler(async (req, res) => {
+      const email = typeof req.body?.email === "string" ? req.body.email : "";
+      const appUrl = resolveAppUrl(
+        req.headers.origin || `${req.protocol}://${req.headers["x-forwarded-host"] || req.headers.host || ""}`
+      );
+      try {
+        const result = await resendCustomerVerification(email, appUrl);
+        res.json(result);
+      } catch (err) {
+        res.status(400).json({
+          error: err instanceof Error ? err.message : "Could not resend verification email."
+        });
+      }
+    })
+  );
+  app2.post(
+    "/api/customer/verify-email",
+    asyncHandler(async (req, res) => {
+      const b = req.body || {};
+      try {
+        const result = await verifyCustomerEmail({
+          verifyToken: typeof b.verify_token === "string" ? b.verify_token : void 0,
+          tokenHash: typeof b.token_hash === "string" ? b.token_hash : void 0,
+          type: typeof b.type === "string" ? b.type : void 0,
+          accessToken: typeof b.access_token === "string" ? b.access_token : void 0,
+          code: typeof b.code === "string" ? b.code : void 0
+        });
+        setCustomerSessionCookie(req, res, result.customer);
+        res.json({
+          ok: true,
+          customer: result.customer,
+          subscriber: result.subscriber,
+          message: "Email verified successfully! Your customer account is now active and you are subscribed to product & offer updates."
+        });
+      } catch (err) {
+        res.status(400).json({
+          error: err instanceof Error ? err.message : "Email verification failed."
+        });
+      }
+    })
+  );
+  app2.post(
+    "/api/customer/login",
+    asyncHandler(async (req, res) => {
+      const email = typeof req.body?.email === "string" ? req.body.email : "";
+      const password = typeof req.body?.password === "string" ? req.body.password : "";
+      try {
+        const result = await loginCustomer({ email, password });
+        setCustomerSessionCookie(req, res, result.customer);
+        res.json({ ok: true, customer: result.customer, subscriber: result.subscriber });
+      } catch (err) {
+        const typed = err;
+        const statusCode = typed.status || 401;
+        res.status(statusCode).json({
+          error: typed.message || "Sign in failed.",
+          code: typed.code || ""
+        });
+      }
+    })
+  );
+  app2.post(
+    "/api/customer/forgot-password",
+    asyncHandler(async (req, res) => {
+      const email = typeof req.body?.email === "string" ? req.body.email : "";
+      const appUrl = resolveAppUrl(
+        req.headers.origin || `${req.protocol}://${req.headers["x-forwarded-host"] || req.headers.host || ""}`
+      );
+      try {
+        const result = await startCustomerPasswordReset(email, appUrl);
+        res.json(result);
+      } catch (err) {
+        res.status(400).json({
+          error: err instanceof Error ? err.message : "Unable to process password reset."
+        });
+      }
+    })
+  );
+  app2.post(
+    "/api/customer/reset-password",
+    asyncHandler(async (req, res) => {
+      const b = req.body || {};
+      try {
+        await completeCustomerPasswordReset({
+          resetToken: typeof b.reset_token === "string" ? b.reset_token : void 0,
+          tokenHash: typeof b.token_hash === "string" ? b.token_hash : void 0,
+          accessToken: typeof b.access_token === "string" ? b.access_token : void 0,
+          newPassword: typeof b.new_password === "string" ? b.new_password : "",
+          confirmPassword: typeof b.confirm_password === "string" ? b.confirm_password : ""
+        });
+        res.json({
+          ok: true,
+          message: "Password updated successfully! You can now sign in with your new password."
+        });
+      } catch (err) {
+        res.status(400).json({
+          error: err instanceof Error ? err.message : "Password reset failed."
+        });
+      }
+    })
+  );
+  app2.post("/api/customer/logout", (req, res) => {
+    if (!verifyCookieCsrf(req)) {
+      res.status(403).json({ error: "Cross-site request validation failed." });
+      return;
+    }
+    clearCustomerSessionCookie(req, res);
+    res.json({ ok: true });
+  });
+  app2.get(
+    "/api/customer/me",
+    asyncHandler(async (req, res) => {
+      const state = await getAuthenticatedCustomerState(req);
+      if (!state) {
+        res.json({ authenticated: false, customer: null, subscriber: null });
+        return;
+      }
+      res.json({
+        authenticated: true,
+        customer: state.customer,
+        subscriber: state.subscriber
+      });
+    })
+  );
+  app2.patch(
+    "/api/customer/profile",
+    requireCustomer,
+    asyncHandler(async (req, res) => {
+      const c = req.customer;
+      const b = req.body || {};
+      try {
+        const result = await updateCustomerProfile(c.id, c.email.toLowerCase(), {
+          full_name: typeof b.full_name === "string" ? b.full_name : c.full_name,
+          phone: typeof b.phone === "string" ? b.phone : c.phone,
+          delivery_address: typeof b.delivery_address === "string" ? b.delivery_address : c.delivery_address
+        });
+        res.json({ ok: true, customer: result.customer, subscriber: result.subscriber });
+      } catch (err) {
+        res.status(400).json({
+          error: err instanceof Error ? err.message : "Unable to update profile."
+        });
+      }
+    })
+  );
+  app2.get(
+    "/api/customer/orders",
+    requireCustomer,
+    asyncHandler(async (req, res) => {
+      const orders = await listOrdersForCustomer(req.customer);
+      res.json({ orders });
+    })
+  );
+  app2.post(
+    "/api/customer/newsletter",
+    requireCustomer,
+    asyncHandler(async (req, res) => {
+      const subscribe = Boolean(req.body?.subscribe);
+      try {
+        const subscriber = await updateOwnNewsletterStatus(
+          req.customer,
+          subscribe
+        );
+        res.json({ ok: true, subscriber });
+      } catch (err) {
+        res.status(400).json({
+          error: err instanceof Error ? err.message : "Unable to update subscription."
+        });
+      }
+    })
+  );
+  app2.get(
+    "/api/newsletter/unsubscribe",
+    asyncHandler(async (req, res) => {
+      const token = typeof req.query.token === "string" ? req.query.token : "";
+      try {
+        const result = await unsubscribeByToken(token);
+        res.json(result);
+      } catch (err) {
+        res.status(400).json({
+          error: err instanceof Error ? err.message : "Unsubscribe failed."
+        });
+      }
+    })
+  );
+  app2.post(
+    "/api/newsletter/unsubscribe",
+    asyncHandler(async (req, res) => {
+      const token = typeof req.body?.token === "string" ? req.body.token : "";
+      try {
+        const result = await unsubscribeByToken(token);
+        res.json(result);
+      } catch (err) {
+        res.status(400).json({
+          error: err instanceof Error ? err.message : "Unsubscribe failed."
+        });
+      }
     })
   );
   app2.get(

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnnouncementBar } from './components/AnnouncementBar.tsx';
 import { CartDrawer } from './components/CartDrawer.tsx';
 import { CheckoutView } from './components/CheckoutView.tsx';
+import { CustomerAuthAndAccountView } from './components/CustomerAuthAndAccountView.tsx';
 import { Footer } from './components/Footer.tsx';
 import { Header, type ActiveView } from './components/Header.tsx';
 import { HeroAndCategories } from './components/HeroAndCategories.tsx';
@@ -11,6 +12,7 @@ import { ProductGrid } from './components/ProductGrid.tsx';
 import { PromoBanner } from './components/PromoBanner.tsx';
 import { PromoVideoSection } from './components/PromoVideoSection.tsx';
 import { TrackOrderView } from './components/TrackOrderView.tsx';
+import { UnsubscribeView } from './components/UnsubscribeView.tsx';
 import { AdminAuthView } from './components/admin/AdminAuthView.tsx';
 import { AdminDashboard } from './components/admin/AdminDashboard.tsx';
 import { DailyNewsView } from './components/features/DailyNewsView.tsx';
@@ -29,8 +31,10 @@ import { isSafeHttpOrLocalUrl } from './lib/format.ts';
 import type {
   CartItem,
   CommunityFeatureFlags,
+  NewsletterSubscriber,
   Product,
   PublicAnalyticsSummary,
+  RegisteredCustomer,
   StorefrontPayload,
 } from './types.ts';
 
@@ -55,7 +59,22 @@ export default function App() {
   const [activeView, setActiveView] = useState<ActiveView>(() => {
     if (typeof window === 'undefined') return 'home';
     const params = new URLSearchParams(window.location.search);
+    const hashRaw = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : '';
+    const hashParams = new URLSearchParams(hashRaw);
     const v = params.get('view');
+    if (v === 'unsubscribe' && params.get('token')) {
+      return 'unsubscribe';
+    }
+    if (
+      params.get('verify_token') ||
+      params.get('reset_token') ||
+      params.get('token_hash') ||
+      params.get('code') ||
+      hashParams.get('access_token') ||
+      hashParams.get('token_hash')
+    ) {
+      return 'account';
+    }
     if (
       v === 'gaming' ||
       v === 'prayer' ||
@@ -65,11 +84,27 @@ export default function App() {
       v === 'news' ||
       v === 'track' ||
       v === 'checkout' ||
+      v === 'account' ||
+      v === 'unsubscribe' ||
       v === 'admin'
     ) {
       return v;
     }
     return 'home';
+  });
+  const [initialAuthMode] = useState<'login' | 'signup'>(() => {
+    if (typeof window === 'undefined') return 'login';
+    const modeParam = new URLSearchParams(window.location.search).get('mode');
+    return modeParam === 'signup' ? 'signup' : 'login';
+  });
+  const [unsubscribeToken] = useState<string>(() => {
+    if (typeof window === 'undefined') return '';
+    return new URLSearchParams(window.location.search).get('token') || '';
+  });
+  const [deepLinkProductId, setDeepLinkProductId] = useState<number | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const raw = Number(new URLSearchParams(window.location.search).get('product'));
+    return Number.isInteger(raw) && raw > 0 ? raw : null;
   });
   const [initialGameId, setInitialGameId] = useState<string | null>(() => {
     if (typeof window === 'undefined') return null;
@@ -110,6 +145,11 @@ export default function App() {
   // In-memory Admin Session (never stored in localStorage/sessionStorage)
   const [adminToken, setAdminToken] = useState<string>('');
   const [adminEmail, setAdminEmail] = useState<string>('');
+
+  // Public Customer Session (backed by HttpOnly cookie on /api/customer/me)
+  const [customer, setCustomer] = useState<RegisteredCustomer | null>(null);
+  const [customerSubscriber, setCustomerSubscriber] =
+    useState<NewsletterSubscriber | null>(null);
 
   // Real-Time Visitor & Game Analytics State
   const [analyticsSummary, setAnalyticsSummary] =
@@ -317,10 +357,45 @@ export default function App() {
     }
   }, []);
 
+  const fetchCustomerSession = useCallback(async () => {
+    try {
+      const res = await fetch('/api/customer/me', {
+        credentials: 'include',
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        authenticated?: boolean;
+        customer?: RegisteredCustomer | null;
+        subscriber?: NewsletterSubscriber | null;
+      };
+      if (data.authenticated && data.customer) {
+        setCustomer(data.customer);
+        setCustomerSubscriber(data.subscriber || null);
+      } else {
+        setCustomer(null);
+        setCustomerSubscriber(null);
+      }
+    } catch {
+      // ignore transient network errors
+    }
+  }, []);
+
   useEffect(() => {
     fetchStorefront();
     fetchFeatureFlags();
-  }, [fetchStorefront, fetchFeatureFlags]);
+    fetchCustomerSession();
+  }, [fetchStorefront, fetchFeatureFlags, fetchCustomerSession]);
+
+  // Open ?product=<id> deep links (e.g. from Product Launch Notification emails)
+  useEffect(() => {
+    if (!storefront || deepLinkProductId === null) return;
+    const matched = storefront.products.find((p) => p.id === deepLinkProductId);
+    if (matched) {
+      setSelectedProductId(matched.id);
+      setActiveView('product');
+    }
+    setDeepLinkProductId(null);
+  }, [storefront, deepLinkProductId]);
 
   // Sync cart items with latest product stock/price when storefront reloads
   useEffect(() => {
@@ -369,6 +444,22 @@ export default function App() {
   const handleAdminLogout = useCallback(() => {
     setAdminToken('');
     setAdminEmail('');
+  }, []);
+
+  const handleCustomerLogout = useCallback(async () => {
+    try {
+      await fetch('/api/customer/logout', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+      });
+    } catch {
+      // ignore network error while clearing UI session
+    }
+    setCustomer(null);
+    setCustomerSubscriber(null);
   }, []);
 
   const handleTokenRotated = useCallback((nextToken: string) => {
@@ -591,6 +682,7 @@ export default function App() {
         cartCount={cartCount}
         onOpenCart={() => setCartOpen(true)}
         isAdminLoggedIn={Boolean(adminToken)}
+        customer={customer}
       />
 
       <div className="flex-1">
@@ -657,6 +749,7 @@ export default function App() {
           <CheckoutView
             items={cart}
             settings={storefront.settings}
+            customer={customer}
             onUpdateQuantity={handleUpdateCartQuantity}
             onRemoveItem={handleRemoveCartItem}
             onBackToShop={() => handleNavigate('home', 'featured-products')}
@@ -676,6 +769,41 @@ export default function App() {
             settings={storefront.settings}
             initialOrderCode={trackPrefill.orderCode}
             initialPhone={trackPrefill.phone}
+          />
+        ) : null}
+
+        {activeView === 'account' ? (
+          <CustomerAuthAndAccountView
+            customer={customer}
+            subscriber={customerSubscriber}
+            settings={storefront.settings}
+            initialMode={initialAuthMode}
+            onAuthSuccess={(nextCustomer, nextSubscriber) => {
+              setCustomer(nextCustomer);
+              setCustomerSubscriber(nextSubscriber);
+            }}
+            onProfileUpdated={(nextCustomer, nextSubscriber) => {
+              setCustomer(nextCustomer);
+              setCustomerSubscriber(nextSubscriber);
+            }}
+            onLogout={handleCustomerLogout}
+            onBackToStore={() => handleNavigate('home', 'featured-products')}
+            onTrackOrder={(orderCode, phone) => {
+              setTrackPrefill({ orderCode, phone });
+              handleNavigate('track');
+            }}
+          />
+        ) : null}
+
+        {activeView === 'unsubscribe' ? (
+          <UnsubscribeView
+            token={unsubscribeToken}
+            settings={storefront.settings}
+            onBackToStore={() => handleNavigate('home', 'featured-products')}
+            onOpenAccount={() => handleNavigate('account')}
+            onUnsubscribed={() => {
+              fetchCustomerSession();
+            }}
           />
         ) : null}
 

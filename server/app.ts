@@ -12,9 +12,24 @@ import multer from 'multer';
 import path from 'path';
 import { GAMING_ZONE_GAMES, ORDER_STATUSES, type OrderStatus } from '../src/types.ts';
 import * as communityStore from './communityStore.ts';
+import * as customerStore from './customerStore.ts';
+import type { CustomerAuthRequest } from './customerStore.ts';
 import * as dataStore from './dataStore.ts';
 import type { AuthenticatedRequest } from './dataStore.ts';
 import { normalizePhone, UPLOADS_DIR } from './db.ts';
+import { resolveAppUrl } from './emailService.ts';
+import {
+  OAUTH_STATE_COOKIE_NAME,
+  clearOAuthStateCookie,
+  consumeOAuthState,
+  createOAuthState,
+  getOAuthProviderStatus,
+  getOAuthRedirectUri,
+  parseCookieValue,
+  renderOAuthCallbackHtml,
+  setOAuthStateCookie,
+  type OAuthProvider,
+} from './oauthHelpers.ts';
 
 const analyticsEvents = new EventEmitter();
 analyticsEvents.setMaxListeners(100);
@@ -440,6 +455,11 @@ export function createApp(): express.Express {
           freeDeliveryThreshold: settings.free_delivery_threshold,
         });
 
+        const signedInCustomer = await customerStore.getAuthenticatedCustomerState(req);
+        if (signedInCustomer?.customer) {
+          await customerStore.linkOrderToCustomer(order.id, signedInCustomer.customer);
+        }
+
         const whatsappRaw = await dataStore.getWhatsAppNumber();
         const whatsappDigits = whatsappRaw.replace(/[^\d]/g, '');
 
@@ -833,6 +853,7 @@ export function createApp(): express.Express {
         orders,
         customers,
         analyticsSummary,
+        customerRegistry,
       ] = await Promise.all([
         dataStore.getAdminStats(),
         dataStore.getAdminSettings(),
@@ -843,6 +864,7 @@ export function createApp(): express.Express {
         dataStore.listAllOrders(),
         dataStore.listCustomers(),
         dataStore.getPublicAnalyticsSummary(),
+        customerStore.getAdminRegisteredCustomersAndSubscribers(),
       ]);
 
       const persistence = await dataStore.getPersistenceInfo(true);
@@ -856,6 +878,11 @@ export function createApp(): express.Express {
         orders,
         customers,
         analyticsSummary,
+        registeredCustomers: customerRegistry.registeredCustomers,
+        newsletterSubscribers: customerRegistry.newsletterSubscribers,
+        emailLogs: customerRegistry.emailLogs,
+        emailService: customerRegistry.emailService,
+        customerSchemaTablesReady: customerRegistry.customerSchemaTablesReady,
         persistenceMode: persistence.persistenceMode,
         storageProvider: persistence.storageProvider,
         schemaPending: persistence.schemaPending,
@@ -1247,7 +1274,18 @@ export function createApp(): express.Express {
         is_active: isActive,
       });
 
-      res.status(201).json(result);
+      const createdProduct = result.products
+        .filter((p) => p.name === name)
+        .sort((a, b) => b.id - a.id)[0];
+      const appUrl = resolveAppUrl(
+        req.headers.origin ||
+          `${req.protocol}://${req.headers['x-forwarded-host'] || req.headers.host || ''}`
+      );
+      const emailNotification = createdProduct
+        ? await customerStore.notifySubscribersOnProductPublish(createdProduct, appUrl)
+        : null;
+
+      res.status(201).json({ ...result, emailNotification });
     })
   );
 
@@ -1327,7 +1365,16 @@ export function createApp(): express.Express {
         is_active: isActive,
       });
 
-      res.json(result);
+      const updatedProduct = result.products.find((p) => p.id === id);
+      const appUrl = resolveAppUrl(
+        req.headers.origin ||
+          `${req.protocol}://${req.headers['x-forwarded-host'] || req.headers.host || ''}`
+      );
+      const emailNotification = updatedProduct
+        ? await customerStore.notifySubscribersOnProductPublish(updatedProduct, appUrl)
+        : null;
+
+      res.json({ ...result, emailNotification });
     })
   );
 
@@ -1394,6 +1441,589 @@ export function createApp(): express.Express {
     asyncHandler(async (_req, res) => {
       const customers = await dataStore.listCustomers();
       res.json({ customers });
+    })
+  );
+
+  app.get(
+    '/api/admin/registered-customers',
+    dataStore.requireAdmin,
+    asyncHandler(async (_req, res) => {
+      const registry = await customerStore.getAdminRegisteredCustomersAndSubscribers();
+      res.json(registry);
+    })
+  );
+
+  app.get(
+    '/api/admin/registered-customers/:id/orders',
+    dataStore.requireAdmin,
+    asyncHandler(async (req, res) => {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        res.status(400).json({ error: 'Invalid customer ID.' });
+        return;
+      }
+      try {
+        const result = await customerStore.getAdminRegisteredCustomerOrders(id);
+        res.json(result);
+      } catch (err) {
+        res.status(404).json({
+          error: err instanceof Error ? err.message : 'Customer not found.',
+        });
+      }
+    })
+  );
+
+  // ================= PUBLIC CUSTOMER AUTHENTICATION & AUTOMATIC NEWSLETTER =================
+
+  app.post(
+    '/api/customer/signup',
+    asyncHandler(async (req, res) => {
+      const b = req.body || {};
+      const appUrl = resolveAppUrl(
+        req.headers.origin ||
+          `${req.protocol}://${req.headers['x-forwarded-host'] || req.headers.host || ''}`
+      );
+      try {
+        const result = await customerStore.registerPublicCustomer({
+          fullName: typeof b.full_name === 'string' ? b.full_name : '',
+          email: typeof b.email === 'string' ? b.email : '',
+          password: typeof b.password === 'string' ? b.password : '',
+          confirmPassword: typeof b.confirm_password === 'string' ? b.confirm_password : '',
+          appUrl,
+        });
+        customerStore.setCustomerSessionCookie(req, res, result.customer);
+        res.status(201).json({ ok: true, ...result });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Registration failed.';
+        const statusCode = /already exists/i.test(msg) ? 409 : 400;
+        res.status(statusCode).json({ error: msg });
+      }
+    })
+  );
+
+  // ================= OFFICIAL GOOGLE & FACEBOOK OAUTH FOR CUSTOMERS =================
+
+  app.get('/api/customer/oauth/providers', (_req, res) => {
+    res.json(getOAuthProviderStatus());
+  });
+
+  app.get('/api/customer/oauth/:provider/url', (req, res) => {
+    const rawProvider = String(req.params.provider || '').toLowerCase();
+    if (rawProvider !== 'google' && rawProvider !== 'facebook') {
+      res.status(404).json({ error: 'Unsupported social login provider.' });
+      return;
+    }
+    const provider: OAuthProvider = rawProvider;
+    const status = getOAuthProviderStatus();
+    if (!status[provider].configured) {
+      const secretNames =
+        provider === 'google'
+          ? 'GOOGLE_CLIENT_ID ও GOOGLE_CLIENT_SECRET'
+          : 'FACEBOOK_CLIENT_ID ও FACEBOOK_CLIENT_SECRET';
+      res.status(503).json({
+        error: `${provider === 'google' ? 'Google' : 'Facebook'} OAuth এখনো সেটআপ করা হয়নি। Settings > Secrets-এ ${secretNames} যোগ করুন।`,
+      });
+      return;
+    }
+
+    const { state, nonce } = createOAuthState(provider);
+    setOAuthStateCookie(req, res, nonce, provider);
+    const redirectUri = getOAuthRedirectUri(provider);
+
+    if (provider === 'google') {
+      const params = new URLSearchParams({
+        client_id: process.env['GOOGLE_CLIENT_ID']!.trim(),
+        redirect_uri: redirectUri,
+        response_type: 'code',
+        scope: 'openid email profile',
+        state,
+        prompt: 'select_account',
+      });
+      res.json({ url: `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}` });
+      return;
+    }
+
+    const params = new URLSearchParams({
+      client_id: process.env['FACEBOOK_CLIENT_ID']!.trim(),
+      redirect_uri: redirectUri,
+      response_type: 'code',
+      scope: 'email,public_profile',
+      state,
+    });
+    res.json({ url: `https://www.facebook.com/v20.0/dialog/oauth?${params.toString()}` });
+  });
+
+  app.get(
+    ['/auth/google/callback', '/auth/google/callback/'],
+    asyncHandler(async (req, res) => {
+      const code = typeof req.query.code === 'string' ? req.query.code : '';
+      const state = typeof req.query.state === 'string' ? req.query.state : '';
+      const oauthError = typeof req.query.error === 'string' ? req.query.error : '';
+      const stateNonce = parseCookieValue(req.headers.cookie, OAUTH_STATE_COOKIE_NAME);
+
+      clearOAuthStateCookie(req, res, 'google');
+
+      if (oauthError) {
+        res
+          .status(400)
+          .type('html')
+          .send(renderOAuthCallbackHtml(false, 'google', `Google sign in cancelled: ${oauthError}`));
+        return;
+      }
+      if (!consumeOAuthState(state, stateNonce, 'google')) {
+        res
+          .status(400)
+          .type('html')
+          .send(
+            renderOAuthCallbackHtml(
+              false,
+              'google',
+              'Security state validation failed or expired. Please try signing in again.'
+            )
+          );
+        return;
+      }
+      if (!code) {
+        res
+          .status(400)
+          .type('html')
+          .send(renderOAuthCallbackHtml(false, 'google', 'Missing Google authorization code.'));
+        return;
+      }
+
+      const clientId = process.env['GOOGLE_CLIENT_ID']?.trim();
+      const clientSecret = process.env['GOOGLE_CLIENT_SECRET']?.trim();
+      if (!clientId || !clientSecret) {
+        res
+          .status(500)
+          .type('html')
+          .send(renderOAuthCallbackHtml(false, 'google', 'Google OAuth credentials are not configured on the server.'));
+        return;
+      }
+
+      try {
+        const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({
+            code,
+            client_id: clientId,
+            client_secret: clientSecret,
+            redirect_uri: getOAuthRedirectUri('google'),
+            grant_type: 'authorization_code',
+          }).toString(),
+        });
+
+        const tokenJson = (await tokenRes.json()) as {
+          access_token?: string;
+          error?: string;
+          error_description?: string;
+        };
+        if (!tokenRes.ok || !tokenJson.access_token) {
+          res
+            .status(400)
+            .type('html')
+            .send(
+              renderOAuthCallbackHtml(
+                false,
+                'google',
+                tokenJson.error_description || tokenJson.error || 'Failed to exchange Google authorization code.'
+              )
+            );
+          return;
+        }
+
+        const profileRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+          headers: { Authorization: `Bearer ${tokenJson.access_token}` },
+        });
+        const profile = (await profileRes.json()) as {
+          sub?: string;
+          email?: string;
+          email_verified?: boolean;
+          name?: string;
+        };
+        if (!profileRes.ok || !profile.email || profile.email_verified === false) {
+          res
+            .status(400)
+            .type('html')
+            .send(
+              renderOAuthCallbackHtml(
+                false,
+                'google',
+                'Google did not return a verified email address for this account.'
+              )
+            );
+          return;
+        }
+
+        const result = await customerStore.loginOrCreateOAuthCustomer({
+          provider: 'google',
+          providerUserId: String(profile.sub || profile.email),
+          email: profile.email,
+          fullName: String(profile.name || profile.email.split('@')[0]),
+          emailVerified: true,
+        });
+
+        customerStore.setCustomerSessionCookie(req, res, result.customer);
+        res.status(200).type('html').send(renderOAuthCallbackHtml(true, 'google'));
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : 'Unexpected error during Google authentication.';
+        const status = (err as { status?: number })?.status === 403 ? 403 : 500;
+        res.status(status).type('html').send(renderOAuthCallbackHtml(false, 'google', message));
+      }
+    })
+  );
+
+  app.get(
+    ['/auth/facebook/callback', '/auth/facebook/callback/'],
+    asyncHandler(async (req, res) => {
+      const code = typeof req.query.code === 'string' ? req.query.code : '';
+      const state = typeof req.query.state === 'string' ? req.query.state : '';
+      const oauthError = typeof req.query.error === 'string' ? req.query.error : '';
+      const stateNonce = parseCookieValue(req.headers.cookie, OAUTH_STATE_COOKIE_NAME);
+
+      clearOAuthStateCookie(req, res, 'facebook');
+
+      if (oauthError) {
+        res
+          .status(400)
+          .type('html')
+          .send(renderOAuthCallbackHtml(false, 'facebook', `Facebook sign in cancelled: ${oauthError}`));
+        return;
+      }
+      if (!consumeOAuthState(state, stateNonce, 'facebook')) {
+        res
+          .status(400)
+          .type('html')
+          .send(
+            renderOAuthCallbackHtml(
+              false,
+              'facebook',
+              'Security state validation failed or expired. Please try signing in again.'
+            )
+          );
+        return;
+      }
+      if (!code) {
+        res
+          .status(400)
+          .type('html')
+          .send(renderOAuthCallbackHtml(false, 'facebook', 'Missing Facebook authorization code.'));
+        return;
+      }
+
+      const clientId = process.env['FACEBOOK_CLIENT_ID']?.trim();
+      const clientSecret = process.env['FACEBOOK_CLIENT_SECRET']?.trim();
+      if (!clientId || !clientSecret) {
+        res
+          .status(500)
+          .type('html')
+          .send(renderOAuthCallbackHtml(false, 'facebook', 'Facebook OAuth credentials are not configured on the server.'));
+        return;
+      }
+
+      try {
+        const tokenParams = new URLSearchParams({
+          client_id: clientId,
+          client_secret: clientSecret,
+          redirect_uri: getOAuthRedirectUri('facebook'),
+          code,
+        });
+        const tokenRes = await fetch(
+          `https://graph.facebook.com/v20.0/oauth/access_token?${tokenParams.toString()}`
+        );
+        const tokenJson = (await tokenRes.json()) as {
+          access_token?: string;
+          error?: { message?: string };
+        };
+        if (!tokenRes.ok || !tokenJson.access_token) {
+          res
+            .status(400)
+            .type('html')
+            .send(
+              renderOAuthCallbackHtml(
+                false,
+                'facebook',
+                tokenJson.error?.message || 'Failed to exchange Facebook authorization code.'
+              )
+            );
+          return;
+        }
+
+        const profileParams = new URLSearchParams({
+          fields: 'id,name,email',
+          access_token: tokenJson.access_token,
+        });
+        const profileRes = await fetch(
+          `https://graph.facebook.com/v20.0/me?${profileParams.toString()}`
+        );
+        const profile = (await profileRes.json()) as {
+          id?: string;
+          name?: string;
+          email?: string;
+          error?: { message?: string };
+        };
+        if (!profileRes.ok || !profile.id) {
+          res
+            .status(400)
+            .type('html')
+            .send(
+              renderOAuthCallbackHtml(
+                false,
+                'facebook',
+                profile.error?.message || 'Could not retrieve Facebook user profile.'
+              )
+            );
+          return;
+        }
+        if (!profile.email) {
+          res
+            .status(400)
+            .type('html')
+            .send(
+              renderOAuthCallbackHtml(
+                false,
+                'facebook',
+                'Facebook did not provide an email address. Please grant email permission or sign up with Email & Password.'
+              )
+            );
+          return;
+        }
+
+        const result = await customerStore.loginOrCreateOAuthCustomer({
+          provider: 'facebook',
+          providerUserId: String(profile.id),
+          email: profile.email,
+          fullName: String(profile.name || profile.email.split('@')[0]),
+          emailVerified: true,
+        });
+
+        customerStore.setCustomerSessionCookie(req, res, result.customer);
+        res.status(200).type('html').send(renderOAuthCallbackHtml(true, 'facebook'));
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : 'Unexpected error during Facebook authentication.';
+        const status = (err as { status?: number })?.status === 403 ? 403 : 500;
+        res.status(status).type('html').send(renderOAuthCallbackHtml(false, 'facebook', message));
+      }
+    })
+  );
+
+  app.post(
+    '/api/customer/resend-verification',
+    asyncHandler(async (req, res) => {
+      const email = typeof req.body?.email === 'string' ? req.body.email : '';
+      const appUrl = resolveAppUrl(
+        req.headers.origin ||
+          `${req.protocol}://${req.headers['x-forwarded-host'] || req.headers.host || ''}`
+      );
+      try {
+        const result = await customerStore.resendCustomerVerification(email, appUrl);
+        res.json(result);
+      } catch (err) {
+        res.status(400).json({
+          error: err instanceof Error ? err.message : 'Could not resend verification email.',
+        });
+      }
+    })
+  );
+
+  app.post(
+    '/api/customer/verify-email',
+    asyncHandler(async (req, res) => {
+      const b = req.body || {};
+      try {
+        const result = await customerStore.verifyCustomerEmail({
+          verifyToken: typeof b.verify_token === 'string' ? b.verify_token : undefined,
+          tokenHash: typeof b.token_hash === 'string' ? b.token_hash : undefined,
+          type: typeof b.type === 'string' ? b.type : undefined,
+          accessToken: typeof b.access_token === 'string' ? b.access_token : undefined,
+          code: typeof b.code === 'string' ? b.code : undefined,
+        });
+        customerStore.setCustomerSessionCookie(req, res, result.customer);
+        res.json({
+          ok: true,
+          customer: result.customer,
+          subscriber: result.subscriber,
+          message:
+            'Email verified successfully! Your customer account is now active and you are subscribed to product & offer updates.',
+        });
+      } catch (err) {
+        res.status(400).json({
+          error: err instanceof Error ? err.message : 'Email verification failed.',
+        });
+      }
+    })
+  );
+
+  app.post(
+    '/api/customer/login',
+    asyncHandler(async (req, res) => {
+      const email = typeof req.body?.email === 'string' ? req.body.email : '';
+      const password = typeof req.body?.password === 'string' ? req.body.password : '';
+      try {
+        const result = await customerStore.loginCustomer({ email, password });
+        customerStore.setCustomerSessionCookie(req, res, result.customer);
+        res.json({ ok: true, customer: result.customer, subscriber: result.subscriber });
+      } catch (err) {
+        const typed = err as Error & { status?: number; code?: string };
+        const statusCode = typed.status || 401;
+        res.status(statusCode).json({
+          error: typed.message || 'Sign in failed.',
+          code: typed.code || '',
+        });
+      }
+    })
+  );
+
+  app.post(
+    '/api/customer/forgot-password',
+    asyncHandler(async (req, res) => {
+      const email = typeof req.body?.email === 'string' ? req.body.email : '';
+      const appUrl = resolveAppUrl(
+        req.headers.origin ||
+          `${req.protocol}://${req.headers['x-forwarded-host'] || req.headers.host || ''}`
+      );
+      try {
+        const result = await customerStore.startCustomerPasswordReset(email, appUrl);
+        res.json(result);
+      } catch (err) {
+        res.status(400).json({
+          error: err instanceof Error ? err.message : 'Unable to process password reset.',
+        });
+      }
+    })
+  );
+
+  app.post(
+    '/api/customer/reset-password',
+    asyncHandler(async (req, res) => {
+      const b = req.body || {};
+      try {
+        await customerStore.completeCustomerPasswordReset({
+          resetToken: typeof b.reset_token === 'string' ? b.reset_token : undefined,
+          tokenHash: typeof b.token_hash === 'string' ? b.token_hash : undefined,
+          accessToken: typeof b.access_token === 'string' ? b.access_token : undefined,
+          newPassword: typeof b.new_password === 'string' ? b.new_password : '',
+          confirmPassword: typeof b.confirm_password === 'string' ? b.confirm_password : '',
+        });
+        res.json({
+          ok: true,
+          message: 'Password updated successfully! You can now sign in with your new password.',
+        });
+      } catch (err) {
+        res.status(400).json({
+          error: err instanceof Error ? err.message : 'Password reset failed.',
+        });
+      }
+    })
+  );
+
+  app.post('/api/customer/logout', (req, res) => {
+    if (!customerStore.verifyCookieCsrf(req)) {
+      res.status(403).json({ error: 'Cross-site request validation failed.' });
+      return;
+    }
+    customerStore.clearCustomerSessionCookie(req, res);
+    res.json({ ok: true });
+  });
+
+  app.get(
+    '/api/customer/me',
+    asyncHandler(async (req, res) => {
+      const state = await customerStore.getAuthenticatedCustomerState(req);
+      if (!state) {
+        res.json({ authenticated: false, customer: null, subscriber: null });
+        return;
+      }
+      res.json({
+        authenticated: true,
+        customer: state.customer,
+        subscriber: state.subscriber,
+      });
+    })
+  );
+
+  app.patch(
+    '/api/customer/profile',
+    customerStore.requireCustomer,
+    asyncHandler(async (req: CustomerAuthRequest, res) => {
+      const c = req.customer!;
+      const b = req.body || {};
+      try {
+        const result = await customerStore.updateCustomerProfile(c.id, c.email.toLowerCase(), {
+          full_name: typeof b.full_name === 'string' ? b.full_name : c.full_name,
+          phone: typeof b.phone === 'string' ? b.phone : c.phone,
+          delivery_address:
+            typeof b.delivery_address === 'string' ? b.delivery_address : c.delivery_address,
+        });
+        res.json({ ok: true, customer: result.customer, subscriber: result.subscriber });
+      } catch (err) {
+        res.status(400).json({
+          error: err instanceof Error ? err.message : 'Unable to update profile.',
+        });
+      }
+    })
+  );
+
+  app.get(
+    '/api/customer/orders',
+    customerStore.requireCustomer,
+    asyncHandler(async (req: CustomerAuthRequest, res) => {
+      const orders = await customerStore.listOrdersForCustomer(req.customer!);
+      res.json({ orders });
+    })
+  );
+
+  app.post(
+    '/api/customer/newsletter',
+    customerStore.requireCustomer,
+    asyncHandler(async (req: CustomerAuthRequest, res) => {
+      const subscribe = Boolean(req.body?.subscribe);
+      try {
+        const subscriber = await customerStore.updateOwnNewsletterStatus(
+          req.customer!,
+          subscribe
+        );
+        res.json({ ok: true, subscriber });
+      } catch (err) {
+        res.status(400).json({
+          error: err instanceof Error ? err.message : 'Unable to update subscription.',
+        });
+      }
+    })
+  );
+
+  // ================= PUBLIC ONE-CLICK NEWSLETTER UNSUBSCRIBE =================
+
+  app.get(
+    '/api/newsletter/unsubscribe',
+    asyncHandler(async (req, res) => {
+      const token = typeof req.query.token === 'string' ? req.query.token : '';
+      try {
+        const result = await customerStore.unsubscribeByToken(token);
+        res.json(result);
+      } catch (err) {
+        res.status(400).json({
+          error: err instanceof Error ? err.message : 'Unsubscribe failed.',
+        });
+      }
+    })
+  );
+
+  app.post(
+    '/api/newsletter/unsubscribe',
+    asyncHandler(async (req, res) => {
+      const token = typeof req.body?.token === 'string' ? req.body.token : '';
+      try {
+        const result = await customerStore.unsubscribeByToken(token);
+        res.json(result);
+      } catch (err) {
+        res.status(400).json({
+          error: err instanceof Error ? err.message : 'Unsubscribe failed.',
+        });
+      }
     })
   );
 

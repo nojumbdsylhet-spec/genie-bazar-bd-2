@@ -200,7 +200,67 @@ function initSchema(database: Database.Database): void {
 
     CREATE INDEX IF NOT EXISTS idx_game_plays_game_id ON game_plays(game_id);
     CREATE INDEX IF NOT EXISTS idx_game_plays_played_at ON game_plays(played_at);
+
+    CREATE TABLE IF NOT EXISTS registered_customers (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      auth_user_id TEXT UNIQUE,
+      full_name TEXT NOT NULL,
+      email TEXT NOT NULL UNIQUE,
+      email_normalized TEXT NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL DEFAULT '',
+      phone TEXT NOT NULL DEFAULT '',
+      delivery_address TEXT NOT NULL DEFAULT '',
+      email_verified INTEGER NOT NULL DEFAULT 0,
+      account_status TEXT NOT NULL DEFAULT 'Unverified' CHECK(account_status IN ('Unverified', 'Active', 'Suspended')),
+      verify_token_hash TEXT NOT NULL DEFAULT '',
+      verify_expires_at TEXT,
+      reset_token_hash TEXT NOT NULL DEFAULT '',
+      reset_expires_at TEXT,
+      verified_at TEXT,
+      last_login_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS newsletter_subscribers (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      customer_id INTEGER REFERENCES registered_customers(id) ON DELETE CASCADE,
+      auth_user_id TEXT UNIQUE,
+      email TEXT NOT NULL UNIQUE,
+      email_normalized TEXT NOT NULL UNIQUE,
+      subscriber_name TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'Pending' CHECK(status IN ('Pending', 'Active', 'Unsubscribed')),
+      verification_status INTEGER NOT NULL DEFAULT 0,
+      unsubscribe_token TEXT NOT NULL UNIQUE,
+      subscribed_at TEXT,
+      unsubscribed_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS product_email_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+      subscriber_id INTEGER REFERENCES newsletter_subscribers(id) ON DELETE SET NULL,
+      subscriber_email TEXT NOT NULL,
+      status TEXT NOT NULL CHECK(status IN ('sent', 'failed', 'skipped')),
+      provider TEXT NOT NULL DEFAULT '',
+      error_message TEXT NOT NULL DEFAULT '',
+      sent_at TEXT NOT NULL,
+      UNIQUE(product_id, subscriber_email)
+    );
   `);
+
+  const orderCols = database
+    .prepare("PRAGMA table_info('orders')")
+    .all() as Array<{ name: string }>;
+  const colNames = new Set(orderCols.map((c) => c.name));
+  if (!colNames.has('registered_customer_id')) {
+    database.exec('ALTER TABLE orders ADD COLUMN registered_customer_id INTEGER');
+  }
+  if (!colNames.has('customer_email')) {
+    database.exec("ALTER TABLE orders ADD COLUMN customer_email TEXT NOT NULL DEFAULT ''");
+  }
 }
 
 export let db = new Database(DB_PATH);

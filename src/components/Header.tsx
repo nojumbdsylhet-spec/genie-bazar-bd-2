@@ -13,13 +13,19 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { isSafeHttpOrLocalUrl } from '../lib/format.ts';
-import type { CommunityFeatureFlags, PublicSettings } from '../types.ts';
+import type {
+  CommunityFeatureFlags,
+  PublicSettings,
+  RegisteredCustomer,
+} from '../types.ts';
 
 export type ActiveView =
   | 'home'
   | 'product'
   | 'checkout'
   | 'track'
+  | 'account'
+  | 'unsubscribe'
   | 'gaming'
   | 'prayer'
   | 'quiz'
@@ -39,6 +45,7 @@ interface HeaderProps {
   cartCount: number;
   onOpenCart: () => void;
   isAdminLoggedIn: boolean;
+  customer?: RegisteredCustomer | null;
 }
 
 export function Header({
@@ -52,6 +59,7 @@ export function Header({
   cartCount,
   onOpenCart,
   isAdminLoggedIn,
+  customer,
 }: HeaderProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [logoError, setLogoError] = useState(false);
@@ -142,14 +150,18 @@ export function Header({
 
             <button
               type="button"
-              onClick={() => handleNavClick('admin')}
-              className="inline-flex items-center justify-center gap-1.5 h-9 sm:h-10 px-2 sm:px-3 rounded-lg text-sm font-medium text-[#003B24] hover:bg-[#EAF7E8] hover:text-[#008A2E] transition-colors cursor-pointer"
-              aria-label={isAdminLoggedIn ? 'Open Admin Dashboard' : 'Admin Account'}
-              title={isAdminLoggedIn ? 'Admin Dashboard' : 'Admin Login'}
+              onClick={() => handleNavClick('account')}
+              className={`inline-flex items-center justify-center gap-1.5 h-9 sm:h-10 px-2 sm:px-3 rounded-lg text-sm font-medium transition-colors cursor-pointer ${
+                activeView === 'account'
+                  ? 'bg-[#EAF7E8] text-[#008A2E]'
+                  : 'text-[#003B24] hover:bg-[#EAF7E8] hover:text-[#008A2E]'
+              }`}
+              aria-label={customer ? `My Account (${customer.full_name})` : 'Sign In or Sign Up'}
+              title={customer ? `My Account (${customer.full_name})` : 'Customer Sign In / Sign Up'}
             >
               <User className="w-4 h-4 sm:w-5 sm:h-5" aria-hidden="true" />
-              <span className="hidden lg:inline whitespace-nowrap">
-                {isAdminLoggedIn ? 'Dashboard' : 'Account'}
+              <span className="hidden lg:inline whitespace-nowrap max-w-[130px] truncate">
+                {customer ? customer.full_name.split(' ')[0] || 'My Account' : 'Sign In / Sign Up'}
               </span>
             </button>
 
@@ -398,7 +410,7 @@ export function Header({
                   : 'border-transparent hover:text-[#008A2E]'
               }`}
             >
-              Admin Portal
+              {isAdminLoggedIn ? 'Admin Dashboard' : 'Admin Portal'}
             </button>
           </div>
         </div>
@@ -487,6 +499,13 @@ export function Header({
           ) : null}
           <button
             type="button"
+            onClick={() => handleNavClick('account')}
+            className="w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium text-[#008A2E] hover:bg-[#EAF7E8] cursor-pointer"
+          >
+            {customer ? `My Account (${customer.full_name})` : 'Sign In / Sign Up'}
+          </button>
+          <button
+            type="button"
             onClick={() => handleNavClick('track')}
             className="w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium text-[#003B24] hover:bg-[#EAF7E8] cursor-pointer"
           >
@@ -502,7 +521,7 @@ export function Header({
           <button
             type="button"
             onClick={() => handleNavClick('admin')}
-            className="w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium text-[#008A2E] hover:bg-[#EAF7E8] cursor-pointer"
+            className="w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium text-[#003B24] hover:bg-[#EAF7E8] cursor-pointer"
           >
             {isAdminLoggedIn ? 'Admin Dashboard' : 'Admin Portal'}
           </button>

@@ -369,8 +369,8 @@ export function AdminAuthView({
                 Admin Sign In
               </h1>
             </div>
-            <p className="text-xs text-[#003B24]/70">
-              Sign in with your GENIE BAZAR administrator email and password.
+            <p className="text-xs text-[#003B24]/75">
+              Sign in with your designated GENIE BAZAR administrator email and password. Public admin sign-up is permanently locked.
             </p>
 
             {supabaseMissingServiceRole ? (

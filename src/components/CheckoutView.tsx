@@ -8,18 +8,20 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { formatDateTime, formatPrice } from '../lib/format.ts';
 import type {
   CartItem,
   OrderCreationResponse,
   PublicSettings,
+  RegisteredCustomer,
 } from '../types.ts';
 import { ResilientImage } from './ResilientImage.tsx';
 
 interface CheckoutViewProps {
   items: CartItem[];
   settings: PublicSettings;
+  customer?: RegisteredCustomer | null;
   onUpdateQuantity: (productId: number, qty: number) => void;
   onRemoveItem: (productId: number) => void;
   onBackToShop: () => void;
@@ -30,21 +32,29 @@ interface CheckoutViewProps {
 export function CheckoutView({
   items,
   settings,
+  customer,
   onUpdateQuantity,
   onRemoveItem,
   onBackToShop,
   onOrderCreated,
   onTrackOrder,
 }: CheckoutViewProps) {
-  const [customerName, setCustomerName] = useState('');
-  const [customerPhone, setCustomerPhone] = useState('');
-  const [deliveryAddress, setDeliveryAddress] = useState('');
+  const [customerName, setCustomerName] = useState(customer?.full_name || '');
+  const [customerPhone, setCustomerPhone] = useState(customer?.phone || '');
+  const [deliveryAddress, setDeliveryAddress] = useState(customer?.delivery_address || '');
   const [orderNotes, setOrderNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [confirmation, setConfirmation] = useState<OrderCreationResponse | null>(
     null
   );
+
+  useEffect(() => {
+    if (!customer) return;
+    setCustomerName((prev) => prev || customer.full_name || '');
+    setCustomerPhone((prev) => prev || customer.phone || '');
+    setDeliveryAddress((prev) => prev || customer.delivery_address || '');
+  }, [customer]);
 
   const subtotal = items.reduce(
     (sum, item) => sum + item.product.price * item.quantity,
@@ -64,7 +74,11 @@ export function CheckoutView({
     try {
       const res = await fetch('/api/orders', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
         body: JSON.stringify({
           customer_name: customerName,
           customer_phone: customerPhone,

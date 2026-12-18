@@ -12,9 +12,11 @@ import {
   Loader2,
   Lock,
   LogOut,
+  Mail,
   Megaphone,
   Package,
   Plus,
+  RefreshCw,
   Search,
   Settings,
   Shield,
@@ -36,12 +38,17 @@ import {
   type Category,
   type CommunityFeatureFlags,
   type CustomerSummary,
+  type EmailServiceStatus,
   type HeroSlide,
+  type NewsletterSubscriber,
   type OrderRecord,
   type OrderStatus,
   type Product,
+  type ProductEmailLogEntry,
+  type ProductNotificationSummary,
   type PromoSlide,
   type PublicAnalyticsSummary,
+  type RegisteredCustomer,
   type StorefrontPayload,
 } from '../../types.ts';
 import { ResilientImage } from '../ResilientImage.tsx';
@@ -71,6 +78,7 @@ type AdminTab =
   | 'hero'
   | 'promo'
   | 'customers'
+  | 'newsletter'
   | 'settings'
   | 'security';
 
@@ -104,6 +112,19 @@ export function AdminDashboard({
   const [products, setProducts] = useState<Product[]>([]);
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [customers, setCustomers] = useState<CustomerSummary[]>([]);
+  const [registeredCustomers, setRegisteredCustomers] = useState<RegisteredCustomer[]>([]);
+  const [newsletterSubscribers, setNewsletterSubscribers] = useState<
+    NewsletterSubscriber[]
+  >([]);
+  const [emailLogs, setEmailLogs] = useState<ProductEmailLogEntry[]>([]);
+  const [emailService, setEmailService] = useState<EmailServiceStatus | null>(null);
+  const [customerSchemaTablesReady, setCustomerSchemaTablesReady] = useState(true);
+  const [refreshingRegistry, setRefreshingRegistry] = useState(false);
+  const [selectedRegCustomerOrders, setSelectedRegCustomerOrders] = useState<{
+    customer: RegisteredCustomer;
+    orders: OrderRecord[];
+  } | null>(null);
+  const [loadingCustomerOrders, setLoadingCustomerOrders] = useState(false);
   const [analyticsSummary, setAnalyticsSummary] =
     useState<PublicAnalyticsSummary | null>(null);
   const [analyticsData, setAnalyticsData] =
@@ -182,6 +203,21 @@ export function AdminDashboard({
       setProducts(data.products);
       setOrders(data.orders);
       setCustomers(data.customers);
+      if (Array.isArray(data.registeredCustomers)) {
+        setRegisteredCustomers(data.registeredCustomers);
+      }
+      if (Array.isArray(data.newsletterSubscribers)) {
+        setNewsletterSubscribers(data.newsletterSubscribers);
+      }
+      if (Array.isArray(data.emailLogs)) {
+        setEmailLogs(data.emailLogs);
+      }
+      if (data.emailService) {
+        setEmailService(data.emailService as EmailServiceStatus);
+      }
+      if (typeof data.customerSchemaTablesReady === 'boolean') {
+        setCustomerSchemaTablesReady(data.customerSchemaTablesReady);
+      }
       if (data.analyticsSummary) {
         setAnalyticsSummary(data.analyticsSummary as PublicAnalyticsSummary);
       }
@@ -198,6 +234,55 @@ export function AdminDashboard({
       setLoading(false);
     }
   }, [apiFetch]);
+
+  const loadCustomerRegistry = useCallback(async () => {
+    setRefreshingRegistry(true);
+    try {
+      const data = await apiFetch('/api/admin/registered-customers');
+      if (Array.isArray(data.registeredCustomers)) {
+        setRegisteredCustomers(data.registeredCustomers);
+      }
+      if (Array.isArray(data.newsletterSubscribers)) {
+        setNewsletterSubscribers(data.newsletterSubscribers);
+      }
+      if (Array.isArray(data.emailLogs)) {
+        setEmailLogs(data.emailLogs);
+      }
+      if (data.emailService) {
+        setEmailService(data.emailService as EmailServiceStatus);
+      }
+      if (typeof data.customerSchemaTablesReady === 'boolean') {
+        setCustomerSchemaTablesReady(data.customerSchemaTablesReady);
+      }
+    } catch (err) {
+      showMsg(
+        'err',
+        err instanceof Error ? err.message : 'Failed to refresh customer registry.'
+      );
+    } finally {
+      setRefreshingRegistry(false);
+    }
+  }, [apiFetch, showMsg]);
+
+  const handleInspectCustomerOrders = async (regCustomer: RegisteredCustomer) => {
+    setLoadingCustomerOrders(true);
+    try {
+      const data = await apiFetch(
+        `/api/admin/registered-customers/${regCustomer.id}/orders`
+      );
+      setSelectedRegCustomerOrders({
+        customer: data.customer || regCustomer,
+        orders: Array.isArray(data.orders) ? data.orders : [],
+      });
+    } catch (err) {
+      showMsg(
+        'err',
+        err instanceof Error ? err.message : 'Could not load customer orders.'
+      );
+    } finally {
+      setLoadingCustomerOrders(false);
+    }
+  };
 
   const loadAnalytics = useCallback(
     async (showSpinner = true) => {
@@ -319,7 +404,21 @@ export function AdminDashboard({
       onPatchStorefront?.({
         products: (data.products as Product[]).filter((p) => p.is_active),
       });
-      showMsg('ok', isEdit ? 'Product updated.' : 'Product created.');
+      const notif = data.emailNotification as ProductNotificationSummary | undefined;
+      if (notif && notif.sent > 0) {
+        showMsg(
+          'ok',
+          `${isEdit ? 'Product updated' : 'Product created'}. Launch email sent to ${notif.sent} subscriber(s).`
+        );
+        loadCustomerRegistry();
+      } else if (notif && notif.attempted > 0 && !notif.providerConfigured) {
+        showMsg(
+          'ok',
+          `${isEdit ? 'Product updated' : 'Product created'}. Configure RESEND_API_KEY or BREVO_API_KEY to send automatic product emails.`
+        );
+      } else {
+        showMsg('ok', isEdit ? 'Product updated.' : 'Product created.');
+      }
     } catch (err) {
       showMsg('err', err instanceof Error ? err.message : 'Failed to save product.');
     } finally {
@@ -646,6 +745,7 @@ export function AdminDashboard({
     { id: 'hero', label: 'Hero Slider', icon: ImageIcon },
     { id: 'promo', label: 'Promo Banner', icon: Megaphone },
     { id: 'customers', label: 'Customers', icon: Users },
+    { id: 'newsletter', label: 'Newsletter', icon: Mail },
     { id: 'settings', label: 'Site & WhatsApp', icon: Settings },
     { id: 'security', label: 'Security', icon: Shield },
   ];
@@ -1551,46 +1651,390 @@ export function AdminDashboard({
 
           {/* CUSTOMERS TAB */}
           {!loading && tab === 'customers' ? (
-            <div className="bg-white border border-[#003B24]/12 rounded-xl p-6 space-y-4">
-              <h1 className="font-display text-xl font-bold text-[#003B24]">
-                Customers
-              </h1>
-              {customers.length === 0 ? (
-                <p className="text-sm text-[#003B24]/65 py-8 text-center">
-                  Customer records appear here automatically after checkout orders.
-                </p>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm text-left">
-                    <thead>
-                      <tr className="border-b border-[#003B24]/10 text-xs text-[#003B24]/60">
-                        <th className="py-2.5 pr-4">Customer Name</th>
-                        <th className="py-2.5 pr-4">Phone</th>
-                        <th className="py-2.5 pr-4">Latest Address</th>
-                        <th className="py-2.5 pr-4 text-right">Orders</th>
-                        <th className="py-2.5 text-right">Total Spent</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#003B24]/10">
-                      {customers.map((c) => (
-                        <tr key={c.customer_phone}>
-                          <td className="py-3 pr-4 font-medium">{c.customer_name}</td>
-                          <td className="py-3 pr-4 font-mono-num">{c.customer_phone}</td>
-                          <td className="py-3 pr-4 text-xs text-[#003B24]/75">
-                            {c.delivery_address}
-                          </td>
-                          <td className="py-3 pr-4 text-right font-mono-num">
-                            {c.order_count}
-                          </td>
-                          <td className="py-3 text-right font-mono-num font-semibold">
-                            {formatPrice(c.total_spent, currency)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+            <div className="space-y-6">
+              {/* Registered Customers Section */}
+              <div className="bg-white border border-[#003B24]/12 rounded-xl p-6 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h1 className="font-display text-xl font-bold text-[#003B24]">
+                      Registered Customers
+                    </h1>
+                    <p className="text-xs text-[#003B24]/65 mt-0.5">
+                      Public customer accounts registered on {settings?.site_name || 'GENIE BAZAR'} with email verification and linked order history.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={loadCustomerRegistry}
+                    disabled={refreshingRegistry}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#EAF7E8] text-[#003B24] text-xs font-semibold hover:bg-[#d5efd1] cursor-pointer disabled:opacity-60 self-start sm:self-auto"
+                  >
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 ${refreshingRegistry ? 'animate-spin' : ''}`}
+                      aria-hidden="true"
+                    />
+                    <span>Refresh</span>
+                  </button>
                 </div>
-              )}
+
+                {registeredCustomers.length === 0 ? (
+                  <p className="text-sm text-[#003B24]/65 py-8 text-center">
+                    No registered customer accounts yet. Public visitors can sign up from the header Sign In / Sign Up button.
+                  </p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm text-left">
+                      <thead>
+                        <tr className="border-b border-[#003B24]/10 text-xs text-[#003B24]/60">
+                          <th className="py-2.5 pr-4">Customer Name</th>
+                          <th className="py-2.5 pr-4">Email Address</th>
+                          <th className="py-2.5 pr-4">Registration Date</th>
+                          <th className="py-2.5 pr-4">Verification</th>
+                          <th className="py-2.5 pr-4">Account Status</th>
+                          <th className="py-2.5 pr-4 text-right">Orders</th>
+                          <th className="py-2.5 text-right">Order History</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#003B24]/10">
+                        {registeredCustomers.map((rc) => (
+                          <tr key={rc.id} className="hover:bg-[#EAF7E8]/30">
+                            <td className="py-3 pr-4">
+                              <div className="font-medium text-[#003B24]">{rc.full_name}</div>
+                              {rc.phone ? (
+                                <div className="text-xs font-mono-num text-[#003B24]/65">
+                                  {rc.phone}
+                                </div>
+                              ) : null}
+                            </td>
+                            <td className="py-3 pr-4 text-xs font-mono-num text-[#003B24]">
+                              {rc.email}
+                            </td>
+                            <td className="py-3 pr-4 text-xs font-mono-num text-[#003B24]/70">
+                              {formatDateTime(rc.created_at)}
+                            </td>
+                            <td className="py-3 pr-4">
+                              <span
+                                className={`inline-flex px-2.5 py-0.5 rounded text-xs font-semibold ${
+                                  rc.email_verified
+                                    ? 'bg-[#EAF7E8] text-[#008A2E]'
+                                    : 'bg-amber-100 text-amber-900'
+                                }`}
+                              >
+                                {rc.email_verified ? 'Verified' : 'Unverified'}
+                              </span>
+                            </td>
+                            <td className="py-3 pr-4">
+                              <span
+                                className={`inline-flex px-2.5 py-0.5 rounded text-xs font-semibold ${
+                                  rc.account_status === 'Active'
+                                    ? 'bg-emerald-100 text-emerald-900'
+                                    : rc.account_status === 'Suspended'
+                                    ? 'bg-red-100 text-red-800'
+                                    : 'bg-amber-100 text-amber-900'
+                                }`}
+                              >
+                                {rc.account_status}
+                              </span>
+                            </td>
+                            <td className="py-3 pr-4 text-right font-mono-num">
+                              <div className="font-semibold">{rc.order_count ?? 0}</div>
+                              {typeof rc.total_spent === 'number' && rc.total_spent > 0 ? (
+                                <div className="text-[11px] text-[#003B24]/65">
+                                  {formatPrice(rc.total_spent, currency)}
+                                </div>
+                              ) : null}
+                            </td>
+                            <td className="py-3 text-right">
+                              <button
+                                type="button"
+                                disabled={loadingCustomerOrders}
+                                onClick={() => handleInspectCustomerOrders(rc)}
+                                className="px-3 py-1.5 rounded-lg bg-[#EAF7E8] text-[#003B24] text-xs font-semibold hover:bg-[#d5efd1] cursor-pointer disabled:opacity-60"
+                              >
+                                View Orders
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              {/* Guest Checkout Phone Directory (Preserved) */}
+              <div className="bg-white border border-[#003B24]/12 rounded-xl p-6 space-y-4">
+                <h2 className="font-display text-lg font-bold text-[#003B24]">
+                  Checkout Phone Directory
+                </h2>
+                {customers.length === 0 ? (
+                  <p className="text-sm text-[#003B24]/65 py-6 text-center">
+                    Guest and checkout customer summaries appear here automatically after orders.
+                  </p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm text-left">
+                      <thead>
+                        <tr className="border-b border-[#003B24]/10 text-xs text-[#003B24]/60">
+                          <th className="py-2.5 pr-4">Customer Name</th>
+                          <th className="py-2.5 pr-4">Phone</th>
+                          <th className="py-2.5 pr-4">Latest Address</th>
+                          <th className="py-2.5 pr-4 text-right">Orders</th>
+                          <th className="py-2.5 text-right">Total Spent</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#003B24]/10">
+                        {customers.map((c) => (
+                          <tr key={c.customer_phone}>
+                            <td className="py-3 pr-4 font-medium">{c.customer_name}</td>
+                            <td className="py-3 pr-4 font-mono-num">{c.customer_phone}</td>
+                            <td className="py-3 pr-4 text-xs text-[#003B24]/75">
+                              {c.delivery_address}
+                            </td>
+                            <td className="py-3 pr-4 text-right font-mono-num">
+                              {c.order_count}
+                            </td>
+                            <td className="py-3 text-right font-mono-num font-semibold">
+                              {formatPrice(c.total_spent, currency)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : null}
+
+          {/* NEWSLETTER SUBSCRIBERS TAB */}
+          {!loading && tab === 'newsletter' ? (
+            <div className="space-y-6">
+              {/* Email Provider & Schema Status */}
+              <div
+                className={`p-4 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                  emailService?.configured
+                    ? 'bg-[#EAF7E8]/70 border-[#008A2E]/30 text-[#003B24]'
+                    : 'bg-amber-50 border-amber-300 text-amber-950'
+                }`}
+              >
+                <div className="text-xs leading-relaxed space-y-1">
+                  <p className="font-semibold text-sm flex items-center gap-2">
+                    <Mail className="w-4 h-4 text-[#008A2E]" aria-hidden="true" />
+                    <span>
+                      {emailService?.configured
+                        ? `Transactional & Product Email Service Active (${emailService.provider.toUpperCase()})`
+                        : 'Email Provider Not Configured Yet for Product Launch Broadcasts'}
+                    </span>
+                  </p>
+                  <p>
+                    {emailService?.configured
+                      ? `Sender identity: ${emailService.fromEmail || 'Configured'}. Every active newsletter subscriber automatically receives a branded product email whenever you publish an active product.`
+                      : 'Supabase Auth handles verification/password reset up to its default rate limits, while automatic Product Launch emails require RESEND_API_KEY (or BREVO_API_KEY) and EMAIL_FROM in server environment variables.'}
+                  </p>
+                  {!customerSchemaTablesReady ? (
+                    <p className="font-medium text-amber-900">
+                      Note: Normalized Supabase tables (registered_customers, newsletter_subscribers, product_email_logs) are running in resilient compatibility mode until you run the updated supabase/schema.sql in Supabase SQL Editor.
+                    </p>
+                  ) : null}
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {!customerSchemaTablesReady ? (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          const data = await apiFetch('/api/admin/supabase-schema');
+                          await navigator.clipboard.writeText(String(data.sql || ''));
+                          showMsg('ok', 'Updated supabase/schema.sql copied to clipboard.');
+                        } catch (err) {
+                          showMsg(
+                            'err',
+                            err instanceof Error ? err.message : 'Unable to copy schema SQL.'
+                          );
+                        }
+                      }}
+                      className="px-3 py-2 rounded-lg bg-[#008A2E] text-white text-xs font-semibold hover:bg-[#003B24] cursor-pointer"
+                    >
+                      Copy Schema SQL
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={loadCustomerRegistry}
+                    disabled={refreshingRegistry}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-[#003B24]/20 text-[#003B24] text-xs font-semibold hover:bg-[#EAF7E8] cursor-pointer disabled:opacity-60"
+                  >
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 ${refreshingRegistry ? 'animate-spin' : ''}`}
+                      aria-hidden="true"
+                    />
+                    <span>Refresh</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Newsletter Subscribers Table */}
+              <div className="bg-white border border-[#003B24]/12 rounded-xl p-6 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h1 className="font-display text-xl font-bold text-[#003B24]">
+                      Newsletter Subscribers
+                    </h1>
+                    <p className="text-xs text-[#003B24]/65 mt-0.5">
+                      Verified customers are automatically subscribed to receive new product launch alerts with one-click unsubscribe links.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-3 text-xs font-mono-num">
+                    <span className="px-2.5 py-1 rounded bg-[#EAF7E8] text-[#008A2E] font-semibold">
+                      Active:{' '}
+                      {newsletterSubscribers.filter((s) => s.status === 'Active').length}
+                    </span>
+                    <span className="px-2.5 py-1 rounded bg-neutral-100 text-[#003B24]/75 font-semibold">
+                      Unsubscribed:{' '}
+                      {
+                        newsletterSubscribers.filter((s) => s.status === 'Unsubscribed')
+                          .length
+                      }
+                    </span>
+                  </div>
+                </div>
+
+                {newsletterSubscribers.length === 0 ? (
+                  <p className="text-sm text-[#003B24]/65 py-8 text-center">
+                    No newsletter subscribers yet. Subscribers are automatically added when customers verify their sign-up email.
+                  </p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm text-left">
+                      <thead>
+                        <tr className="border-b border-[#003B24]/10 text-xs text-[#003B24]/60">
+                          <th className="py-2.5 pr-4">Subscriber Email</th>
+                          <th className="py-2.5 pr-4">Subscriber Name</th>
+                          <th className="py-2.5 pr-4">Subscription Date</th>
+                          <th className="py-2.5 pr-4">Status</th>
+                          <th className="py-2.5 pr-4">Verification</th>
+                          <th className="py-2.5 text-right">Unsubscribe Date</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#003B24]/10">
+                        {newsletterSubscribers.map((sub) => (
+                          <tr key={sub.id} className="hover:bg-[#EAF7E8]/30">
+                            <td className="py-3 pr-4 text-xs font-mono-num font-medium text-[#003B24]">
+                              {sub.email}
+                            </td>
+                            <td className="py-3 pr-4 font-medium text-[#003B24]">
+                              {sub.subscriber_name}
+                            </td>
+                            <td className="py-3 pr-4 text-xs font-mono-num text-[#003B24]/70">
+                              {sub.subscribed_at
+                                ? formatDateTime(sub.subscribed_at)
+                                : formatDateTime(sub.created_at)}
+                            </td>
+                            <td className="py-3 pr-4">
+                              <span
+                                className={`inline-flex px-2.5 py-0.5 rounded text-xs font-semibold ${
+                                  sub.status === 'Active'
+                                    ? 'bg-emerald-100 text-emerald-900'
+                                    : sub.status === 'Unsubscribed'
+                                    ? 'bg-neutral-200 text-neutral-700'
+                                    : 'bg-amber-100 text-amber-900'
+                                }`}
+                              >
+                                {sub.status}
+                              </span>
+                            </td>
+                            <td className="py-3 pr-4">
+                              <span
+                                className={`inline-flex px-2.5 py-0.5 rounded text-xs font-semibold ${
+                                  sub.verification_status
+                                    ? 'bg-[#EAF7E8] text-[#008A2E]'
+                                    : 'bg-amber-100 text-amber-900'
+                                }`}
+                              >
+                                {sub.verification_status ? 'Verified' : 'Pending'}
+                              </span>
+                            </td>
+                            <td className="py-3 text-right text-xs font-mono-num text-[#003B24]/70">
+                              {sub.unsubscribed_at
+                                ? formatDateTime(sub.unsubscribed_at)
+                                : '—'}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              {/* Product Notification Email Logs */}
+              <div className="bg-white border border-[#003B24]/12 rounded-xl p-6 space-y-4">
+                <div>
+                  <h2 className="font-display text-lg font-bold text-[#003B24]">
+                    Product Launch Email Logs
+                  </h2>
+                  <p className="text-xs text-[#003B24]/65 mt-0.5">
+                    Tracks product launch notification deliveries so the same product never emails the same subscriber twice.
+                  </p>
+                </div>
+
+                {emailLogs.length === 0 ? (
+                  <p className="text-sm text-[#003B24]/65 py-6 text-center">
+                    No product notification logs recorded yet.
+                  </p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm text-left">
+                      <thead>
+                        <tr className="border-b border-[#003B24]/10 text-xs text-[#003B24]/60">
+                          <th className="py-2.5 pr-4">Product</th>
+                          <th className="py-2.5 pr-4">Subscriber Email</th>
+                          <th className="py-2.5 pr-4">Status</th>
+                          <th className="py-2.5 pr-4">Provider</th>
+                          <th className="py-2.5 text-right">Sent At / Detail</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#003B24]/10">
+                        {emailLogs.slice(0, 50).map((log) => (
+                          <tr key={log.id} className="hover:bg-[#EAF7E8]/30">
+                            <td className="py-2.5 pr-4 font-medium text-[#003B24]">
+                              {log.product_name || `Product #${log.product_id}`}
+                            </td>
+                            <td className="py-2.5 pr-4 text-xs font-mono-num">
+                              {log.subscriber_email}
+                            </td>
+                            <td className="py-2.5 pr-4">
+                              <span
+                                className={`inline-flex px-2 py-0.5 rounded text-xs font-semibold ${
+                                  log.status === 'sent'
+                                    ? 'bg-emerald-100 text-emerald-900'
+                                    : log.status === 'failed'
+                                    ? 'bg-red-100 text-red-800'
+                                    : 'bg-neutral-200 text-neutral-700'
+                                }`}
+                              >
+                                {log.status}
+                              </span>
+                            </td>
+                            <td className="py-2.5 pr-4 text-xs text-[#003B24]/75">
+                              {log.provider}
+                            </td>
+                            <td className="py-2.5 text-right text-xs font-mono-num text-[#003B24]/70">
+                              <div>{formatDateTime(log.sent_at)}</div>
+                              {log.error_message ? (
+                                <div className="text-[11px] text-red-700">
+                                  {log.error_message}
+                                </div>
+                              ) : null}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
             </div>
           ) : null}
 
@@ -2045,6 +2489,71 @@ export function AdminDashboard({
                 ))}
               </ul>
             </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* REGISTERED CUSTOMER ORDER HISTORY MODAL */}
+      {selectedRegCustomerOrders ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#003B24]/50 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-5">
+            <div className="flex items-center justify-between border-b border-[#003B24]/10 pb-3">
+              <div>
+                <h2 className="font-display text-lg font-bold text-[#003B24]">
+                  {selectedRegCustomerOrders.customer.full_name} — Order History
+                </h2>
+                <p className="text-xs font-mono-num text-[#003B24]/65 mt-0.5">
+                  {selectedRegCustomerOrders.customer.email}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedRegCustomerOrders(null)}
+                className="p-1.5 rounded hover:bg-[#EAF7E8] cursor-pointer"
+                aria-label="Close customer orders"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {selectedRegCustomerOrders.orders.length === 0 ? (
+              <p className="text-sm text-[#003B24]/65 py-8 text-center">
+                No orders linked to this customer account yet.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {selectedRegCustomerOrders.orders.map((ord) => (
+                  <div
+                    key={ord.id}
+                    className="p-4 rounded-xl border border-[#003B24]/12 space-y-2"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono-num font-bold text-sm text-[#003B24]">
+                        {ord.order_code}
+                      </span>
+                      <span className="px-2.5 py-0.5 rounded bg-[#EAF7E8] text-[#008A2E] text-xs font-semibold">
+                        {ord.status}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#003B24]/70">
+                      {formatDateTime(ord.created_at)} · {ord.delivery_address}
+                    </p>
+                    <div className="flex items-center justify-between text-xs pt-2 border-t border-[#003B24]/10">
+                      <span className="text-[#003B24]/70">
+                        {ord.items.map((i) => `${i.product_name} × ${i.quantity}`).join(', ')}
+                      </span>
+                      <span className="font-mono-num font-bold text-[#003B24]">
+                        {formatPrice(ord.total_amount, currency)}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       ) : null}

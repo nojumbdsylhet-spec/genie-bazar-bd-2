@@ -444,4 +444,67 @@ export interface AdminCommunityPayload {
   };
 }
 
+export type CustomerAccountStatus = 'Unverified' | 'Active' | 'Suspended';
+export type NewsletterSubscriptionStatus = 'Pending' | 'Active' | 'Unsubscribed';
+
+export interface RegisteredCustomer {
+  id: number;
+  auth_user_id: string | null;
+  full_name: string;
+  email: string;
+  phone: string;
+  delivery_address: string;
+  email_verified: boolean;
+  account_status: CustomerAccountStatus;
+  verified_at: string | null;
+  last_login_at: string | null;
+  created_at: string;
+  updated_at: string;
+  order_count?: number;
+  total_spent?: number;
+  newsletter_status?: NewsletterSubscriptionStatus;
+}
+
+export interface NewsletterSubscriber {
+  id: number;
+  customer_id: number | null;
+  auth_user_id: string | null;
+  email: string;
+  subscriber_name: string;
+  status: NewsletterSubscriptionStatus;
+  verification_status: boolean;
+  subscribed_at: string | null;
+  unsubscribed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProductEmailLogEntry {
+  id: number;
+  product_id: number;
+  product_name?: string;
+  subscriber_email: string;
+  status: 'sent' | 'failed' | 'skipped';
+  provider: string;
+  error_message: string;
+  sent_at: string;
+}
+
+export interface EmailServiceStatus {
+  configured: boolean;
+  provider: 'resend' | 'brevo' | 'supabase-auth-only';
+  fromEmail: string;
+}
+
+export interface ProductNotificationSummary {
+  attempted: number;
+  sent: number;
+  failed: number;
+  skipped: number;
+  provider: string;
+  providerConfigured: boolean;
+  reason?: string;
+}
+
+
 

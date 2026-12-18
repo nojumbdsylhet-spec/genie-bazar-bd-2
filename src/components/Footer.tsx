@@ -103,6 +103,15 @@ export function Footer({
               <li>
                 <button
                   type="button"
+                  onClick={() => onNavigate('account')}
+                  className="hover:text-[#FFD43B] transition-colors cursor-pointer"
+                >
+                  My Account / Sign Up
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
                   onClick={() => onNavigate('track')}
                   className="hover:text-[#FFD43B] transition-colors cursor-pointer"
                 >
