@@ -45,14 +45,14 @@ const THEMES: Array<{ title: string; words: string[] }> = [
 ];
 
 const HIGHLIGHT_COLORS = [
-  'bg-emerald-500 text-white',
-  'bg-amber-400 text-[#003B24]',
   'bg-sky-500 text-white',
+  'bg-amber-400 text-slate-950',
+  'bg-indigo-500 text-white',
   'bg-rose-500 text-white',
   'bg-violet-500 text-white',
-  'bg-lime-500 text-[#003B24]',
-  'bg-orange-500 text-white',
   'bg-teal-500 text-white',
+  'bg-orange-500 text-white',
+  'bg-cyan-500 text-slate-950',
 ];
 
 const GRID_SIZE = 10;
@@ -293,19 +293,19 @@ export function WordSearchGame({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-[#EAF7E8]/60 border border-[#003B24]/12 rounded-xl px-4 py-3">
-        <div className="flex items-center gap-4 text-xs sm:text-sm font-semibold text-[#003B24]">
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-800/85 border border-slate-600/40 rounded-xl px-4 py-3 text-slate-100">
+        <div className="flex items-center gap-4 text-xs sm:text-sm font-semibold">
           <span>
-            Theme: <strong className="text-[#008A2E]">{puzzle.title}</strong>
+            Theme: <strong className="text-sky-300">{puzzle.title}</strong>
           </span>
           <span>
-            Score: <strong className="font-mono-num text-[#008A2E]">{score}</strong>
+            Score: <strong className="font-mono-num text-amber-300">{score}</strong>
           </span>
           <span>
-            Time: <strong className="font-mono-num text-amber-700">{timeLeft}s</strong>
+            Time: <strong className="font-mono-num text-sky-200">{timeLeft}s</strong>
           </span>
-          <span className="hidden sm:inline">
-            Best: <strong className="font-mono-num">{Math.max(bestScore, score)}</strong>
+          <span className="hidden sm:inline text-slate-300">
+            Best: <strong className="font-mono-num text-amber-300">{Math.max(bestScore, score)}</strong>
           </span>
         </div>
 
@@ -314,7 +314,7 @@ export function WordSearchGame({
             type="button"
             onClick={handleHint}
             disabled={status !== 'playing'}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#FFD43B] text-[#003B24] text-xs font-bold hover:bg-[#ffe066] disabled:opacity-45 cursor-pointer"
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-amber-400 text-slate-950 text-xs font-bold hover:bg-amber-300 disabled:opacity-45 cursor-pointer"
           >
             <Lightbulb className="w-3.5 h-3.5" />
             <span>Hint</span>
@@ -322,7 +322,7 @@ export function WordSearchGame({
           <button
             type="button"
             onClick={startGame}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[#003B24]/20 bg-white text-xs font-semibold text-[#003B24] hover:bg-[#EAF7E8] cursor-pointer"
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-sky-500 text-slate-950 text-xs font-bold hover:bg-sky-400 cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>New Grid</span>
@@ -333,7 +333,7 @@ export function WordSearchGame({
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,480px)_1fr] gap-5 items-start">
         <div
           onPointerMove={handlePointerMove}
-          className="relative select-none touch-none rounded-2xl border-2 border-[#003B24]/15 bg-white p-3 sm:p-4 shadow-sm"
+          className="relative select-none touch-none rounded-2xl border-2 border-slate-400/35 bg-[#F8FAFC] p-3 sm:p-4 shadow-lg"
         >
           <div className="grid grid-cols-10 gap-1 aspect-square">
             {puzzle.grid.map((row, r) =>
@@ -355,12 +355,12 @@ export function WordSearchGame({
                     }}
                     className={`rounded-lg font-display font-bold text-sm sm:text-base flex items-center justify-center transition-colors cursor-pointer ${
                       isDragging
-                        ? 'bg-[#FFD43B] text-[#003B24] scale-105'
+                        ? 'bg-amber-400 text-slate-950 scale-105'
                         : foundColor
                         ? foundColor
                         : isHint
-                        ? 'bg-amber-100 ring-2 ring-[#FFD43B] text-[#003B24] animate-pulse'
-                        : 'bg-[#EAF7E8]/55 text-[#003B24] hover:bg-[#EAF7E8]'
+                        ? 'bg-amber-100 ring-2 ring-amber-400 text-slate-900 animate-pulse'
+                        : 'bg-slate-200/75 text-slate-800 hover:bg-sky-100'
                     }`}
                   >
                     {letter}
@@ -371,12 +371,12 @@ export function WordSearchGame({
           </div>
 
           {status !== 'playing' ? (
-            <div className="absolute inset-0 rounded-2xl bg-[#003B24]/84 backdrop-blur-[2px] flex flex-col items-center justify-center p-6 text-center text-white">
-              <Search className="w-12 h-12 text-[#FFD43B] mb-3" />
-              <h3 className="font-display text-2xl font-bold">
+            <div className="absolute inset-0 rounded-2xl bg-[#1A2736]/84 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-center text-white gb-game-fade-in">
+              <Search className="w-12 h-12 text-amber-400 mb-3" />
+              <h3 className="font-display text-2xl font-bold text-sky-200">
                 {status === 'over' ? "Time's Up!" : 'Word Search Quest'}
               </h3>
-              <p className="text-sm text-white/85 mt-1 max-w-xs">
+              <p className="text-sm text-slate-200 mt-1 max-w-xs">
                 {status === 'over'
                   ? `Final Score: ${score} pts · Words Found: ${foundWords.length}`
                   : 'Drag across horizontal, vertical, or diagonal letters to circle hidden words!'}
@@ -384,7 +384,7 @@ export function WordSearchGame({
               <button
                 type="button"
                 onClick={startGame}
-                className="mt-5 px-6 py-2.5 rounded-xl bg-[#FFD43B] text-[#003B24] font-bold text-sm hover:bg-white cursor-pointer"
+                className="mt-5 px-6 py-2.5 rounded-xl bg-amber-400 text-slate-950 font-bold text-sm hover:bg-amber-300 cursor-pointer"
               >
                 {status === 'over' ? 'Play Again' : 'Start Word Hunt'}
               </button>
@@ -393,12 +393,12 @@ export function WordSearchGame({
         </div>
 
         {/* Word Bank */}
-        <div className="bg-[#EAF7E8]/45 border border-[#003B24]/15 rounded-2xl p-5 space-y-4">
+        <div className="bg-slate-800/85 border border-slate-600/40 rounded-2xl p-5 space-y-4 text-slate-100">
           <div className="flex items-center justify-between">
-            <h3 className="font-display font-bold text-base text-[#003B24]">
+            <h3 className="font-display font-bold text-base text-white">
               Words to Find ({foundWords.length}/{puzzle.placed.length})
             </h3>
-            <span className="text-xs font-semibold text-[#008A2E]">
+            <span className="text-xs font-semibold text-amber-300">
               Pack #{themeIdx + 1}
             </span>
           </div>
@@ -410,8 +410,8 @@ export function WordSearchGame({
                   key={pw.word}
                   className={`flex items-center justify-between px-3 py-2.5 rounded-xl border text-xs font-bold ${
                     found
-                      ? 'bg-[#008A2E] text-white border-[#008A2E] line-through'
-                      : 'bg-white text-[#003B24] border-[#003B24]/12'
+                      ? 'bg-sky-500 text-slate-950 border-sky-400 line-through'
+                      : 'bg-slate-900/75 text-slate-100 border-slate-600/50'
                   }`}
                 >
                   <span>{pw.word}</span>

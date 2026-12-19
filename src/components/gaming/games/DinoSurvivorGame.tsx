@@ -209,76 +209,252 @@ export function DinoSurvivorGame({
 
     const drawScene = () => {
       const st = stateRef.current;
-      ctx.fillStyle = '#072418';
+      const nowTick = Date.now() * 0.004;
+
+      // Volcanic canyon dusk gradient with warm caldera glow
+      const bg = ctx.createRadialGradient(340, 210, 40, 340, 210, 460);
+      bg.addColorStop(0, '#5C2C14');
+      bg.addColorStop(0.55, '#34170B');
+      bg.addColorStop(1, '#1A0B06');
+      ctx.fillStyle = bg;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-      // Subtle arena tiles
-      ctx.strokeStyle = 'rgba(74,222,128,0.06)';
-      for (let x = 0; x < canvas.width; x += 40) {
+      // Subtle magma fissure glow along canyon floor corners
+      const lavaGlow = ctx.createRadialGradient(60, 390, 10, 60, 390, 160);
+      lavaGlow.addColorStop(0, 'rgba(249, 115, 22, 0.25)');
+      lavaGlow.addColorStop(1, 'rgba(249, 115, 22, 0)');
+      ctx.fillStyle = lavaGlow;
+      ctx.fillRect(0, 230, 260, 190);
+      const lavaGlow2 = ctx.createRadialGradient(630, 40, 10, 630, 40, 150);
+      lavaGlow2.addColorStop(0, 'rgba(239, 68, 68, 0.22)');
+      lavaGlow2.addColorStop(1, 'rgba(239, 68, 68, 0)');
+      ctx.fillStyle = lavaGlow2;
+      ctx.fillRect(460, 0, 220, 200);
+
+      // Prehistoric stone flagstones
+      ctx.strokeStyle = 'rgba(251,146,60,0.08)';
+      ctx.lineWidth = 1;
+      for (let x = 0; x < canvas.width; x += 44) {
         ctx.beginPath();
         ctx.moveTo(x, 0);
         ctx.lineTo(x, canvas.height);
         ctx.stroke();
       }
-      for (let y = 0; y < canvas.height; y += 40) {
+      for (let y = 0; y < canvas.height; y += 44) {
         ctx.beginPath();
         ctx.moveTo(0, y);
         ctx.lineTo(canvas.width, y);
         ctx.stroke();
       }
 
-      // XP Gems
-      for (const gem of st.gems) {
-        ctx.fillStyle = '#4ADE80';
+      // Scattered canyon pebbles (deterministic pattern)
+      ctx.fillStyle = 'rgba(255, 214, 170, 0.08)';
+      for (let i = 0; i < 24; i++) {
+        const rx = ((i * 173) % 640) + 20;
+        const ry = ((i * 97) % 380) + 20;
         ctx.beginPath();
-        ctx.moveTo(gem.x, gem.y - 6);
-        ctx.lineTo(gem.x + 5, gem.y);
-        ctx.lineTo(gem.x, gem.y + 6);
-        ctx.lineTo(gem.x - 5, gem.y);
+        ctx.ellipse(rx, ry, 4 + (i % 5), 2.5 + (i % 3), (i * 0.7) % Math.PI, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // XP Gems (pulsing fossil crystals with soft halo)
+      for (const gem of st.gems) {
+        const pulse = 1 + Math.sin(nowTick * 2 + gem.x) * 0.12;
+        ctx.save();
+        ctx.translate(gem.x, gem.y);
+        ctx.scale(pulse, pulse);
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
+        ctx.beginPath();
+        ctx.arc(0, 0, 10, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#38BDF8';
+        ctx.beginPath();
+        ctx.moveTo(0, -7);
+        ctx.lineTo(5.5, 0);
+        ctx.lineTo(0, 7);
+        ctx.lineTo(-5.5, 0);
         ctx.closePath();
         ctx.fill();
+        ctx.fillStyle = '#E0F2FE';
+        ctx.beginPath();
+        ctx.moveTo(0, -4.5);
+        ctx.lineTo(2.5, -1);
+        ctx.lineTo(0, 1.5);
+        ctx.lineTo(-2.5, -1);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
       }
 
-      // Plasma Bolts
-      ctx.fillStyle = '#FFD43B';
+      // Plasma Bolts with luminous trail
       for (const b of st.bolts) {
+        const ang = Math.atan2(b.vy, b.vx);
+        ctx.save();
+        ctx.translate(b.x, b.y);
+        ctx.rotate(ang);
+        const trail = ctx.createLinearGradient(-16, 0, 5, 0);
+        trail.addColorStop(0, 'rgba(249,115,22,0)');
+        trail.addColorStop(1, 'rgba(254,215,170,0.95)');
+        ctx.fillStyle = trail;
         ctx.beginPath();
-        ctx.arc(b.x, b.y, 4, 0, Math.PI * 2);
+        ctx.roundRect(-16, -2.5, 20, 5, 3);
         ctx.fill();
+        ctx.fillStyle = '#FFF7ED';
+        ctx.beginPath();
+        ctx.arc(2, 0, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
       }
 
-      // Dinosaurs
+      // Detailed Dinosaur Silhouettes with contact shadows
       for (const d of st.dinos) {
-        ctx.fillStyle =
-          d.kind === 'trex'
-            ? '#EF4444'
-            : d.kind === 'trike'
-            ? '#F97316'
-            : '#84CC16';
+        const facing = Math.atan2(st.py - d.y, st.px - d.x);
+        const step = Math.sin(nowTick * 3 + d.x * 0.08) * 2;
+        ctx.save();
+        ctx.translate(d.x, d.y);
+
+        // Contact shadow
+        ctx.fillStyle = 'rgba(0,0,0,0.38)';
         ctx.beginPath();
-        ctx.arc(d.x, d.y, d.size, 0, Math.PI * 2);
+        ctx.ellipse(0, d.size * 0.72, d.size * 1.05, d.size * 0.42, 0, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = '#003B24';
-        ctx.lineWidth = 2;
-        ctx.stroke();
-        // Eyes
-        ctx.fillStyle = '#FFFFFF';
-        ctx.beginPath();
-        ctx.arc(d.x - 4, d.y - 3, 2.2, 0, Math.PI * 2);
-        ctx.arc(d.x + 4, d.y - 3, 2.2, 0, Math.PI * 2);
-        ctx.fill();
+
+        ctx.save();
+        ctx.rotate(facing);
+        if (d.kind === 'trex') {
+          // Tail
+          ctx.fillStyle = '#991B1B';
+          ctx.beginPath();
+          ctx.moveTo(-8, -6);
+          ctx.lineTo(-d.size * 1.55, step);
+          ctx.lineTo(-8, 6);
+          ctx.closePath();
+          ctx.fill();
+          // Heavy body
+          ctx.fillStyle = '#DC2626';
+          ctx.beginPath();
+          ctx.ellipse(0, 0, d.size * 1.05, d.size * 0.8, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#450A0A';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          // Dorsal stripes
+          ctx.fillStyle = '#7F1D1D';
+          ctx.fillRect(-10, -5, 5, 10);
+          ctx.fillRect(-2, -6, 5, 12);
+          // Fierce jaw
+          ctx.fillStyle = '#EF4444';
+          ctx.beginPath();
+          ctx.roundRect(d.size * 0.4, -7, 13, 14, 4);
+          ctx.fill();
+          ctx.fillStyle = '#FEF08A';
+          ctx.beginPath();
+          ctx.arc(d.size * 0.8, -4, 2.2, 0, Math.PI * 2);
+          ctx.arc(d.size * 0.8, 4, 2.2, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (d.kind === 'trike') {
+          // Armored frill
+          ctx.fillStyle = '#C2410C';
+          ctx.beginPath();
+          ctx.ellipse(4, 0, d.size * 0.85, d.size * 1.05, 0, 0, Math.PI * 2);
+          ctx.fill();
+          // Horns
+          ctx.strokeStyle = '#FEF3C7';
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.moveTo(8, -6);
+          ctx.lineTo(18, -9);
+          ctx.moveTo(8, 6);
+          ctx.lineTo(18, 9);
+          ctx.stroke();
+          // Body
+          ctx.fillStyle = '#F97316';
+          ctx.beginPath();
+          ctx.ellipse(-2, 0, d.size * 0.95, d.size * 0.72, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#431407';
+          ctx.lineWidth = 1.8;
+          ctx.stroke();
+          ctx.fillStyle = '#FFFFFF';
+          ctx.beginPath();
+          ctx.arc(7, -3.5, 2, 0, Math.PI * 2);
+          ctx.arc(7, 3.5, 2, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          // Sleek Raptor
+          ctx.fillStyle = '#4D7C0F';
+          ctx.beginPath();
+          ctx.moveTo(-5, -4);
+          ctx.lineTo(-d.size * 1.45, step);
+          ctx.lineTo(-5, 4);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = '#84CC16';
+          ctx.beginPath();
+          ctx.ellipse(0, 0, d.size * 1.05, d.size * 0.68, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#1A2E05';
+          ctx.lineWidth = 1.8;
+          ctx.stroke();
+          // Glowing eye slits
+          ctx.fillStyle = '#FEF08A';
+          ctx.beginPath();
+          ctx.arc(5.5, -3.2, 2, 0, Math.PI * 2);
+          ctx.arc(5.5, 3.2, 2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+
+        // Compact HP bar on damaged larger dinos
+        if (d.hp < d.maxHp) {
+          const bw = d.size * 1.7;
+          ctx.fillStyle = 'rgba(0,0,0,0.6)';
+          ctx.fillRect(-bw / 2, -d.size - 10, bw, 4);
+          ctx.fillStyle = '#EF4444';
+          ctx.fillRect(-bw / 2, -d.size - 10, bw * Math.max(0, d.hp / d.maxHp), 4);
+        }
+        ctx.restore();
       }
 
-      // Survivor
+      // Survivor Ranger with shadow, visor & shield pulse
+      ctx.fillStyle = 'rgba(0,0,0,0.4)';
+      ctx.beginPath();
+      ctx.ellipse(st.px, st.py + 12, 14, 6, 0, 0, Math.PI * 2);
+      ctx.fill();
+
       if (st.invulnFrames % 6 < 4) {
-        ctx.fillStyle = '#FFFFFF';
+        const aura = ctx.createRadialGradient(st.px, st.py, 8, st.px, st.py, 22);
+        aura.addColorStop(0, 'rgba(249,115,22,0.35)');
+        aura.addColorStop(1, 'rgba(249,115,22,0)');
+        ctx.fillStyle = aura;
+        ctx.beginPath();
+        ctx.arc(st.px, st.py, 22, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#F8FAFC';
         ctx.beginPath();
         ctx.arc(st.px, st.py, 13, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = '#FFD43B';
+        ctx.strokeStyle = '#F97316';
         ctx.lineWidth = 3;
         ctx.stroke();
+
+        // Visor band
+        ctx.fillStyle = '#0EA5E9';
+        ctx.beginPath();
+        ctx.roundRect(st.px - 7, st.py - 5, 14, 5.5, 3);
+        ctx.fill();
       }
+
+      // Subtle in-canvas XP progress strip along bottom edge
+      const xpRatio = Math.min(1, st.xp / Math.max(1, st.nextXp));
+      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      ctx.fillRect(0, canvas.height - 6, canvas.width, 6);
+      const xpGrad = ctx.createLinearGradient(0, 0, canvas.width, 0);
+      xpGrad.addColorStop(0, '#0EA5E9');
+      xpGrad.addColorStop(1, '#38BDF8');
+      ctx.fillStyle = xpGrad;
+      ctx.fillRect(0, canvas.height - 6, canvas.width * xpRatio, 6);
     };
 
     if (status !== 'playing') {
@@ -436,16 +612,16 @@ export function DinoSurvivorGame({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3 text-sm font-mono-num">
-          <span className="px-3 py-1 rounded bg-[#EAF7E8] text-[#003B24] font-bold">
+          <span className="px-3 py-1 rounded-lg bg-orange-500/20 border border-orange-400/35 text-orange-100 font-bold">
             Score: {score}
           </span>
-          <span className="px-3 py-1 rounded bg-[#EAF7E8] text-[#003B24]">
+          <span className="px-3 py-1 rounded-lg bg-amber-500/20 border border-amber-400/35 text-amber-100">
             Level: {level}
           </span>
-          <span className="px-3 py-1 rounded bg-red-50 text-red-700 font-semibold">
+          <span className="px-3 py-1 rounded-lg bg-red-500/25 border border-red-400/35 text-red-100 font-semibold">
             HP: {hp}%
           </span>
-          <span className="px-3 py-1 rounded bg-[#FFD43B]/35 text-[#003B24] font-semibold">
+          <span className="px-3 py-1 rounded-lg bg-stone-800 border border-stone-600/50 text-amber-300 font-semibold">
             Best: {Math.max(bestScore, score)}
           </span>
         </div>
@@ -454,7 +630,7 @@ export function DinoSurvivorGame({
           type="button"
           onClick={startGame}
           disabled={locked}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#008A2E] text-white text-xs font-semibold hover:bg-[#003B24] disabled:opacity-50 cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-orange-500 text-stone-950 text-xs font-bold hover:bg-orange-400 disabled:opacity-50 cursor-pointer"
         >
           <RotateCcw className="w-3.5 h-3.5" />
           <span>{status === 'playing' ? 'Restart' : 'Start Survival'}</span>
@@ -466,26 +642,31 @@ export function DinoSurvivorGame({
           ref={canvasRef}
           width={680}
           height={420}
-          className="w-full max-w-[680px] aspect-[17/10] rounded-xl border-2 border-[#003B24]/20 bg-[#072418]"
+          className="w-full max-w-[680px] aspect-[17/10] rounded-xl border-2 border-orange-500/35 shadow-lg bg-[#23100A]"
         />
 
         {status !== 'playing' && !locked ? (
-          <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#003B24]/80 rounded-xl text-white p-4 text-center">
-            <p className="font-display text-xl font-bold mb-1">
-              {status === 'over' ? 'Overrun by Dinosaurs!' : 'Dino Survivor'}
-            </p>
-            <p className="text-xs text-white/85 mb-4 max-w-sm">
-              {status === 'over'
-                ? `Final Score: ${score} · Reached Level ${level}`
-                : 'Move around to dodge Raptors & T-Rex waves. Your blaster auto-fires—collect green XP gems to level up multi-shot!'}
-            </p>
-            <button
-              type="button"
-              onClick={startGame}
-              className="px-5 py-2.5 rounded-lg bg-[#FFD43B] text-[#003B24] font-semibold text-sm hover:bg-[#ffe066] cursor-pointer"
-            >
-              {status === 'over' ? 'Survive Again' : 'Start Wave 1'}
-            </button>
+          <div className="absolute inset-0 flex items-center justify-center bg-[#1A0B06]/78 backdrop-blur-sm rounded-xl p-4">
+            <div className="max-w-sm w-full rounded-2xl border border-orange-400/30 bg-[#2C140B]/92 p-5 sm:p-6 text-center text-white shadow-2xl gb-game-pop">
+              <span className="inline-block px-2.5 py-0.5 rounded-full bg-orange-500/20 border border-orange-400/35 text-[10px] font-bold uppercase tracking-widest text-orange-300 mb-2">
+                {status === 'over' ? 'Wave Ended' : 'Prehistoric Survival'}
+              </span>
+              <p className="font-display text-2xl font-bold text-orange-200 mb-1.5">
+                {status === 'over' ? 'Overrun by Dinosaurs!' : 'Dino Survivor'}
+              </p>
+              <p className="text-xs sm:text-sm text-stone-200/90 mb-5 leading-relaxed">
+                {status === 'over'
+                  ? `Final Score: ${score.toLocaleString()} · Reached Level ${level} · Best: ${Math.max(bestScore, score).toLocaleString()}`
+                  : 'Move around to dodge Raptors, Trikes & T-Rex waves. Your blaster auto-fires—collect glowing cyan fossil gems to unlock multi-shot!'}
+              </p>
+              <button
+                type="button"
+                onClick={startGame}
+                className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-orange-500 to-amber-400 text-stone-950 font-bold text-sm hover:brightness-110 active:scale-95 transition-all cursor-pointer shadow-lg shadow-orange-950/50"
+              >
+                {status === 'over' ? 'Survive Again' : 'Start Wave 1'}
+              </button>
+            </div>
           </div>
         ) : null}
       </div>
@@ -497,7 +678,7 @@ export function DinoSurvivorGame({
           onPointerDown={() => (stateRef.current.keys.up = true)}
           onPointerUp={() => (stateRef.current.keys.up = false)}
           onPointerLeave={() => (stateRef.current.keys.up = false)}
-          className="w-12 h-10 rounded-lg bg-[#EAF7E8] text-[#003B24] flex items-center justify-center active:bg-[#FFD43B] cursor-pointer"
+          className="w-12 h-10 rounded-lg bg-stone-700 text-orange-200 flex items-center justify-center active:bg-orange-500 active:text-stone-950 cursor-pointer"
           aria-label="Move Up"
         >
           <ArrowUp className="w-5 h-5" />
@@ -508,7 +689,7 @@ export function DinoSurvivorGame({
             onPointerDown={() => (stateRef.current.keys.left = true)}
             onPointerUp={() => (stateRef.current.keys.left = false)}
             onPointerLeave={() => (stateRef.current.keys.left = false)}
-            className="w-12 h-10 rounded-lg bg-[#EAF7E8] text-[#003B24] flex items-center justify-center active:bg-[#FFD43B] cursor-pointer"
+            className="w-12 h-10 rounded-lg bg-stone-700 text-orange-200 flex items-center justify-center active:bg-orange-500 active:text-stone-950 cursor-pointer"
             aria-label="Move Left"
           >
             <ArrowLeft className="w-5 h-5" />
@@ -518,7 +699,7 @@ export function DinoSurvivorGame({
             onPointerDown={() => (stateRef.current.keys.down = true)}
             onPointerUp={() => (stateRef.current.keys.down = false)}
             onPointerLeave={() => (stateRef.current.keys.down = false)}
-            className="w-12 h-10 rounded-lg bg-[#EAF7E8] text-[#003B24] flex items-center justify-center active:bg-[#FFD43B] cursor-pointer"
+            className="w-12 h-10 rounded-lg bg-stone-700 text-orange-200 flex items-center justify-center active:bg-orange-500 active:text-stone-950 cursor-pointer"
             aria-label="Move Down"
           >
             <ArrowDown className="w-5 h-5" />
@@ -528,7 +709,7 @@ export function DinoSurvivorGame({
             onPointerDown={() => (stateRef.current.keys.right = true)}
             onPointerUp={() => (stateRef.current.keys.right = false)}
             onPointerLeave={() => (stateRef.current.keys.right = false)}
-            className="w-12 h-10 rounded-lg bg-[#EAF7E8] text-[#003B24] flex items-center justify-center active:bg-[#FFD43B] cursor-pointer"
+            className="w-12 h-10 rounded-lg bg-stone-700 text-orange-200 flex items-center justify-center active:bg-orange-500 active:text-stone-950 cursor-pointer"
             aria-label="Move Right"
           >
             <ArrowRight className="w-5 h-5" />

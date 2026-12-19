@@ -54,6 +54,7 @@ import {
 import { ResilientImage } from '../ResilientImage.tsx';
 import { AdminAnalyticsPanel } from './AdminAnalyticsPanel.tsx';
 import { AdminCommunityPanel } from './AdminCommunityPanel.tsx';
+import { AdminSearchAnalyticsPanel } from './AdminSearchAnalyticsPanel.tsx';
 import { ImageUploadField } from './ImageUploadField.tsx';
 
 interface AdminDashboardProps {
@@ -70,6 +71,7 @@ interface AdminDashboardProps {
 type AdminTab =
   | 'overview'
   | 'analytics'
+  | 'search-analytics'
   | 'features'
   | 'orders'
   | 'products'
@@ -737,6 +739,7 @@ export function AdminDashboard({
   const navItems: Array<{ id: AdminTab; label: string; icon: typeof LayoutDashboard }> = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
     { id: 'analytics', label: 'Analytics', icon: Activity },
+    { id: 'search-analytics', label: 'Search Analytics', icon: Search },
     { id: 'features', label: 'Daily Features', icon: Sparkles },
     { id: 'orders', label: 'Orders', icon: ShoppingCart },
     { id: 'products', label: 'Products', icon: Package },
@@ -1115,6 +1118,15 @@ export function AdminDashboard({
               gamingZoneLocked={Boolean(settings?.gaming_zone_locked)}
               togglingGamingLock={togglingGamingLock}
               onToggleGamingLock={handleToggleGamingZoneLock}
+            />
+          ) : null}
+
+          {/* SEARCH ANALYTICS TAB */}
+          {!loading && tab === 'search-analytics' ? (
+            <AdminSearchAnalyticsPanel
+              token={token}
+              onUnauthorized={onLogout}
+              onNotify={showMsg}
             />
           ) : null}
 

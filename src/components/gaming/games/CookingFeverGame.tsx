@@ -41,7 +41,7 @@ const DISH_INFO: Record<DishId, { label: string; emoji: string; badge: string; c
 };
 
 const CUSTOMER_NAMES = ['Amina', 'Rafi', 'Nadia', 'Tanvir', 'Zara', 'Kabir', 'Mahi'];
-const AVATAR_COLORS = ['#008A2E', '#0284C7', '#E11D48', '#D97706', '#7C3AED'];
+const AVATAR_COLORS = ['#EA580C', '#0284C7', '#E11D48', '#D97706', '#7C3AED'];
 
 function makeCustomer(id: number): CustomerSlot {
   const combos: DishId[][] = [
@@ -295,26 +295,26 @@ export function CookingFeverGame({
   return (
     <div className="space-y-4">
       {/* HUD */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-[#EAF7E8]/60 border border-[#003B24]/12 rounded-xl px-4 py-3">
-        <div className="flex items-center gap-4 text-xs sm:text-sm font-semibold text-[#003B24]">
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-[#3E1D0C]/90 border border-orange-400/35 rounded-xl px-4 py-3 text-amber-50">
+        <div className="flex items-center gap-4 text-xs sm:text-sm font-semibold">
           <span>
-            Score: <strong className="font-mono-num text-[#008A2E]">{score}</strong>
+            Score: <strong className="font-mono-num text-orange-300">{score}</strong>
           </span>
           <span>
-            Served: <strong className="font-mono-num">{servedCount}</strong>
+            Served: <strong className="font-mono-num text-white">{servedCount}</strong>
           </span>
           <span>
-            Time: <strong className="font-mono-num text-amber-700">{timeLeft}s</strong>
+            Time: <strong className="font-mono-num text-amber-300">{timeLeft}s</strong>
           </span>
-          <span className="hidden sm:inline">
-            Best: <strong className="font-mono-num">{Math.max(bestScore, score)}</strong>
+          <span className="hidden sm:inline text-amber-100/80">
+            Best: <strong className="font-mono-num text-amber-300">{Math.max(bestScore, score)}</strong>
           </span>
         </div>
 
         <button
           type="button"
           onClick={startShift}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#003B24]/20 bg-white text-xs font-semibold text-[#003B24] hover:bg-[#EAF7E8] cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-orange-500 text-stone-950 text-xs font-bold hover:bg-orange-400 cursor-pointer"
         >
           <RotateCcw className="w-3.5 h-3.5" />
           <span>Restart Shift</span>
@@ -322,9 +322,9 @@ export function CookingFeverGame({
       </div>
 
       {/* Bistro Arena */}
-      <div className="relative rounded-2xl border-2 border-[#003B24]/15 bg-gradient-to-b from-amber-50 to-orange-50/70 p-4 sm:p-6 space-y-5 shadow-sm">
-        <div className="text-xs font-medium text-[#003B24]/80 bg-white/80 border border-[#003B24]/10 rounded-lg px-3 py-2 flex items-center gap-2">
-          <Sparkles className="w-4 h-4 text-amber-500 shrink-0" />
+      <div className="relative rounded-2xl border-2 border-orange-400/40 bg-gradient-to-b from-amber-50 via-orange-50 to-amber-100/80 p-4 sm:p-6 space-y-5 shadow-lg">
+        <div className="text-xs font-semibold text-stone-800 bg-white/90 border border-orange-200 rounded-lg px-3 py-2 flex items-center gap-2">
+          <Sparkles className="w-4 h-4 text-orange-500 shrink-0" />
           <span>{hintText}</span>
         </div>
 
@@ -335,7 +335,7 @@ export function CookingFeverGame({
               return (
                 <div
                   key={idx}
-                  className="h-36 rounded-2xl border-2 border-dashed border-[#003B24]/15 bg-white/45 flex items-center justify-center text-xs text-[#003B24]/45 font-medium"
+                  className="h-36 rounded-2xl border-2 border-dashed border-orange-900/20 bg-white/55 flex items-center justify-center text-xs text-stone-500 font-medium"
                 >
                   Waiting for next guest...
                 </div>
@@ -347,7 +347,7 @@ export function CookingFeverGame({
                 key={cust.id}
                 type="button"
                 onClick={() => handleCustomerClick(idx)}
-                className="text-left rounded-2xl bg-white border-2 border-[#003B24]/15 p-3.5 shadow-sm hover:border-[#008A2E] transition-all cursor-pointer flex flex-col justify-between h-36"
+                className="text-left rounded-2xl bg-white border-2 border-orange-200 p-3.5 shadow-sm hover:border-orange-500 transition-all cursor-pointer flex flex-col justify-between h-36"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
@@ -357,11 +357,11 @@ export function CookingFeverGame({
                     >
                       {cust.name[0]}
                     </span>
-                    <span className="font-display font-bold text-sm text-[#003B24]">
+                    <span className="font-display font-bold text-sm text-stone-900">
                       {cust.name}
                     </span>
                   </div>
-                  <span className="font-mono-num text-[11px] font-bold text-[#003B24]/65">
+                  <span className="font-mono-num text-[11px] font-bold text-stone-600">
                     {Math.ceil(cust.patience)}s
                   </span>
                 </div>
@@ -391,7 +391,7 @@ export function CookingFeverGame({
                 </div>
 
                 {/* Patience Bar */}
-                <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
+                <div className="w-full h-2 rounded-full bg-stone-200 overflow-hidden">
                   <div
                     className={`h-full transition-all ${
                       pct > 50 ? 'bg-emerald-500' : pct > 25 ? 'bg-amber-400' : 'bg-rose-500'
@@ -405,7 +405,7 @@ export function CookingFeverGame({
         </div>
 
         {/* Kitchen Counter Stations */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5 pt-2 border-t border-amber-900/10">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5 pt-2 border-t border-orange-900/15">
           {stations.map((st) => {
             const info = DISH_INFO[st.dish];
             const pct = Math.min(100, Math.round(st.progress));
@@ -416,11 +416,11 @@ export function CookingFeverGame({
                 onClick={() => handleStationClick(st.id)}
                 className={`rounded-2xl p-4 border-2 text-center transition-all cursor-pointer flex flex-col items-center justify-between gap-2 min-h-[126px] ${
                   st.state === 'empty'
-                    ? 'bg-white border-[#003B24]/15 hover:border-[#008A2E]'
+                    ? 'bg-white border-orange-200 hover:border-orange-500'
                     : st.state === 'cooking'
                     ? 'bg-amber-50 border-amber-400'
                     : st.state === 'ready'
-                    ? 'bg-emerald-50 border-emerald-500 ring-2 ring-emerald-400/50 animate-pulse'
+                    ? 'bg-orange-50 border-orange-500 ring-2 ring-orange-400/50 animate-pulse'
                     : 'bg-rose-50 border-rose-500'
                 }`}
               >
@@ -428,10 +428,10 @@ export function CookingFeverGame({
                   {st.state === 'burnt' ? '💨' : info.emoji}
                 </span>
                 <div>
-                  <p className="font-display font-bold text-sm text-[#003B24]">
+                  <p className="font-display font-bold text-sm text-stone-900">
                     {info.label}
                   </p>
-                  <p className="text-[11px] font-semibold mt-0.5 text-[#003B24]/70">
+                  <p className="text-[11px] font-semibold mt-0.5 text-stone-600">
                     {st.state === 'empty'
                       ? `Tap to Prepare`
                       : st.state === 'cooking'
@@ -448,14 +448,14 @@ export function CookingFeverGame({
                         st.state === 'burnt'
                           ? 'bg-rose-600'
                           : st.state === 'ready'
-                          ? 'bg-emerald-500'
+                          ? 'bg-orange-500'
                           : 'bg-amber-500'
                       }`}
                       style={{ width: `${pct}%` }}
                     />
                   </div>
                 ) : (
-                  <span className="inline-flex items-center gap-1 text-[10px] text-[#008A2E] font-bold">
+                  <span className="inline-flex items-center gap-1 text-[10px] text-orange-600 font-bold">
                     {st.dish === 'burger' ? <Flame className="w-3 h-3" /> : null}
                     {st.state === 'empty' ? 'Station Idle' : <Trash2 className="w-3 h-3" />}
                   </span>
@@ -466,12 +466,12 @@ export function CookingFeverGame({
         </div>
 
         {status !== 'playing' ? (
-          <div className="absolute inset-0 rounded-2xl bg-[#003B24]/84 backdrop-blur-[2px] flex flex-col items-center justify-center p-6 text-center text-white">
-            <UtensilsCrossed className="w-12 h-12 text-[#FFD43B] mb-3" />
-            <h3 className="font-display text-2xl font-bold">
+          <div className="absolute inset-0 rounded-2xl bg-[#2C1509]/82 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-center text-white gb-game-fade-in">
+            <UtensilsCrossed className="w-12 h-12 text-orange-400 mb-3" />
+            <h3 className="font-display text-2xl font-bold text-amber-200">
               {status === 'over' ? 'Shift Complete!' : 'Cooking Fever: Bistro'}
             </h3>
-            <p className="text-sm text-white/85 mt-1 max-w-sm">
+            <p className="text-sm text-amber-50/85 mt-1 max-w-sm">
               {status === 'over'
                 ? `Guests Served: ${servedCount} · Final Score: ${score} pts`
                 : 'Grill burgers, cook fries, pour drinks, and serve waiting guests fast for speed tips!'}
@@ -479,7 +479,7 @@ export function CookingFeverGame({
             <button
               type="button"
               onClick={startShift}
-              className="mt-5 px-6 py-2.5 rounded-xl bg-[#FFD43B] text-[#003B24] font-bold text-sm hover:bg-white cursor-pointer"
+              className="mt-5 px-6 py-2.5 rounded-xl bg-gradient-to-r from-orange-500 to-amber-400 text-stone-950 font-bold text-sm hover:brightness-110 cursor-pointer"
             >
               {status === 'over' ? 'Play Next Shift' : 'Open Bistro'}
             </button>

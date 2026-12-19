@@ -215,9 +215,19 @@ export function SnakeIoGame({
     if (!ctx) return;
 
     const drawStatic = () => {
-      ctx.fillStyle = '#041C12';
+      const bg = ctx.createRadialGradient(
+        canvas.width / 2,
+        canvas.height / 2,
+        40,
+        canvas.width / 2,
+        canvas.height / 2,
+        canvas.width * 0.7
+      );
+      bg.addColorStop(0, '#131d3d');
+      bg.addColorStop(1, '#090e21');
+      ctx.fillStyle = bg;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.strokeStyle = 'rgba(234,247,232,0.06)';
+      ctx.strokeStyle = 'rgba(56,189,248,0.09)';
       for (let x = 0; x < canvas.width; x += 36) {
         ctx.beginPath();
         ctx.moveTo(x, 0);
@@ -366,14 +376,25 @@ export function SnakeIoGame({
       const camX = nextHead.x - canvas.width / 2;
       const camY = nextHead.y - canvas.height / 2;
 
-      ctx.fillStyle = '#041C12';
+      // Deep space neon arena background with subtle radial vignette
+      const arenaBg = ctx.createRadialGradient(
+        canvas.width / 2,
+        canvas.height / 2,
+        60,
+        canvas.width / 2,
+        canvas.height / 2,
+        canvas.width * 0.72
+      );
+      arenaBg.addColorStop(0, '#0F1B3A');
+      arenaBg.addColorStop(1, '#050A18');
+      ctx.fillStyle = arenaBg;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
       ctx.save();
       ctx.translate(-camX, -camY);
 
-      // Grid
-      ctx.strokeStyle = 'rgba(74, 222, 128, 0.08)';
+      // Neon Arena Grid
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.11)';
       ctx.lineWidth = 1;
       const startGx = Math.max(0, Math.floor(camX / 48) * 48);
       const endGx = Math.min(WORLD_SIZE, camX + canvas.width + 48);
@@ -392,75 +413,144 @@ export function SnakeIoGame({
         ctx.stroke();
       }
 
-      // Arena border
+      // Luminous Arena Danger Border
+      ctx.strokeStyle = 'rgba(239, 68, 68, 0.25)';
+      ctx.lineWidth = 16;
+      ctx.strokeRect(10, 10, WORLD_SIZE - 20, WORLD_SIZE - 20);
       ctx.strokeStyle = '#EF4444';
-      ctx.lineWidth = 6;
+      ctx.lineWidth = 4;
       ctx.strokeRect(10, 10, WORLD_SIZE - 20, WORLD_SIZE - 20);
 
-      // Orbs with subtle radial glow
+      // Orbs with subtle radial glow & specular highlight
       for (const orb of st.orbs) {
         if (
-          orb.x < camX - 20 ||
-          orb.x > camX + canvas.width + 20 ||
-          orb.y < camY - 20 ||
-          orb.y > camY + canvas.height + 20
+          orb.x < camX - 24 ||
+          orb.x > camX + canvas.width + 24 ||
+          orb.y < camY - 24 ||
+          orb.y > camY + canvas.height + 24
         ) {
           continue;
         }
         ctx.fillStyle = orb.color;
-        ctx.globalAlpha = 0.25;
+        ctx.globalAlpha = 0.22;
         ctx.beginPath();
-        ctx.arc(orb.x, orb.y, orb.r + 3.5, 0, Math.PI * 2);
+        ctx.arc(orb.x, orb.y, orb.r + 5, 0, Math.PI * 2);
         ctx.fill();
         ctx.globalAlpha = 1;
         ctx.beginPath();
         ctx.arc(orb.x, orb.y, orb.r, 0, Math.PI * 2);
         ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.75)';
+        ctx.beginPath();
+        ctx.arc(orb.x - orb.r * 0.28, orb.y - orb.r * 0.28, orb.r * 0.32, 0, Math.PI * 2);
+        ctx.fill();
       }
 
-      // Rivals with smooth tapered tail
+      // Rivals with smooth tapered tail & soft contact shadow
       for (const rival of st.rivals) {
         const len = rival.segments.length;
         for (let i = len - 1; i >= 0; i--) {
           const seg = rival.segments[i];
-          const taper = i === 0 ? 10.5 : Math.max(5.5, 9.5 - (i / Math.max(1, len)) * 3.5);
-          ctx.fillStyle = i === 0 ? '#FFFFFF' : rival.color;
+          const taper = i === 0 ? 11 : Math.max(5.5, 9.8 - (i / Math.max(1, len)) * 3.8);
+          ctx.fillStyle = 'rgba(0,0,0,0.32)';
+          ctx.beginPath();
+          ctx.arc(seg.x + 2, seg.y + 3, taper, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = i === 0 ? '#F8FAFC' : i % 3 === 0 ? '#FFFFFF' : rival.color;
+          ctx.globalAlpha = i % 3 === 0 && i !== 0 ? 0.8 : 1;
           ctx.beginPath();
           ctx.arc(seg.x, seg.y, taper, 0, Math.PI * 2);
           ctx.fill();
+          ctx.globalAlpha = 1;
         }
       }
 
-      // Player Worm with glowing emerald & gold stripes
+      // Player Worm with glowing cyan & electric boost aura
       const pLen = st.player.length;
+      if (canBoost) {
+        const boostGlow = ctx.createRadialGradient(
+          nextHead.x,
+          nextHead.y,
+          4,
+          nextHead.x,
+          nextHead.y,
+          36
+        );
+        boostGlow.addColorStop(0, 'rgba(253, 224, 71, 0.45)');
+        boostGlow.addColorStop(1, 'rgba(253, 224, 71, 0)');
+        ctx.fillStyle = boostGlow;
+        ctx.beginPath();
+        ctx.arc(nextHead.x, nextHead.y, 36, 0, Math.PI * 2);
+        ctx.fill();
+      }
       for (let i = pLen - 1; i >= 0; i--) {
         const seg = st.player[i];
-        const taper = i === 0 ? 11.5 : Math.max(6, 10 - (i / Math.max(1, pLen)) * 3.8);
+        const taper = i === 0 ? 12 : Math.max(6, 10.5 - (i / Math.max(1, pLen)) * 4);
+        ctx.fillStyle = 'rgba(0,0,0,0.34)';
+        ctx.beginPath();
+        ctx.arc(seg.x + 2, seg.y + 3, taper, 0, Math.PI * 2);
+        ctx.fill();
         ctx.fillStyle =
           i === 0
-            ? '#FFD43B'
+            ? '#E0F2FE'
             : i % 3 === 0
-            ? '#4ADE80'
+            ? canBoost
+              ? '#FEF08A'
+              : '#22D3EE'
             : canBoost
-            ? '#FDE047'
-            : '#008A2E';
+            ? '#F59E0B'
+            : '#2563EB';
         ctx.beginPath();
         ctx.arc(seg.x, seg.y, taper, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // Eyes on player head
+      // Glossy expressive eyes on player head
       const ex1 = nextHead.x + Math.cos(st.angle - 0.5) * 6;
       const ey1 = nextHead.y + Math.sin(st.angle - 0.5) * 6;
       const ex2 = nextHead.x + Math.cos(st.angle + 0.5) * 6;
       const ey2 = nextHead.y + Math.sin(st.angle + 0.5) * 6;
-      ctx.fillStyle = '#003B24';
+      ctx.fillStyle = '#FFFFFF';
       ctx.beginPath();
-      ctx.arc(ex1, ey1, 2.2, 0, Math.PI * 2);
-      ctx.arc(ex2, ey2, 2.2, 0, Math.PI * 2);
+      ctx.arc(ex1, ey1, 3.3, 0, Math.PI * 2);
+      ctx.arc(ex2, ey2, 3.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#0F172A';
+      ctx.beginPath();
+      ctx.arc(ex1 + Math.cos(st.angle) * 1.1, ey1 + Math.sin(st.angle) * 1.1, 1.8, 0, Math.PI * 2);
+      ctx.arc(ex2 + Math.cos(st.angle) * 1.1, ey2 + Math.sin(st.angle) * 1.1, 1.8, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.restore();
+
+      // Sleek Live Arena Mini-Map (top-right radar)
+      const mapSize = 74;
+      const mx = canvas.width - mapSize - 12;
+      const my = 12;
+      ctx.fillStyle = 'rgba(2, 6, 23, 0.72)';
+      ctx.beginPath();
+      ctx.roundRect(mx, my, mapSize, mapSize, 10);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      for (const rival of st.rivals) {
+        const rh = rival.segments[0];
+        ctx.fillStyle = rival.color;
+        ctx.beginPath();
+        ctx.arc(mx + (rh.x / WORLD_SIZE) * mapSize, my + (rh.y / WORLD_SIZE) * mapSize, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#22D3EE';
+      ctx.beginPath();
+      ctx.arc(
+        mx + (nextHead.x / WORLD_SIZE) * mapSize,
+        my + (nextHead.y / WORLD_SIZE) * mapSize,
+        3.2,
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
 
       rafRef.current = requestAnimationFrame(tick);
     };
@@ -483,14 +573,14 @@ export function SnakeIoGame({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-4 text-sm font-mono-num">
-          <span className="px-3 py-1 rounded bg-[#EAF7E8] text-[#003B24] font-bold">
+        <div className="flex flex-wrap items-center gap-3 text-sm font-mono-num">
+          <span className="px-3 py-1 rounded-lg bg-cyan-500/20 border border-cyan-400/35 text-cyan-200 font-bold">
             Mass: {score}
           </span>
-          <span className="px-3 py-1 rounded bg-[#EAF7E8] text-[#003B24]">
+          <span className="px-3 py-1 rounded-lg bg-rose-500/20 border border-rose-400/35 text-rose-200 font-semibold">
             Rivals Out: {rivalsDefeated}
           </span>
-          <span className="px-3 py-1 rounded bg-[#FFD43B]/35 text-[#003B24] font-semibold">
+          <span className="px-3 py-1 rounded-lg bg-indigo-500/25 border border-indigo-400/35 text-indigo-100 font-semibold">
             Best: {Math.max(bestScore, score)}
           </span>
         </div>
@@ -513,8 +603,8 @@ export function SnakeIoGame({
             disabled={status !== 'playing'}
             className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer transition-colors disabled:opacity-45 ${
               boosting
-                ? 'bg-[#FFD43B] text-[#003B24]'
-                : 'bg-[#003B24] text-white hover:bg-[#008A2E]'
+                ? 'bg-cyan-300 text-slate-950'
+                : 'bg-indigo-600 text-white hover:bg-indigo-500'
             }`}
           >
             <Zap className="w-3.5 h-3.5" />
@@ -525,7 +615,7 @@ export function SnakeIoGame({
             type="button"
             onClick={startGame}
             disabled={locked}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#008A2E] text-white text-xs font-semibold hover:bg-[#003B24] disabled:opacity-50 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-cyan-500 text-slate-950 text-xs font-bold hover:bg-cyan-400 disabled:opacity-50 cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>{status === 'playing' ? 'Restart' : 'Start Arena'}</span>
@@ -550,26 +640,31 @@ export function SnakeIoGame({
             stateRef.current.boost = false;
             setBoosting(false);
           }}
-          className="w-full max-w-[680px] aspect-[17/10] rounded-xl border-2 border-[#003B24]/20 touch-none bg-[#041C12] cursor-crosshair"
+          className="w-full max-w-[680px] aspect-[17/10] rounded-xl border-2 border-cyan-400/35 shadow-lg shadow-cyan-950/50 touch-none bg-[#090E21] cursor-crosshair"
         />
 
         {status !== 'playing' && !locked ? (
-          <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#003B24]/75 rounded-xl text-white p-4 text-center">
-            <p className="font-display text-xl font-bold mb-1">
-              {status === 'over' ? 'Worm Crashed!' : 'Snake.io: Slither Worms'}
-            </p>
-            <p className="text-xs text-white/80 mb-4 max-w-sm">
-              {status === 'over'
-                ? `Final Mass: ${score} · Rivals Eliminated: ${rivalsDefeated}`
-                : 'Move mouse, touch, or Arrow Keys to slither. Hold click or Space to boost past rival worms!'}
-            </p>
-            <button
-              type="button"
-              onClick={startGame}
-              className="px-5 py-2.5 rounded-lg bg-[#FFD43B] text-[#003B24] font-semibold text-sm hover:bg-[#ffe066] cursor-pointer"
-            >
-              {status === 'over' ? 'Play Again' : 'Enter Arena'}
-            </button>
+          <div className="absolute inset-0 flex items-center justify-center bg-[#050A18]/78 backdrop-blur-sm rounded-xl p-4">
+            <div className="max-w-sm w-full rounded-2xl border border-cyan-400/35 bg-[#0F1B3A]/92 p-5 sm:p-6 text-center text-white shadow-2xl gb-game-pop">
+              <span className="inline-block px-2.5 py-0.5 rounded-full bg-cyan-500/20 border border-cyan-400/35 text-[10px] font-bold uppercase tracking-widest text-cyan-300 mb-2">
+                {status === 'over' ? 'Round Over' : 'Neon Battle Arena'}
+              </span>
+              <p className="font-display text-2xl font-bold text-cyan-200 mb-1.5">
+                {status === 'over' ? 'Worm Crashed!' : 'Snake.io: Slither Worms'}
+              </p>
+              <p className="text-xs sm:text-sm text-slate-200/90 mb-5 leading-relaxed">
+                {status === 'over'
+                  ? `Final Mass: ${score.toLocaleString()} · Rivals Out: ${rivalsDefeated} · Best: ${Math.max(bestScore, score).toLocaleString()}`
+                  : 'Move mouse, touch, or Arrow Keys to slither. Hold click or Space to turbo-boost and cut off rival worms!'}
+              </p>
+              <button
+                type="button"
+                onClick={startGame}
+                className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-blue-500 text-slate-950 font-bold text-sm hover:brightness-110 active:scale-95 transition-all cursor-pointer shadow-lg shadow-cyan-950/50"
+              >
+                {status === 'over' ? 'Play Again' : 'Enter Arena'}
+              </button>
+            </div>
           </div>
         ) : null}
       </div>

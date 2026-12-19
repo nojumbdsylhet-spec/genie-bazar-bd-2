@@ -7,6 +7,161 @@ import fs2 from "fs";
 import multer from "multer";
 import path2 from "path";
 
+// src/lib/smartSearch.ts
+function normalizeSearchText(input) {
+  return String(input || "").normalize("NFC").replace(/[\u0000-\u001F\u007F]/g, " ").replace(/\u09AF\u09BC/g, "\u09DF").replace(/\u09A1\u09BC/g, "\u09DC").replace(/\u09A2\u09BC/g, "\u09DD").toLowerCase().replace(/\s+/g, " ").trim();
+}
+function cleanSearchKeyword(input) {
+  return String(input || "").normalize("NFC").replace(/[\u0000-\u001F\u007F]/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
+}
+var BILINGUAL_SYNONYM_GROUPS = [
+  ["\u09B9\u09C1\u09A1\u09BF", "hoodie", "hoodies", "sweatshirt", "\u099C\u09CD\u09AF\u09BE\u0995\u09C7\u099F", "jacket", "\u09B6\u09C0\u09A4", "winter"],
+  ["\u099F\u09BF-\u09B6\u09BE\u09B0\u09CD\u099F", "\u099F\u09BF\u09B6\u09BE\u09B0\u09CD\u099F", "\u099F\u09BF \u09B6\u09BE\u09B0\u09CD\u099F", "t-shirt", "tshirt", "tee"],
+  ["\u09B6\u09BE\u09B0\u09CD\u099F", "shirt", "shirts"],
+  ["\u09AA\u09CD\u09AF\u09BE\u09A8\u09CD\u099F", "pant", "pants", "trouser", "\u099C\u09BF\u09A8\u09CD\u09B8", "jeans"],
+  ["\u09AA\u09BE\u099E\u09CD\u099C\u09BE\u09AC\u09BF", "panjabi", "punjabi", "kurta"],
+  ["\u09B6\u09BE\u09DC\u09BF", "\u09B6\u09BE\u09A1\u09BC\u09BF", "saree", "sari"],
+  ["\u099C\u09C1\u09A4\u09BE", "\u099C\u09C1\u09A4\u09CB", "shoe", "shoes", "sneaker", "sneakers", "footwear"],
+  ["\u09AC\u09CD\u09AF\u09BE\u0997", "bag", "bags", "backpack", "\u09A4\u09B2\u09C7", "tote", "wallet", "\u0993\u09DF\u09BE\u09B2\u09C7\u099F", "\u0993\u09AF\u09BC\u09BE\u09B2\u09C7\u099F"],
+  ["\u0998\u09DC\u09BF", "\u0998\u09A1\u09BC\u09BF", "watch", "watches", "smartwatch"],
+  ["\u09AB\u09CB\u09A8", "\u09AE\u09CB\u09AC\u09BE\u0987\u09B2", "phone", "mobile", "smartphone"],
+  ["\u09B9\u09C7\u09A1\u09AB\u09CB\u09A8", "headphone", "headphones", "earphone", "earbuds", "\u0987\u09DF\u09BE\u09B0\u09AB\u09CB\u09A8", "\u0987\u09AF\u09BC\u09BE\u09B0\u09AB\u09CB\u09A8"],
+  ["\u099A\u09B6\u09AE\u09BE", "\u09B8\u0999\u09CD\u0997\u09CD\u09B2\u09BE\u09B8", "\u09B8\u09BE\u09A8\u0997\u09CD\u09B2\u09BE\u09B8", "sunglass", "sunglasses", "glasses"],
+  ["\u09AB\u09C7\u09B8\u0993\u09DF\u09BE\u09B6", "\u09AB\u09C7\u09B8\u0993\u09AF\u09BC\u09BE\u09B6", "face wash", "facewash", "cleanser", "\u09B9\u09B2\u09C1\u09A6", "turmeric"],
+  ["\u09B2\u09CB\u09B6\u09A8", "lotion", "body lotion", "\u09AC\u09A1\u09BF \u09B2\u09CB\u09B6\u09A8"],
+  ["\u0995\u09CD\u09B0\u09BF\u09AE", "cream", "moisturizer", "\u09AE\u09DF\u09C7\u09B6\u09CD\u099A\u09BE\u09B0\u09BE\u0987\u099C\u09BE\u09B0", "\u09AE\u09AF\u09BC\u09C7\u09B6\u09CD\u099A\u09BE\u09B0\u09BE\u0987\u099C\u09BE\u09B0"],
+  ["\u09B8\u09BE\u09A8\u09B8\u09CD\u0995\u09CD\u09B0\u09BF\u09A8", "sunscreen", "sunblock", "spf"],
+  ["\u09B8\u09CD\u0995\u09BF\u09A8\u0995\u09C7\u09DF\u09BE\u09B0", "\u09B8\u09CD\u0995\u09BF\u09A8\u0995\u09C7\u09AF\u09BC\u09BE\u09B0", "\u09B8\u09CD\u0995\u09BF\u09A8 \u0995\u09C7\u09DF\u09BE\u09B0", "\u09B8\u09CD\u0995\u09BF\u09A8 \u0995\u09C7\u09AF\u09BC\u09BE\u09B0", "skin care", "skincare", "beauty", "\u09AC\u09BF\u0989\u099F\u09BF"],
+  ["\u09B6\u09CD\u09AF\u09BE\u09AE\u09CD\u09AA\u09C1", "shampoo", "hair", "\u099A\u09C1\u09B2"],
+  ["\u09B8\u09BE\u09AC\u09BE\u09A8", "soap", "body wash"],
+  ["\u09A4\u09C7\u09B2", "oil", "hair oil", "serum", "\u09B8\u09BF\u09B0\u09BE\u09AE"],
+  ["\u09AA\u09BE\u09B0\u09AB\u09BF\u0989\u09AE", "\u0986\u09A4\u09B0", "perfume", "fragrance", "attar", "body spray"],
+  ["\u09AC\u09C7\u09AC\u09BF", "\u09AC\u09BE\u099A\u09CD\u099A\u09BE", "\u09B6\u09BF\u09B6\u09C1", "baby", "beby", "kids", "kid"],
+  ["\u09AB\u09CD\u09AF\u09BE\u09B6\u09A8", "fashion", "clothing", "\u09AA\u09CB\u09B6\u09BE\u0995", "\u099C\u09BE\u09AE\u09BE"],
+  ["\u0985\u09AB\u09BE\u09B0", "\u09A1\u09BF\u09B8\u0995\u09BE\u0989\u09A8\u09CD\u099F", "\u099B\u09BE\u09DC", "\u099B\u09BE\u09A1\u09BC", "offer", "sale", "discount", "combo", "\u0995\u09AE\u09CD\u09AC\u09CB"],
+  ["\u0995\u09C7\u099F\u09B2\u09BF", "kettle", "mug", "\u09AE\u0997", "bottle", "\u09AC\u09CB\u09A4\u09B2"],
+  ["\u099A\u09BE\u09B0\u09CD\u099C\u09BE\u09B0", "charger", "cable", "\u0995\u09CD\u09AF\u09BE\u09AC\u09B2", "powerbank", "\u09AA\u09BE\u0993\u09DF\u09BE\u09B0 \u09AC\u09CD\u09AF\u09BE\u0982\u0995", "\u09AA\u09BE\u0993\u09AF\u09BC\u09BE\u09B0 \u09AC\u09CD\u09AF\u09BE\u0982\u0995"]
+];
+function expandQueryTerms(normalizedQuery) {
+  const terms = /* @__PURE__ */ new Set();
+  if (!normalizedQuery) return [];
+  terms.add(normalizedQuery);
+  const tokens = normalizedQuery.split(" ").filter((t) => t.length >= 1);
+  for (const t of tokens) {
+    terms.add(t);
+  }
+  for (const group of BILINGUAL_SYNONYM_GROUPS) {
+    const normGroup = group.map((g) => normalizeSearchText(g));
+    const hits = normGroup.some(
+      (g) => normalizedQuery.includes(g) || tokens.includes(g)
+    );
+    if (hits) {
+      for (const alt of normGroup) {
+        terms.add(alt);
+      }
+    }
+  }
+  return Array.from(terms);
+}
+function searchProductsSmart(products, rawQuery, options = {}) {
+  const { categoryId = null, sortBy = "featured" } = options;
+  const scoped = products.filter((p) => {
+    if (!p.is_active) return false;
+    if (categoryId !== null && p.category_id !== categoryId) return false;
+    return true;
+  });
+  const qNorm = normalizeSearchText(rawQuery);
+  if (!qNorm) {
+    const sorted = [...scoped];
+    if (sortBy === "price-asc") sorted.sort((a, b) => a.price - b.price);
+    else if (sortBy === "price-desc") sorted.sort((a, b) => b.price - a.price);
+    return {
+      results: sorted,
+      matchedCategory: "",
+      topProduct: sorted[0] || null
+    };
+  }
+  const tokens = qNorm.split(" ").filter((t) => t.length >= 1);
+  const expandedTerms = expandQueryTerms(qNorm);
+  const scored = [];
+  for (const product of scoped) {
+    const nameNorm = normalizeSearchText(product.name || "");
+    const catNorm = normalizeSearchText(product.category_name || "");
+    const slugNorm = normalizeSearchText((product.slug || "").replace(/-/g, " "));
+    const descNorm = normalizeSearchText(product.description || "");
+    const detailsNorm = normalizeSearchText(
+      Array.isArray(product.details) ? product.details.join(" ") : ""
+    );
+    const combined = `${nameNorm} ${catNorm} ${slugNorm} ${descNorm} ${detailsNorm}`;
+    let score = 0;
+    if (nameNorm === qNorm) score += 40;
+    else if (nameNorm.startsWith(qNorm)) score += 26;
+    else if (nameNorm.includes(qNorm)) score += 18;
+    if (catNorm === qNorm) score += 20;
+    else if (catNorm.includes(qNorm)) score += 12;
+    if (slugNorm.includes(qNorm)) score += 10;
+    if (detailsNorm.includes(qNorm)) score += 8;
+    if (descNorm.includes(qNorm)) score += 6;
+    let matchedTokenCount = 0;
+    for (const tok of tokens) {
+      if (tok.length < 2 && tokens.length > 1) continue;
+      if (nameNorm.includes(tok)) {
+        score += 7;
+        matchedTokenCount += 1;
+      } else if (catNorm.includes(tok)) {
+        score += 5;
+        matchedTokenCount += 1;
+      } else if (detailsNorm.includes(tok) || slugNorm.includes(tok)) {
+        score += 4;
+        matchedTokenCount += 1;
+      } else if (descNorm.includes(tok)) {
+        score += 2.5;
+        matchedTokenCount += 1;
+      }
+    }
+    if (score === 0) {
+      for (const alt of expandedTerms) {
+        if (alt === qNorm) continue;
+        if (nameNorm.includes(alt)) score += 10;
+        else if (catNorm.includes(alt)) score += 8;
+        else if (detailsNorm.includes(alt) || descNorm.includes(alt)) score += 4;
+      }
+    } else if (matchedTokenCount === tokens.length && tokens.length > 1) {
+      score += 8;
+    }
+    if (score > 0 && combined.length > 0) {
+      if (product.is_featured) score += 0.5;
+      scored.push({ product, score });
+    }
+  }
+  if (sortBy === "price-asc") {
+    scored.sort((a, b) => a.product.price - b.product.price || b.score - a.score);
+  } else if (sortBy === "price-desc") {
+    scored.sort((a, b) => b.product.price - a.product.price || b.score - a.score);
+  } else {
+    scored.sort((a, b) => b.score - a.score || b.product.id - a.product.id);
+  }
+  const results = scored.map((s) => s.product);
+  const topProduct = scored[0]?.product || null;
+  return {
+    results,
+    matchedCategory: topProduct?.category_name || "",
+    topProduct
+  };
+}
+function matchCategoriesSmart(categories, rawQuery) {
+  const qNorm = normalizeSearchText(rawQuery);
+  if (!qNorm) return categories.filter((c) => c.is_active).slice(0, 6);
+  const expanded = expandQueryTerms(qNorm);
+  return categories.filter((c) => {
+    if (!c.is_active) return false;
+    const hay = normalizeSearchText(
+      `${c.name || ""} ${(c.slug || "").replace(/-/g, " ")} ${c.description || ""}`
+    );
+    return expanded.some((term) => hay.includes(term));
+  });
+}
+
 // src/types.ts
 var ORDER_STATUSES = [
   "Pending",
@@ -79,6 +234,153 @@ var GAMING_ZONE_GAMES = [
     genre: "Fashion",
     description: "Mix hairstyles, expressions, outfits, shoes, wings, and magical props to style your avatar and score on the Runway!",
     controlsHint: "Tap Style Categories & Colors \xB7 Click Score Look for Points"
+  },
+  {
+    id: "paper-io",
+    name: "Paper.io: Territory Wars",
+    genre: "Arcade",
+    description: "Claim colorful territory across the smooth arena, loop back safely to expand your kingdom, and cut off rival trails!",
+    controlsHint: "Arrow Keys / WASD / Swipe / Mobile D-Pad"
+  },
+  {
+    id: "temple-run",
+    name: "Temple Endless Runner",
+    genre: "Runner",
+    description: "Sprint through an ancient sunlit jungle temple in dynamic 3D perspective, dodge stone pillars, leap traps, and collect golden idols!",
+    controlsHint: "Left/Right Switch Lane \xB7 Up Jump \xB7 Down Slide / Mobile Pad"
+  },
+  {
+    id: "shark-evolution",
+    name: "Shark Ocean Hunt",
+    genre: "Arcade",
+    description: "Swim through a sunlit underwater reef, hunt fish schools to grow larger, lunge boost through targets, and dodge sea mines!",
+    controlsHint: "Mouse / Touch Drag or Arrow Keys \xB7 Space / Boost Button"
+  },
+  {
+    id: "piano-tiles",
+    name: "Piano Beat Tiles",
+    genre: "Music",
+    description: "Tap falling glossy piano keys on the beat to play real synthesized melodies and build nonstop streak combos!",
+    controlsHint: "Tap Tiles or Press A / S / D / F Keys"
+  },
+  {
+    id: "car-racing",
+    name: "Car Racing Turbo",
+    genre: "Driving",
+    description: "Race your sleek sports car along a sunlit highway, weave past rival traffic, grab coins, and trigger Nitro boost!",
+    controlsHint: "Left/Right Steer \xB7 Up/Space Nitro Boost / Mobile Pad"
+  },
+  {
+    id: "2048-puzzle",
+    name: "2048 Puzzle",
+    genre: "Puzzle",
+    description: "Slide numbered tiles across the sleek wooden board, merge matching powers, and reach the legendary 2048 tile!",
+    controlsHint: "Arrow Keys / Swipe / On-Screen Arrows"
+  },
+  {
+    id: "tetris-classic",
+    name: "Tetris Classic",
+    genre: "Puzzle",
+    description: "Stack vibrant beveled blocks with ghost-piece preview, rotate smartly, clear lines, and level up the speed!",
+    controlsHint: "Left/Right Move \xB7 Up Rotate \xB7 Down Drop \xB7 Space Hard Drop"
+  },
+  {
+    id: "bubble-shooter",
+    name: "Bubble Shooter",
+    genre: "Arcade",
+    description: "Aim your precision cannon, bounce glossy bubbles off walls, and pop colorful clusters before they reach the bottom!",
+    controlsHint: "Move Pointer / Touch to Aim \xB7 Tap / Click to Shoot"
+  },
+  {
+    id: "fruit-slice",
+    name: "Fruit Slice",
+    genre: "Arcade",
+    description: "Swipe your glowing blade to slice flying juicy fruits into halves with splash combos while avoiding spiked bombs!",
+    controlsHint: "Swipe / Drag Mouse or Finger Across Fruits"
+  },
+  {
+    id: "wood-block",
+    name: "Wood Block Puzzle",
+    genre: "Puzzle",
+    description: "Place warm carved wooden blocks onto the 8\xD78 grid, clear full rows or columns, and chase huge combo bonuses!",
+    controlsHint: "Tap a Block Piece, Then Tap the Board to Place"
+  },
+  {
+    id: "flying-bird",
+    name: "Flying Bird",
+    genre: "Arcade",
+    description: "Flap smoothly across a sunlit parallax sky and thread through bamboo stone gates for a soaring high score!",
+    controlsHint: "Tap Screen / Click / Space / Up Arrow to Flap"
+  },
+  {
+    id: "memory-card",
+    name: "Memory Card Match",
+    genre: "Puzzle",
+    description: "Flip crisp tactile cards to discover matching pairs in the fewest moves and fastest time!",
+    controlsHint: "Tap Any Two Cards to Match Pairs"
+  },
+  {
+    id: "tic-tac-toe",
+    name: "Tic Tac Toe",
+    genre: "Board",
+    description: "Challenge a smart unbeatable AI bot or play a friend locally on a bold high-contrast wooden grid.",
+    controlsHint: "Tap Any Open Square \xB7 Switch AI / 2-Player Mode"
+  },
+  {
+    id: "chess-ai",
+    name: "Chess vs AI",
+    genre: "Board",
+    description: "Play real legal-move chess on a tournament-green & walnut board against a responsive AI opponent.",
+    controlsHint: "Tap a Piece to Highlight Legal Moves \xB7 Tap Target Square"
+  },
+  {
+    id: "water-sort",
+    name: "Water Sort Puzzle",
+    genre: "Puzzle",
+    description: "Pour layered glowing liquids between crystal tubes until every tube holds a single pure color!",
+    controlsHint: "Tap Source Tube, Then Destination Tube"
+  },
+  {
+    id: "brick-breaker",
+    name: "Brick Breaker",
+    genre: "Arcade",
+    description: "Bounce a blazing energy ball off your metallic paddle to shatter multi-hit bricks across dynamic levels!",
+    controlsHint: "Move Mouse / Touch Drag or Left/Right Keys"
+  },
+  {
+    id: "basketball-shot",
+    name: "Basketball Shot",
+    genre: "Sports",
+    description: "Drag to set power and arc angle, launch the leather basketball through the hoop, and rack up swish streaks!",
+    controlsHint: "Drag Backward on Court to Aim & Release to Shoot"
+  },
+  {
+    id: "minesweeper",
+    name: "Minesweeper",
+    genre: "Puzzle",
+    description: "Deduce safe squares from number clues, flag hidden mines with touch-friendly Flag mode, and clear the board!",
+    controlsHint: "Tap to Reveal \xB7 Toggle Flag Mode for Mines"
+  },
+  {
+    id: "candy-match",
+    name: "Candy Match",
+    genre: "Puzzle",
+    description: "Swap glossy jewel candies to line up 3 or more, trigger sparkling cascades, and beat the move target!",
+    controlsHint: "Tap One Candy, Then an Adjacent Candy to Swap"
+  },
+  {
+    id: "gold-miner",
+    name: "Gold Miner",
+    genre: "Arcade",
+    description: "Time your swinging steel claw to haul golden nuggets, bright diamonds, and bonus bags before the clock runs out!",
+    controlsHint: "Tap / Click / Space / Down Arrow to Launch Claw"
+  },
+  {
+    id: "word-guess",
+    name: "Word Guess",
+    genre: "Word",
+    description: "Crack the secret 5-letter word in 6 tries using crisp color-coded letter clues and the on-screen keyboard!",
+    controlsHint: "Type on Keyboard or Tap On-Screen Letters"
   }
 ];
 
@@ -311,6 +613,36 @@ function initSchema(database) {
       sent_at TEXT NOT NULL,
       UNIQUE(product_id, subscriber_email)
     );
+
+    CREATE TABLE IF NOT EXISTS search_keywords (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      keyword TEXT NOT NULL,
+      keyword_normalized TEXT NOT NULL UNIQUE,
+      search_count INTEGER NOT NULL DEFAULT 1,
+      last_result_count INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'No Product Found' CHECK(status IN ('Product Found', 'No Product Found')),
+      category_name TEXT NOT NULL DEFAULT '',
+      top_product_id INTEGER,
+      top_product_name TEXT NOT NULL DEFAULT '',
+      first_searched_at TEXT NOT NULL,
+      last_searched_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS search_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      keyword TEXT NOT NULL,
+      keyword_normalized TEXT NOT NULL,
+      result_count INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'No Product Found' CHECK(status IN ('Product Found', 'No Product Found')),
+      category_name TEXT NOT NULL DEFAULT '',
+      top_product_id INTEGER,
+      top_product_name TEXT NOT NULL DEFAULT '',
+      searched_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_search_keywords_count ON search_keywords(search_count DESC, last_searched_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_search_events_searched_at ON search_events(searched_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_search_events_keyword_norm ON search_events(keyword_normalized);
   `);
   const orderCols = database.prepare("PRAGMA table_info('orders')").all();
   const colNames = new Set(orderCols.map((c) => c.name));
@@ -6132,6 +6464,133 @@ async function updateOwnNewsletterStatus(customer, subscribe) {
   await persistDbAfterWrite();
   return stripPublicSubscriber(await getSubscriberByEmail(emailNorm));
 }
+async function subscribePublicNewsletterEmail(rawEmail) {
+  const emailNorm = validateEmailAddress(rawEmail);
+  if (!emailNorm) {
+    throw new Error("\u0985\u09A8\u09C1\u0997\u09CD\u09B0\u09B9 \u0995\u09B0\u09C7 \u098F\u0995\u099F\u09BF \u09B8\u09A0\u09BF\u0995 \u0987\u09AE\u09C7\u0987\u09B2 \u09A0\u09BF\u0995\u09BE\u09A8\u09BE \u09A6\u09BF\u09A8\u0964");
+  }
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const existing = await getSubscriberByEmail(emailNorm);
+  if (existing && existing.status === "Active") {
+    return {
+      ok: true,
+      alreadySubscribed: true,
+      subscriber: stripPublicSubscriber(existing),
+      message: "\u098F\u0987 \u0987\u09AE\u09C7\u0987\u09B2\u099F\u09BF \u0987\u09A4\u09BF\u09AE\u09A7\u09CD\u09AF\u09C7\u0987 \u09B8\u09BE\u09AC\u09B8\u09CD\u0995\u09CD\u09B0\u09BE\u0987\u09AC \u0995\u09B0\u09BE \u0986\u099B\u09C7! \u0986\u09AA\u09A8\u09BF GENIE BAZAR-\u098F\u09B0 \u09B8\u09AC \u0986\u09AA\u09A1\u09C7\u099F \u09AA\u09BE\u09AC\u09C7\u09A8\u0964"
+    };
+  }
+  const unsubToken = existing?.unsubscribe_token || randomTokenHex(24);
+  const subscriberName = existing?.subscriber_name || emailNorm.split("@")[0].slice(0, 60);
+  if (await hasNormalizedCustomerTables()) {
+    const admin = getSupabaseAdmin();
+    if (existing) {
+      const { data: data2, error: error2 } = await admin.from("newsletter_subscribers").update({
+        status: "Active",
+        verification_status: true,
+        subscribed_at: existing.subscribed_at || now,
+        unsubscribed_at: null,
+        updated_at: now
+      }).eq("id", existing.id).select("*").single();
+      if (error2) throw new Error(error2.message);
+      return {
+        ok: true,
+        alreadySubscribed: false,
+        subscriber: stripPublicSubscriber(data2),
+        message: "\u09A7\u09A8\u09CD\u09AF\u09AC\u09BE\u09A6! \u0986\u09AA\u09A8\u09BF \u09B8\u09AB\u09B2\u09AD\u09BE\u09AC\u09C7 \u09B8\u09BE\u09AC\u09B8\u09CD\u0995\u09CD\u09B0\u09BE\u0987\u09AC \u0995\u09B0\u09C7\u099B\u09C7\u09A8\u0964 GENIE BAZAR-\u098F\u09B0 \u09B8\u09AC \u0986\u09AA\u09A1\u09C7\u099F \u09AA\u09C7\u09DF\u09C7 \u09AF\u09BE\u09AC\u09C7\u09A8\u0964"
+      };
+    }
+    const { data, error } = await admin.from("newsletter_subscribers").insert({
+      customer_id: null,
+      auth_user_id: null,
+      email: emailNorm,
+      email_normalized: emailNorm,
+      subscriber_name: subscriberName,
+      status: "Active",
+      verification_status: true,
+      unsubscribe_token: unsubToken,
+      subscribed_at: now,
+      unsubscribed_at: null,
+      created_at: now,
+      updated_at: now
+    }).select("*").single();
+    if (error) throw new Error(error.message);
+    return {
+      ok: true,
+      alreadySubscribed: false,
+      subscriber: stripPublicSubscriber(data),
+      message: "\u09A7\u09A8\u09CD\u09AF\u09AC\u09BE\u09A6! \u0986\u09AA\u09A8\u09BF \u09B8\u09AB\u09B2\u09AD\u09BE\u09AC\u09C7 \u09B8\u09BE\u09AC\u09B8\u09CD\u0995\u09CD\u09B0\u09BE\u0987\u09AC \u0995\u09B0\u09C7\u099B\u09C7\u09A8\u0964 GENIE BAZAR-\u098F\u09B0 \u09B8\u09AC \u0986\u09AA\u09A1\u09C7\u099F \u09AA\u09C7\u09DF\u09C7 \u09AF\u09BE\u09AC\u09C7\u09A8\u0964"
+    };
+  }
+  if (await canUseSupabase()) {
+    const list = await readFallbackSubscribers();
+    const idx = list.findIndex(
+      (s) => s.email_normalized === emailNorm || s.email.toLowerCase() === emailNorm
+    );
+    if (idx >= 0) {
+      list[idx] = {
+        ...list[idx],
+        status: "Active",
+        verification_status: true,
+        subscribed_at: list[idx].subscribed_at || now,
+        unsubscribed_at: null,
+        updated_at: now
+      };
+      await writeFallbackSubscribers(list);
+      return {
+        ok: true,
+        alreadySubscribed: false,
+        subscriber: stripPublicSubscriber(list[idx]),
+        message: "\u09A7\u09A8\u09CD\u09AF\u09AC\u09BE\u09A6! \u0986\u09AA\u09A8\u09BF \u09B8\u09AB\u09B2\u09AD\u09BE\u09AC\u09C7 \u09B8\u09BE\u09AC\u09B8\u09CD\u0995\u09CD\u09B0\u09BE\u0987\u09AC \u0995\u09B0\u09C7\u099B\u09C7\u09A8\u0964 GENIE BAZAR-\u098F\u09B0 \u09B8\u09AC \u0986\u09AA\u09A1\u09C7\u099F \u09AA\u09C7\u09DF\u09C7 \u09AF\u09BE\u09AC\u09C7\u09A8\u0964"
+      };
+    }
+    const maxId = list.reduce((m, s) => Math.max(m, Number(s.id) || 0), 0);
+    const created = {
+      id: maxId + 1,
+      customer_id: null,
+      auth_user_id: null,
+      email: emailNorm,
+      email_normalized: emailNorm,
+      subscriber_name: subscriberName,
+      status: "Active",
+      verification_status: true,
+      unsubscribe_token: unsubToken,
+      subscribed_at: now,
+      unsubscribed_at: null,
+      created_at: now,
+      updated_at: now
+    };
+    list.unshift(created);
+    await writeFallbackSubscribers(list);
+    return {
+      ok: true,
+      alreadySubscribed: false,
+      subscriber: stripPublicSubscriber(created),
+      message: "\u09A7\u09A8\u09CD\u09AF\u09AC\u09BE\u09A6! \u0986\u09AA\u09A8\u09BF \u09B8\u09AB\u09B2\u09AD\u09BE\u09AC\u09C7 \u09B8\u09BE\u09AC\u09B8\u09CD\u0995\u09CD\u09B0\u09BE\u0987\u09AC \u0995\u09B0\u09C7\u099B\u09C7\u09A8\u0964 GENIE BAZAR-\u098F\u09B0 \u09B8\u09AC \u0986\u09AA\u09A1\u09C7\u099F \u09AA\u09C7\u09DF\u09C7 \u09AF\u09BE\u09AC\u09C7\u09A8\u0964"
+    };
+  }
+  const database = getDb();
+  if (existing) {
+    database.prepare(
+      `UPDATE newsletter_subscribers
+         SET status = 'Active', verification_status = 1, subscribed_at = ?, unsubscribed_at = NULL, updated_at = ?
+         WHERE id = ?`
+    ).run(existing.subscribed_at || now, now, existing.id);
+  } else {
+    database.prepare(
+      `INSERT INTO newsletter_subscribers
+         (customer_id, auth_user_id, email, email_normalized, subscriber_name, status,
+          verification_status, unsubscribe_token, subscribed_at, unsubscribed_at, created_at, updated_at)
+         VALUES (NULL, NULL, ?, ?, ?, 'Active', 1, ?, ?, NULL, ?, ?)`
+    ).run(emailNorm, emailNorm, subscriberName, unsubToken, now, now, now);
+  }
+  await persistDbAfterWrite();
+  return {
+    ok: true,
+    alreadySubscribed: false,
+    subscriber: stripPublicSubscriber(await getSubscriberByEmail(emailNorm)),
+    message: "\u09A7\u09A8\u09CD\u09AF\u09AC\u09BE\u09A6! \u0986\u09AA\u09A8\u09BF \u09B8\u09AB\u09B2\u09AD\u09BE\u09AC\u09C7 \u09B8\u09BE\u09AC\u09B8\u09CD\u0995\u09CD\u09B0\u09BE\u0987\u09AC \u0995\u09B0\u09C7\u099B\u09C7\u09A8\u0964 GENIE BAZAR-\u098F\u09B0 \u09B8\u09AC \u0986\u09AA\u09A1\u09C7\u099F \u09AA\u09C7\u09DF\u09C7 \u09AF\u09BE\u09AC\u09C7\u09A8\u0964"
+  };
+}
 async function notifySubscribersOnProductPublish(product, appUrl) {
   if (!product.is_active) {
     return {
@@ -6374,6 +6833,633 @@ async function getAdminRegisteredCustomerOrders(customerId) {
   const customer = stripSensitiveCustomer(raw);
   const orders = await listOrdersForCustomer(customer);
   return { customer, orders };
+}
+
+// server/searchAnalyticsStore.ts
+var COMPAT_SETTINGS_KEY = "_gb_search_analytics_v1";
+var MAX_COMPAT_EVENTS = 1500;
+var MAX_COMPAT_KEYWORDS = 800;
+function emptyCompatBlob() {
+  return {
+    nextKeywordId: 1,
+    nextEventId: 1,
+    keywords: [],
+    events: []
+  };
+}
+var cachedTableState = {
+  ready: false,
+  checkedAt: 0
+};
+async function hasSupabaseSearchTables(force = false) {
+  if (!isSupabaseConfigured() || !hasSupabaseServiceRole()) return false;
+  const schemaReady = await isSupabaseSchemaReady();
+  if (!schemaReady) return false;
+  const now = Date.now();
+  if (!force && cachedTableState.ready) return true;
+  if (!force && now - cachedTableState.checkedAt < 1e4) {
+    return cachedTableState.ready;
+  }
+  cachedTableState.checkedAt = now;
+  try {
+    const admin = getSupabaseAdmin();
+    const [kRes, eRes] = await Promise.all([
+      admin.from("search_keywords").select("id").limit(1),
+      admin.from("search_events").select("id").limit(1)
+    ]);
+    const ok = !kRes.error && !eRes.error;
+    cachedTableState.ready = ok;
+    return ok;
+  } catch {
+    cachedTableState.ready = false;
+    return false;
+  }
+}
+async function readCompatBlob() {
+  const admin = getSupabaseAdmin();
+  const { data, error } = await admin.from("store_settings").select("value").eq("key", COMPAT_SETTINGS_KEY).maybeSingle();
+  if (error || !data?.value) return emptyCompatBlob();
+  try {
+    const parsed = JSON.parse(String(data.value));
+    return {
+      nextKeywordId: Number(parsed.nextKeywordId || 1),
+      nextEventId: Number(parsed.nextEventId || 1),
+      keywords: Array.isArray(parsed.keywords) ? parsed.keywords : [],
+      events: Array.isArray(parsed.events) ? parsed.events : []
+    };
+  } catch {
+    return emptyCompatBlob();
+  }
+}
+async function writeCompatBlob(blob) {
+  const admin = getSupabaseAdmin();
+  const trimmed = {
+    nextKeywordId: blob.nextKeywordId,
+    nextEventId: blob.nextEventId,
+    keywords: blob.keywords.sort((a, b) => b.search_count - a.search_count || b.last_searched_at.localeCompare(a.last_searched_at)).slice(0, MAX_COMPAT_KEYWORDS),
+    events: blob.events.sort((a, b) => b.searched_at.localeCompare(a.searched_at)).slice(0, MAX_COMPAT_EVENTS)
+  };
+  const { error } = await admin.from("store_settings").upsert(
+    {
+      key: COMPAT_SETTINGS_KEY,
+      value: JSON.stringify(trimmed),
+      updated_at: (/* @__PURE__ */ new Date()).toISOString()
+    },
+    { onConflict: "key" }
+  );
+  if (error) {
+    throw new Error(error.message || "Unable to save search analytics data.");
+  }
+}
+var recentTrackKeys = /* @__PURE__ */ new Map();
+function shouldThrottleSearchTrack(dedupeKey) {
+  const now = Date.now();
+  if (recentTrackKeys.size > 2e3) {
+    for (const [k, ts] of recentTrackKeys.entries()) {
+      if (now - ts > 15e3) recentTrackKeys.delete(k);
+    }
+  }
+  const prev = recentTrackKeys.get(dedupeKey);
+  if (prev && now - prev < 4e3) {
+    return true;
+  }
+  recentTrackKeys.set(dedupeKey, now);
+  return false;
+}
+async function recordSearchAnalytics(input) {
+  const keyword = cleanSearchKeyword(input.keyword);
+  const keywordNorm = normalizeSearchText(keyword);
+  if (!keywordNorm || keywordNorm.length < 1) return;
+  const resultCount = Math.max(0, Math.floor(Number(input.resultCount) || 0));
+  const status = resultCount > 0 ? "Product Found" : "No Product Found";
+  const categoryName = cleanSearchKeyword(input.categoryName || "").slice(0, 120);
+  const topProductId = input.topProductId && Number.isInteger(input.topProductId) && input.topProductId > 0 ? input.topProductId : null;
+  const topProductName = cleanSearchKeyword(input.topProductName || "").slice(0, 160);
+  if (isSupabaseConfigured() && hasSupabaseServiceRole() && await isSupabaseSchemaReady()) {
+    if (await hasSupabaseSearchTables()) {
+      const admin = getSupabaseAdmin();
+      const { error: rpcError } = await admin.rpc("record_geniebazar_search", {
+        p_keyword: keyword,
+        p_keyword_normalized: keywordNorm,
+        p_result_count: resultCount,
+        p_status: status,
+        p_category_name: categoryName,
+        p_top_product_id: topProductId,
+        p_top_product_name: topProductName
+      });
+      if (!rpcError) return;
+      const now3 = (/* @__PURE__ */ new Date()).toISOString();
+      const { data: existing2 } = await admin.from("search_keywords").select("id, search_count, category_name, top_product_id, top_product_name").eq("keyword_normalized", keywordNorm).maybeSingle();
+      if (existing2) {
+        await admin.from("search_keywords").update({
+          keyword,
+          search_count: Number(existing2.search_count || 0) + 1,
+          last_result_count: resultCount,
+          status,
+          category_name: categoryName || String(existing2.category_name || ""),
+          top_product_id: topProductId ?? (existing2.top_product_id ? Number(existing2.top_product_id) : null),
+          top_product_name: topProductName || String(existing2.top_product_name || ""),
+          last_searched_at: now3
+        }).eq("id", existing2.id);
+      } else {
+        await admin.from("search_keywords").insert({
+          keyword,
+          keyword_normalized: keywordNorm,
+          search_count: 1,
+          last_result_count: resultCount,
+          status,
+          category_name: categoryName,
+          top_product_id: topProductId,
+          top_product_name: topProductName,
+          first_searched_at: now3,
+          last_searched_at: now3
+        });
+      }
+      await admin.from("search_events").insert({
+        keyword,
+        keyword_normalized: keywordNorm,
+        result_count: resultCount,
+        status,
+        category_name: categoryName,
+        top_product_id: topProductId,
+        top_product_name: topProductName,
+        searched_at: now3
+      });
+      return;
+    }
+    const blob = await readCompatBlob();
+    const now2 = (/* @__PURE__ */ new Date()).toISOString();
+    const existing = blob.keywords.find((k) => k.keyword_normalized === keywordNorm);
+    if (existing) {
+      existing.keyword = keyword;
+      existing.search_count += 1;
+      existing.last_result_count = resultCount;
+      existing.status = status;
+      if (categoryName) existing.category_name = categoryName;
+      if (topProductId) existing.top_product_id = topProductId;
+      if (topProductName) existing.top_product_name = topProductName;
+      existing.last_searched_at = now2;
+    } else {
+      blob.keywords.push({
+        id: blob.nextKeywordId++,
+        keyword,
+        keyword_normalized: keywordNorm,
+        search_count: 1,
+        last_result_count: resultCount,
+        status,
+        category_name: categoryName,
+        top_product_id: topProductId,
+        top_product_name: topProductName,
+        first_searched_at: now2,
+        last_searched_at: now2
+      });
+    }
+    blob.events.push({
+      id: blob.nextEventId++,
+      keyword,
+      keyword_normalized: keywordNorm,
+      result_count: resultCount,
+      status,
+      category_name: categoryName,
+      top_product_id: topProductId,
+      top_product_name: topProductName,
+      searched_at: now2
+    });
+    await writeCompatBlob(blob);
+    return;
+  }
+  const db2 = getDb();
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const tx = db2.transaction(() => {
+    db2.prepare(
+      `INSERT INTO search_keywords (
+         keyword, keyword_normalized, search_count, last_result_count,
+         status, category_name, top_product_id, top_product_name,
+         first_searched_at, last_searched_at
+       ) VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(keyword_normalized) DO UPDATE SET
+         keyword = excluded.keyword,
+         search_count = search_keywords.search_count + 1,
+         last_result_count = excluded.last_result_count,
+         status = excluded.status,
+         category_name = CASE WHEN excluded.category_name != '' THEN excluded.category_name ELSE search_keywords.category_name END,
+         top_product_id = COALESCE(excluded.top_product_id, search_keywords.top_product_id),
+         top_product_name = CASE WHEN excluded.top_product_name != '' THEN excluded.top_product_name ELSE search_keywords.top_product_name END,
+         last_searched_at = excluded.last_searched_at`
+    ).run(
+      keyword,
+      keywordNorm,
+      resultCount,
+      status,
+      categoryName,
+      topProductId,
+      topProductName,
+      now,
+      now
+    );
+    db2.prepare(
+      `INSERT INTO search_events (
+         keyword, keyword_normalized, result_count, status,
+         category_name, top_product_id, top_product_name, searched_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      keyword,
+      keywordNorm,
+      resultCount,
+      status,
+      categoryName,
+      topProductId,
+      topProductName,
+      now
+    );
+  });
+  tx();
+}
+function parseDateBound(raw, endOfDay) {
+  if (!raw || !/^\d{4}-\d{2}-\d{2}$/.test(raw.trim())) return null;
+  const iso = endOfDay ? `${raw.trim()}T23:59:59.999Z` : `${raw.trim()}T00:00:00.000Z`;
+  const ts = Date.parse(iso);
+  return Number.isFinite(ts) ? ts : null;
+}
+function buildAnalyticsPayload(rawKeywords, rawEvents, filter, storageReady, storageMode) {
+  const fromTs = parseDateBound(filter.from, false);
+  const toTs = parseDateBound(filter.to, true);
+  const qNorm = normalizeSearchText(filter.q || "");
+  const statusFilter = filter.status === "Product Found" || filter.status === "No Product Found" ? filter.status : "";
+  const filteredEvents = rawEvents.filter((ev) => {
+    const ts = Date.parse(ev.searched_at);
+    if (fromTs !== null && Number.isFinite(ts) && ts < fromTs) return false;
+    if (toTs !== null && Number.isFinite(ts) && ts > toTs) return false;
+    if (statusFilter && ev.status !== statusFilter) return false;
+    if (qNorm) {
+      const hay = normalizeSearchText(
+        `${ev.keyword} ${ev.category_name} ${ev.top_product_name}`
+      );
+      if (!hay.includes(qNorm)) return false;
+    }
+    return true;
+  }).sort((a, b) => b.searched_at.localeCompare(a.searched_at));
+  const useEventDerivedCounts = fromTs !== null || toTs !== null;
+  const rawKeywordIdByNorm = /* @__PURE__ */ new Map();
+  for (const k of rawKeywords) {
+    rawKeywordIdByNorm.set(k.keyword_normalized, k.id);
+  }
+  let keywordsPool;
+  if (useEventDerivedCounts) {
+    const grouped = /* @__PURE__ */ new Map();
+    let missingIdCounter = -1;
+    for (const ev of filteredEvents) {
+      const prev = grouped.get(ev.keyword_normalized);
+      if (!prev) {
+        grouped.set(ev.keyword_normalized, {
+          id: rawKeywordIdByNorm.get(ev.keyword_normalized) ?? missingIdCounter--,
+          keyword: ev.keyword,
+          keyword_normalized: ev.keyword_normalized,
+          search_count: 1,
+          last_result_count: ev.result_count,
+          status: ev.status,
+          category_name: ev.category_name,
+          top_product_id: ev.top_product_id,
+          top_product_name: ev.top_product_name,
+          first_searched_at: ev.searched_at,
+          last_searched_at: ev.searched_at
+        });
+      } else {
+        prev.search_count += 1;
+        if (ev.searched_at > prev.last_searched_at) {
+          prev.last_searched_at = ev.searched_at;
+          prev.last_result_count = ev.result_count;
+          prev.status = ev.status;
+          prev.keyword = ev.keyword;
+        }
+        if (ev.searched_at < prev.first_searched_at) {
+          prev.first_searched_at = ev.searched_at;
+        }
+        if (!prev.category_name && ev.category_name) {
+          prev.category_name = ev.category_name;
+        }
+        if (!prev.top_product_name && ev.top_product_name) {
+          prev.top_product_name = ev.top_product_name;
+          prev.top_product_id = ev.top_product_id;
+        }
+      }
+    }
+    keywordsPool = Array.from(grouped.values());
+  } else {
+    keywordsPool = rawKeywords.filter((k) => {
+      if (statusFilter && k.status !== statusFilter) return false;
+      if (qNorm) {
+        const hay = normalizeSearchText(
+          `${k.keyword} ${k.category_name} ${k.top_product_name}`
+        );
+        if (!hay.includes(qNorm)) return false;
+      }
+      return true;
+    });
+  }
+  const totalSearches = useEventDerivedCounts ? filteredEvents.length : keywordsPool.reduce((sum, k) => sum + Number(k.search_count || 0), 0);
+  const successfulSearches = useEventDerivedCounts ? filteredEvents.filter((e) => e.status === "Product Found").length : keywordsPool.filter((k) => k.status === "Product Found").reduce((sum, k) => sum + Number(k.search_count || 0), 0);
+  const noResultSearches = Math.max(0, totalSearches - successfulSearches);
+  const uniqueKeywords = keywordsPool.length;
+  const successRate = totalSearches > 0 ? Math.round(successfulSearches / totalSearches * 100) : 0;
+  const popularKeywords = [...keywordsPool].sort(
+    (a, b) => b.search_count - a.search_count || b.last_searched_at.localeCompare(a.last_searched_at)
+  ).slice(0, 100);
+  const noResultKeywords = [...keywordsPool].filter((k) => k.status === "No Product Found").sort(
+    (a, b) => b.search_count - a.search_count || b.last_searched_at.localeCompare(a.last_searched_at)
+  ).slice(0, 100);
+  const sevenDaysAgoMs = Date.now() - 7 * 24 * 60 * 60 * 1e3;
+  const recentMap = /* @__PURE__ */ new Map();
+  for (const ev of rawEvents) {
+    const ts = Date.parse(ev.searched_at);
+    if (!Number.isFinite(ts) || ts < sevenDaysAgoMs) continue;
+    const prev = recentMap.get(ev.keyword_normalized);
+    if (!prev) {
+      recentMap.set(ev.keyword_normalized, {
+        keyword: ev.keyword,
+        count: 1,
+        status: ev.status,
+        category_name: ev.category_name,
+        last_searched_at: ev.searched_at
+      });
+    } else {
+      prev.count += 1;
+      if (ev.searched_at > prev.last_searched_at) {
+        prev.last_searched_at = ev.searched_at;
+        prev.status = ev.status;
+        if (ev.category_name) prev.category_name = ev.category_name;
+      }
+    }
+  }
+  const kwTotalMap = /* @__PURE__ */ new Map();
+  for (const k of rawKeywords) {
+    kwTotalMap.set(k.keyword_normalized, k.search_count);
+  }
+  const trendingSearches = Array.from(recentMap.entries()).map(([norm, info]) => ({
+    keyword: info.keyword,
+    keyword_normalized: norm,
+    recent_count: info.count,
+    total_count: kwTotalMap.get(norm) || info.count,
+    status: info.status,
+    category_name: info.category_name,
+    last_searched_at: info.last_searched_at
+  })).sort((a, b) => b.recent_count - a.recent_count || b.last_searched_at.localeCompare(a.last_searched_at)).slice(0, 12);
+  const prodMap = /* @__PURE__ */ new Map();
+  for (const k of keywordsPool) {
+    if (!k.top_product_name) continue;
+    const key = `${k.top_product_id ?? "x"}:${normalizeSearchText(k.top_product_name)}`;
+    const prev = prodMap.get(key);
+    if (!prev) {
+      prodMap.set(key, {
+        product_id: k.top_product_id,
+        product_name: k.top_product_name,
+        category_name: k.category_name,
+        search_count: k.search_count
+      });
+    } else {
+      prev.search_count += k.search_count;
+    }
+  }
+  const topProducts = Array.from(prodMap.values()).sort((a, b) => b.search_count - a.search_count).slice(0, 12);
+  const catMap = /* @__PURE__ */ new Map();
+  for (const k of keywordsPool) {
+    if (!k.category_name) continue;
+    const norm = normalizeSearchText(k.category_name);
+    const prev = catMap.get(norm);
+    if (!prev) {
+      catMap.set(norm, {
+        category_name: k.category_name,
+        search_count: k.search_count,
+        unique_keywords: 1
+      });
+    } else {
+      prev.search_count += k.search_count;
+      prev.unique_keywords += 1;
+    }
+  }
+  const topCategories = Array.from(catMap.values()).sort((a, b) => b.search_count - a.search_count).slice(0, 12);
+  return {
+    storageReady,
+    storageMode,
+    summary: {
+      total_searches: totalSearches,
+      successful_searches: successfulSearches,
+      no_result_searches: noResultSearches,
+      unique_keywords: uniqueKeywords,
+      success_rate: successRate
+    },
+    popular_keywords: popularKeywords,
+    no_result_keywords: noResultKeywords,
+    trending_searches: trendingSearches,
+    top_products: topProducts,
+    top_categories: topCategories,
+    events: filteredEvents.slice(0, 300)
+  };
+}
+async function getAdminSearchAnalytics(filter = {}) {
+  if (isSupabaseConfigured() && hasSupabaseServiceRole() && await isSupabaseSchemaReady()) {
+    if (await hasSupabaseSearchTables()) {
+      const admin = getSupabaseAdmin();
+      const [kwRes, evRes] = await Promise.all([
+        admin.from("search_keywords").select("*").order("search_count", { ascending: false }).limit(1e3),
+        admin.from("search_events").select("*").order("searched_at", { ascending: false }).limit(2e3)
+      ]);
+      if (!kwRes.error && !evRes.error) {
+        const keywords2 = (kwRes.data || []).map((r) => ({
+          id: Number(r.id),
+          keyword: String(r.keyword || ""),
+          keyword_normalized: String(r.keyword_normalized || ""),
+          search_count: Number(r.search_count || 0),
+          last_result_count: Number(r.last_result_count || 0),
+          status: r.status === "Product Found" ? "Product Found" : "No Product Found",
+          category_name: String(r.category_name || ""),
+          top_product_id: r.top_product_id ? Number(r.top_product_id) : null,
+          top_product_name: String(r.top_product_name || ""),
+          first_searched_at: String(r.first_searched_at || ""),
+          last_searched_at: String(r.last_searched_at || "")
+        }));
+        const events2 = (evRes.data || []).map((r) => ({
+          id: Number(r.id),
+          keyword: String(r.keyword || ""),
+          keyword_normalized: String(r.keyword_normalized || ""),
+          result_count: Number(r.result_count || 0),
+          status: r.status === "Product Found" ? "Product Found" : "No Product Found",
+          category_name: String(r.category_name || ""),
+          top_product_id: r.top_product_id ? Number(r.top_product_id) : null,
+          top_product_name: String(r.top_product_name || ""),
+          searched_at: String(r.searched_at || "")
+        }));
+        return buildAnalyticsPayload(keywords2, events2, filter, true, "supabase-tables");
+      }
+      cachedTableState = { ready: false, checkedAt: Date.now() };
+    }
+    const blob = await readCompatBlob();
+    return buildAnalyticsPayload(
+      blob.keywords,
+      blob.events,
+      filter,
+      false,
+      "supabase-compat"
+    );
+  }
+  const db2 = getDb();
+  const kwRows = db2.prepare("SELECT * FROM search_keywords ORDER BY search_count DESC LIMIT 1000").all();
+  const evRows = db2.prepare("SELECT * FROM search_events ORDER BY searched_at DESC LIMIT 2000").all();
+  const keywords = kwRows.map((r) => ({
+    id: Number(r.id),
+    keyword: String(r.keyword || ""),
+    keyword_normalized: String(r.keyword_normalized || ""),
+    search_count: Number(r.search_count || 0),
+    last_result_count: Number(r.last_result_count || 0),
+    status: r.status === "Product Found" ? "Product Found" : "No Product Found",
+    category_name: String(r.category_name || ""),
+    top_product_id: r.top_product_id ? Number(r.top_product_id) : null,
+    top_product_name: String(r.top_product_name || ""),
+    first_searched_at: String(r.first_searched_at || ""),
+    last_searched_at: String(r.last_searched_at || "")
+  }));
+  const events = evRows.map((r) => ({
+    id: Number(r.id),
+    keyword: String(r.keyword || ""),
+    keyword_normalized: String(r.keyword_normalized || ""),
+    result_count: Number(r.result_count || 0),
+    status: r.status === "Product Found" ? "Product Found" : "No Product Found",
+    category_name: String(r.category_name || ""),
+    top_product_id: r.top_product_id ? Number(r.top_product_id) : null,
+    top_product_name: String(r.top_product_name || ""),
+    searched_at: String(r.searched_at || "")
+  }));
+  return buildAnalyticsPayload(keywords, events, filter, true, "sqlite");
+}
+async function deleteSearchKeywordById(id) {
+  if (!Number.isInteger(id) || id <= 0) {
+    throw new Error("Invalid search keyword ID.");
+  }
+  if (isSupabaseConfigured() && hasSupabaseServiceRole() && await isSupabaseSchemaReady()) {
+    if (await hasSupabaseSearchTables()) {
+      const admin = getSupabaseAdmin();
+      const { data: row2, error: fetchErr } = await admin.from("search_keywords").select("keyword_normalized").eq("id", id).maybeSingle();
+      if (fetchErr) throw new Error(fetchErr.message || "Could not locate search keyword.");
+      const { error: delKwErr } = await admin.from("search_keywords").delete().eq("id", id);
+      if (delKwErr) throw new Error(delKwErr.message || "Could not delete search keyword.");
+      if (row2?.keyword_normalized) {
+        const { error: delEvErr } = await admin.from("search_events").delete().eq("keyword_normalized", row2.keyword_normalized);
+        if (delEvErr) throw new Error(delEvErr.message || "Could not delete related search history.");
+      }
+      return;
+    }
+    const blob = await readCompatBlob();
+    const target = blob.keywords.find((k) => k.id === id);
+    blob.keywords = blob.keywords.filter((k) => k.id !== id);
+    if (target) {
+      blob.events = blob.events.filter(
+        (e) => e.keyword_normalized !== target.keyword_normalized
+      );
+    }
+    await writeCompatBlob(blob);
+    return;
+  }
+  const db2 = getDb();
+  const row = db2.prepare("SELECT keyword_normalized FROM search_keywords WHERE id = ?").get(id);
+  db2.prepare("DELETE FROM search_keywords WHERE id = ?").run(id);
+  if (row?.keyword_normalized) {
+    db2.prepare("DELETE FROM search_events WHERE keyword_normalized = ?").run(
+      row.keyword_normalized
+    );
+  }
+}
+async function deleteSearchEventById(id) {
+  if (!Number.isInteger(id) || id <= 0) {
+    throw new Error("Invalid search event ID.");
+  }
+  if (isSupabaseConfigured() && hasSupabaseServiceRole() && await isSupabaseSchemaReady()) {
+    if (await hasSupabaseSearchTables()) {
+      const admin = getSupabaseAdmin();
+      await admin.from("search_events").delete().eq("id", id);
+      return;
+    }
+    const blob = await readCompatBlob();
+    blob.events = blob.events.filter((e) => e.id !== id);
+    await writeCompatBlob(blob);
+    return;
+  }
+  const db2 = getDb();
+  db2.prepare("DELETE FROM search_events WHERE id = ?").run(id);
+}
+async function clearAllSearchAnalytics(mode) {
+  if (isSupabaseConfigured() && hasSupabaseServiceRole() && await isSupabaseSchemaReady()) {
+    if (await hasSupabaseSearchTables()) {
+      const admin = getSupabaseAdmin();
+      if (mode === "no-result") {
+        const [kErr, eErr] = await Promise.all([
+          admin.from("search_keywords").delete().eq("status", "No Product Found"),
+          admin.from("search_events").delete().eq("status", "No Product Found")
+        ]);
+        if (kErr.error || eErr.error) {
+          throw new Error(kErr.error?.message || eErr.error?.message || "Could not clear no-result searches.");
+        }
+      } else {
+        const [eErr, kErr] = await Promise.all([
+          admin.from("search_events").delete().gt("id", 0),
+          admin.from("search_keywords").delete().gt("id", 0)
+        ]);
+        if (eErr.error || kErr.error) {
+          throw new Error(eErr.error?.message || kErr.error?.message || "Could not clear search analytics.");
+        }
+      }
+      return;
+    }
+    const blob = await readCompatBlob();
+    if (mode === "no-result") {
+      blob.keywords = blob.keywords.filter((k) => k.status !== "No Product Found");
+      blob.events = blob.events.filter((e) => e.status !== "No Product Found");
+    } else {
+      blob.keywords = [];
+      blob.events = [];
+    }
+    await writeCompatBlob(blob);
+    return;
+  }
+  const db2 = getDb();
+  if (mode === "no-result") {
+    db2.prepare("DELETE FROM search_keywords WHERE status = 'No Product Found'").run();
+    db2.prepare("DELETE FROM search_events WHERE status = 'No Product Found'").run();
+  } else {
+    db2.prepare("DELETE FROM search_events").run();
+    db2.prepare("DELETE FROM search_keywords").run();
+  }
+}
+function safeCsvCell(value) {
+  let str = String(value ?? "");
+  if (/^[=+\-@\t\r]/.test(str)) {
+    str = `'${str}`;
+  }
+  return `"${str.replace(/"/g, '""')}"`;
+}
+function buildSearchAnalyticsCsv(payload) {
+  const header = [
+    "Search Keyword",
+    "Frequency",
+    "Result Count",
+    "Status",
+    "Related Category",
+    "Top Matched Product",
+    "First Searched At",
+    "Last Searched At"
+  ].map(safeCsvCell).join(",");
+  const lines = payload.popular_keywords.map(
+    (k) => [
+      k.keyword,
+      k.search_count,
+      k.last_result_count,
+      k.status,
+      k.category_name,
+      k.top_product_name,
+      k.first_searched_at,
+      k.last_searched_at
+    ].map(safeCsvCell).join(",")
+  );
+  return [header, ...lines].join("\r\n");
 }
 
 // server/oauthHelpers.ts
@@ -7644,6 +8730,160 @@ ${itemLines}`,
       }
     })
   );
+  app2.get(
+    "/api/search",
+    asyncHandler(async (req, res) => {
+      const rawQ = typeof req.query.q === "string" ? req.query.q : "";
+      const q = cleanSearchKeyword(rawQ);
+      const rawCat = req.query.category ? Number(req.query.category) : null;
+      const categoryId = rawCat !== null && Number.isInteger(rawCat) && rawCat > 0 ? rawCat : null;
+      const sortRaw = typeof req.query.sort === "string" ? req.query.sort : "featured";
+      const sortBy = sortRaw === "price-asc" || sortRaw === "price-desc" ? sortRaw : "featured";
+      const limitRaw = req.query.limit ? Number(req.query.limit) : 40;
+      const limit = Math.max(1, Math.min(100, Number.isFinite(limitRaw) ? limitRaw : 40));
+      const [products, categories] = await Promise.all([
+        listProducts3(true),
+        listCategories3(true)
+      ]);
+      const { results, matchedCategory, topProduct } = searchProductsSmart(products, q, {
+        categoryId,
+        sortBy
+      });
+      const matchedCategories = matchCategoriesSmart(categories, q).slice(0, 6);
+      res.json({
+        query: q,
+        total: results.length,
+        status: results.length > 0 ? "Product Found" : "No Product Found",
+        matched_category: matchedCategory,
+        top_product: topProduct ? { id: topProduct.id, name: topProduct.name } : null,
+        categories: matchedCategories,
+        products: results.slice(0, limit)
+      });
+    })
+  );
+  app2.post(
+    "/api/search/track",
+    asyncHandler(async (req, res) => {
+      const body = req.body || {};
+      const keyword = cleanSearchKeyword(typeof body.keyword === "string" ? body.keyword : "");
+      const keywordNorm = normalizeSearchText(keyword);
+      if (!keywordNorm || keywordNorm.length < 1) {
+        res.json({ tracked: false });
+        return;
+      }
+      const dedupeRaw = typeof body.client_key === "string" ? cleanSearchKeyword(body.client_key).slice(0, 32) : String(req.headers["user-agent"] || "").slice(0, 32);
+      const dedupeKey = `${dedupeRaw}:${keywordNorm}`;
+      if (shouldThrottleSearchTrack(dedupeKey)) {
+        res.json({ tracked: false, throttled: true });
+        return;
+      }
+      const [products, categories] = await Promise.all([
+        listProducts3(true),
+        listCategories3(true)
+      ]);
+      const { results, matchedCategory, topProduct } = searchProductsSmart(
+        products,
+        keyword
+      );
+      const matchedCats = matchCategoriesSmart(categories, keyword);
+      const resolvedCategory = matchedCategory || (matchedCats[0]?.name ? matchedCats[0].name : "");
+      try {
+        await Promise.race([
+          recordSearchAnalytics({
+            keyword,
+            resultCount: results.length,
+            categoryName: resolvedCategory,
+            topProductId: topProduct ? topProduct.id : null,
+            topProductName: topProduct ? topProduct.name : ""
+          }),
+          new Promise((resolve) => setTimeout(resolve, 2500))
+        ]);
+      } catch {
+      }
+      res.status(202).json({
+        tracked: true,
+        result_count: results.length,
+        status: results.length > 0 ? "Product Found" : "No Product Found"
+      });
+    })
+  );
+  app2.get(
+    "/api/admin/search-analytics",
+    requireAdmin2,
+    asyncHandler(async (req, res) => {
+      const from = typeof req.query.from === "string" ? req.query.from : void 0;
+      const to = typeof req.query.to === "string" ? req.query.to : void 0;
+      const q = typeof req.query.q === "string" ? req.query.q : void 0;
+      const status = typeof req.query.status === "string" ? req.query.status : void 0;
+      const analytics = await getAdminSearchAnalytics({
+        from,
+        to,
+        q,
+        status
+      });
+      res.json(analytics);
+    })
+  );
+  app2.get(
+    "/api/admin/search-analytics/export",
+    requireAdmin2,
+    asyncHandler(async (req, res) => {
+      const from = typeof req.query.from === "string" ? req.query.from : void 0;
+      const to = typeof req.query.to === "string" ? req.query.to : void 0;
+      const q = typeof req.query.q === "string" ? req.query.q : void 0;
+      const status = typeof req.query.status === "string" ? req.query.status : void 0;
+      const analytics = await getAdminSearchAnalytics({
+        from,
+        to,
+        q,
+        status
+      });
+      const csv = `\uFEFF${buildSearchAnalyticsCsv(analytics)}`;
+      const dateStamp = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="genie-bazar-search-analytics-${dateStamp}.csv"`
+      );
+      res.send(csv);
+    })
+  );
+  app2.delete(
+    "/api/admin/search-analytics/keyword/:id",
+    requireAdmin2,
+    asyncHandler(async (req, res) => {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        res.status(400).json({ error: "Invalid keyword ID." });
+        return;
+      }
+      await deleteSearchKeywordById(id);
+      res.json({ ok: true });
+    })
+  );
+  app2.delete(
+    "/api/admin/search-analytics/event/:id",
+    requireAdmin2,
+    asyncHandler(async (req, res) => {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        res.status(400).json({ error: "Invalid event ID." });
+        return;
+      }
+      await deleteSearchEventById(id);
+      res.json({ ok: true });
+    })
+  );
+  app2.post(
+    "/api/admin/search-analytics/clear",
+    requireAdmin2,
+    asyncHandler(async (req, res) => {
+      const requested = req.body?.mode ?? req.body?.scope;
+      const mode = requested === "no-result" ? "no-result" : "all";
+      await clearAllSearchAnalytics(mode);
+      res.json({ ok: true, mode });
+    })
+  );
   app2.post(
     "/api/customer/signup",
     asyncHandler(async (req, res) => {
@@ -8059,6 +9299,20 @@ ${itemLines}`,
       } catch (err) {
         res.status(400).json({
           error: err instanceof Error ? err.message : "Unable to update subscription."
+        });
+      }
+    })
+  );
+  app2.post(
+    "/api/newsletter/subscribe",
+    asyncHandler(async (req, res) => {
+      const email = typeof req.body?.email === "string" ? req.body.email.trim() : "";
+      try {
+        const result = await subscribePublicNewsletterEmail(email);
+        res.status(result.alreadySubscribed ? 200 : 201).json(result);
+      } catch (err) {
+        res.status(400).json({
+          error: err instanceof Error ? err.message : "\u09B8\u09BE\u09AC\u09B8\u09CD\u0995\u09CD\u09B0\u09BE\u0987\u09AC \u0995\u09B0\u09BE \u09AF\u09BE\u09DF\u09A8\u09BF\u0964 \u0985\u09A8\u09C1\u0997\u09CD\u09B0\u09B9 \u0995\u09B0\u09C7 \u09B8\u09A0\u09BF\u0995 \u0987\u09AE\u09C7\u0987\u09B2 \u09A6\u09BF\u09A8\u0964"
         });
       }
     })

@@ -1866,6 +1866,160 @@ export async function updateOwnNewsletterStatus(
   return stripPublicSubscriber((await getSubscriberByEmail(emailNorm))!);
 }
 
+export async function subscribePublicNewsletterEmail(rawEmail: string): Promise<{
+  ok: true;
+  alreadySubscribed: boolean;
+  subscriber: NewsletterSubscriber;
+  message: string;
+}> {
+  const emailNorm = validateEmailAddress(rawEmail);
+  if (!emailNorm) {
+    throw new Error('অনুগ্রহ করে একটি সঠিক ইমেইল ঠিকানা দিন।');
+  }
+
+  const now = new Date().toISOString();
+  const existing = await getSubscriberByEmail(emailNorm);
+
+  if (existing && existing.status === 'Active') {
+    return {
+      ok: true,
+      alreadySubscribed: true,
+      subscriber: stripPublicSubscriber(existing),
+      message: 'এই ইমেইলটি ইতিমধ্যেই সাবস্ক্রাইব করা আছে! আপনি GENIE BAZAR-এর সব আপডেট পাবেন।',
+    };
+  }
+
+  const unsubToken = existing?.unsubscribe_token || randomTokenHex(24);
+  const subscriberName =
+    existing?.subscriber_name || emailNorm.split('@')[0].slice(0, 60);
+
+  if (await hasNormalizedCustomerTables()) {
+    const admin = getSupabaseAdmin();
+    if (existing) {
+      const { data, error } = await admin
+        .from('newsletter_subscribers')
+        .update({
+          status: 'Active',
+          verification_status: true,
+          subscribed_at: existing.subscribed_at || now,
+          unsubscribed_at: null,
+          updated_at: now,
+        })
+        .eq('id', existing.id)
+        .select('*')
+        .single();
+      if (error) throw new Error(error.message);
+      return {
+        ok: true,
+        alreadySubscribed: false,
+        subscriber: stripPublicSubscriber(data as StoredSubscriberInternal),
+        message: 'ধন্যবাদ! আপনি সফলভাবে সাবস্ক্রাইব করেছেন। GENIE BAZAR-এর সব আপডেট পেয়ে যাবেন।',
+      };
+    }
+
+    const { data, error } = await admin
+      .from('newsletter_subscribers')
+      .insert({
+        customer_id: null,
+        auth_user_id: null,
+        email: emailNorm,
+        email_normalized: emailNorm,
+        subscriber_name: subscriberName,
+        status: 'Active',
+        verification_status: true,
+        unsubscribe_token: unsubToken,
+        subscribed_at: now,
+        unsubscribed_at: null,
+        created_at: now,
+        updated_at: now,
+      })
+      .select('*')
+      .single();
+    if (error) throw new Error(error.message);
+    return {
+      ok: true,
+      alreadySubscribed: false,
+      subscriber: stripPublicSubscriber(data as StoredSubscriberInternal),
+      message: 'ধন্যবাদ! আপনি সফলভাবে সাবস্ক্রাইব করেছেন। GENIE BAZAR-এর সব আপডেট পেয়ে যাবেন।',
+    };
+  }
+
+  if (await dataStore.canUseSupabase()) {
+    const list = await readFallbackSubscribers();
+    const idx = list.findIndex(
+      (s) => s.email_normalized === emailNorm || s.email.toLowerCase() === emailNorm
+    );
+    if (idx >= 0) {
+      list[idx] = {
+        ...list[idx],
+        status: 'Active',
+        verification_status: true,
+        subscribed_at: list[idx].subscribed_at || now,
+        unsubscribed_at: null,
+        updated_at: now,
+      };
+      await writeFallbackSubscribers(list);
+      return {
+        ok: true,
+        alreadySubscribed: false,
+        subscriber: stripPublicSubscriber(list[idx]),
+        message: 'ধন্যবাদ! আপনি সফলভাবে সাবস্ক্রাইব করেছেন। GENIE BAZAR-এর সব আপডেট পেয়ে যাবেন।',
+      };
+    }
+    const maxId = list.reduce((m, s) => Math.max(m, Number(s.id) || 0), 0);
+    const created: StoredSubscriberInternal = {
+      id: maxId + 1,
+      customer_id: null,
+      auth_user_id: null,
+      email: emailNorm,
+      email_normalized: emailNorm,
+      subscriber_name: subscriberName,
+      status: 'Active',
+      verification_status: true,
+      unsubscribe_token: unsubToken,
+      subscribed_at: now,
+      unsubscribed_at: null,
+      created_at: now,
+      updated_at: now,
+    };
+    list.unshift(created);
+    await writeFallbackSubscribers(list);
+    return {
+      ok: true,
+      alreadySubscribed: false,
+      subscriber: stripPublicSubscriber(created),
+      message: 'ধন্যবাদ! আপনি সফলভাবে সাবস্ক্রাইব করেছেন। GENIE BAZAR-এর সব আপডেট পেয়ে যাবেন।',
+    };
+  }
+
+  const database = localDb.getDb();
+  if (existing) {
+    database
+      .prepare(
+        `UPDATE newsletter_subscribers
+         SET status = 'Active', verification_status = 1, subscribed_at = ?, unsubscribed_at = NULL, updated_at = ?
+         WHERE id = ?`
+      )
+      .run(existing.subscribed_at || now, now, existing.id);
+  } else {
+    database
+      .prepare(
+        `INSERT INTO newsletter_subscribers
+         (customer_id, auth_user_id, email, email_normalized, subscriber_name, status,
+          verification_status, unsubscribe_token, subscribed_at, unsubscribed_at, created_at, updated_at)
+         VALUES (NULL, NULL, ?, ?, ?, 'Active', 1, ?, ?, NULL, ?, ?)`
+      )
+      .run(emailNorm, emailNorm, subscriberName, unsubToken, now, now, now);
+  }
+  await localDb.persistDbAfterWrite();
+  return {
+    ok: true,
+    alreadySubscribed: false,
+    subscriber: stripPublicSubscriber((await getSubscriberByEmail(emailNorm))!),
+    message: 'ধন্যবাদ! আপনি সফলভাবে সাবস্ক্রাইব করেছেন। GENIE BAZAR-এর সব আপডেট পেয়ে যাবেন।',
+  };
+}
+
 // ================= AUTOMATIC PRODUCT LAUNCH EMAIL NOTIFICATION =================
 
 export async function notifySubscribersOnProductPublish(

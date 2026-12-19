@@ -244,6 +244,174 @@ export const GAMING_ZONE_GAMES: GameMeta[] = [
       'Mix hairstyles, expressions, outfits, shoes, wings, and magical props to style your avatar and score on the Runway!',
     controlsHint: 'Tap Style Categories & Colors · Click Score Look for Points',
   },
+  {
+    id: 'paper-io',
+    name: 'Paper.io: Territory Wars',
+    genre: 'Arcade',
+    description:
+      'Claim colorful territory across the smooth arena, loop back safely to expand your kingdom, and cut off rival trails!',
+    controlsHint: 'Arrow Keys / WASD / Swipe / Mobile D-Pad',
+  },
+  {
+    id: 'temple-run',
+    name: 'Temple Endless Runner',
+    genre: 'Runner',
+    description:
+      'Sprint through an ancient sunlit jungle temple in dynamic 3D perspective, dodge stone pillars, leap traps, and collect golden idols!',
+    controlsHint: 'Left/Right Switch Lane · Up Jump · Down Slide / Mobile Pad',
+  },
+  {
+    id: 'shark-evolution',
+    name: 'Shark Ocean Hunt',
+    genre: 'Arcade',
+    description:
+      'Swim through a sunlit underwater reef, hunt fish schools to grow larger, lunge boost through targets, and dodge sea mines!',
+    controlsHint: 'Mouse / Touch Drag or Arrow Keys · Space / Boost Button',
+  },
+  {
+    id: 'piano-tiles',
+    name: 'Piano Beat Tiles',
+    genre: 'Music',
+    description:
+      'Tap falling glossy piano keys on the beat to play real synthesized melodies and build nonstop streak combos!',
+    controlsHint: 'Tap Tiles or Press A / S / D / F Keys',
+  },
+  {
+    id: 'car-racing',
+    name: 'Car Racing Turbo',
+    genre: 'Driving',
+    description:
+      'Race your sleek sports car along a sunlit highway, weave past rival traffic, grab coins, and trigger Nitro boost!',
+    controlsHint: 'Left/Right Steer · Up/Space Nitro Boost / Mobile Pad',
+  },
+  {
+    id: '2048-puzzle',
+    name: '2048 Puzzle',
+    genre: 'Puzzle',
+    description:
+      'Slide numbered tiles across the sleek wooden board, merge matching powers, and reach the legendary 2048 tile!',
+    controlsHint: 'Arrow Keys / Swipe / On-Screen Arrows',
+  },
+  {
+    id: 'tetris-classic',
+    name: 'Tetris Classic',
+    genre: 'Puzzle',
+    description:
+      'Stack vibrant beveled blocks with ghost-piece preview, rotate smartly, clear lines, and level up the speed!',
+    controlsHint: 'Left/Right Move · Up Rotate · Down Drop · Space Hard Drop',
+  },
+  {
+    id: 'bubble-shooter',
+    name: 'Bubble Shooter',
+    genre: 'Arcade',
+    description:
+      'Aim your precision cannon, bounce glossy bubbles off walls, and pop colorful clusters before they reach the bottom!',
+    controlsHint: 'Move Pointer / Touch to Aim · Tap / Click to Shoot',
+  },
+  {
+    id: 'fruit-slice',
+    name: 'Fruit Slice',
+    genre: 'Arcade',
+    description:
+      'Swipe your glowing blade to slice flying juicy fruits into halves with splash combos while avoiding spiked bombs!',
+    controlsHint: 'Swipe / Drag Mouse or Finger Across Fruits',
+  },
+  {
+    id: 'wood-block',
+    name: 'Wood Block Puzzle',
+    genre: 'Puzzle',
+    description:
+      'Place warm carved wooden blocks onto the 8×8 grid, clear full rows or columns, and chase huge combo bonuses!',
+    controlsHint: 'Tap a Block Piece, Then Tap the Board to Place',
+  },
+  {
+    id: 'flying-bird',
+    name: 'Flying Bird',
+    genre: 'Arcade',
+    description:
+      'Flap smoothly across a sunlit parallax sky and thread through bamboo stone gates for a soaring high score!',
+    controlsHint: 'Tap Screen / Click / Space / Up Arrow to Flap',
+  },
+  {
+    id: 'memory-card',
+    name: 'Memory Card Match',
+    genre: 'Puzzle',
+    description:
+      'Flip crisp tactile cards to discover matching pairs in the fewest moves and fastest time!',
+    controlsHint: 'Tap Any Two Cards to Match Pairs',
+  },
+  {
+    id: 'tic-tac-toe',
+    name: 'Tic Tac Toe',
+    genre: 'Board',
+    description:
+      'Challenge a smart unbeatable AI bot or play a friend locally on a bold high-contrast wooden grid.',
+    controlsHint: 'Tap Any Open Square · Switch AI / 2-Player Mode',
+  },
+  {
+    id: 'chess-ai',
+    name: 'Chess vs AI',
+    genre: 'Board',
+    description:
+      'Play real legal-move chess on a tournament-green & walnut board against a responsive AI opponent.',
+    controlsHint: 'Tap a Piece to Highlight Legal Moves · Tap Target Square',
+  },
+  {
+    id: 'water-sort',
+    name: 'Water Sort Puzzle',
+    genre: 'Puzzle',
+    description:
+      'Pour layered glowing liquids between crystal tubes until every tube holds a single pure color!',
+    controlsHint: 'Tap Source Tube, Then Destination Tube',
+  },
+  {
+    id: 'brick-breaker',
+    name: 'Brick Breaker',
+    genre: 'Arcade',
+    description:
+      'Bounce a blazing energy ball off your metallic paddle to shatter multi-hit bricks across dynamic levels!',
+    controlsHint: 'Move Mouse / Touch Drag or Left/Right Keys',
+  },
+  {
+    id: 'basketball-shot',
+    name: 'Basketball Shot',
+    genre: 'Sports',
+    description:
+      'Drag to set power and arc angle, launch the leather basketball through the hoop, and rack up swish streaks!',
+    controlsHint: 'Drag Backward on Court to Aim & Release to Shoot',
+  },
+  {
+    id: 'minesweeper',
+    name: 'Minesweeper',
+    genre: 'Puzzle',
+    description:
+      'Deduce safe squares from number clues, flag hidden mines with touch-friendly Flag mode, and clear the board!',
+    controlsHint: 'Tap to Reveal · Toggle Flag Mode for Mines',
+  },
+  {
+    id: 'candy-match',
+    name: 'Candy Match',
+    genre: 'Puzzle',
+    description:
+      'Swap glossy jewel candies to line up 3 or more, trigger sparkling cascades, and beat the move target!',
+    controlsHint: 'Tap One Candy, Then an Adjacent Candy to Swap',
+  },
+  {
+    id: 'gold-miner',
+    name: 'Gold Miner',
+    genre: 'Arcade',
+    description:
+      'Time your swinging steel claw to haul golden nuggets, bright diamonds, and bonus bags before the clock runs out!',
+    controlsHint: 'Tap / Click / Space / Down Arrow to Launch Claw',
+  },
+  {
+    id: 'word-guess',
+    name: 'Word Guess',
+    genre: 'Word',
+    description:
+      'Crack the secret 5-letter word in 6 tries using crisp color-coded letter clues and the on-screen keyboard!',
+    controlsHint: 'Type on Keyboard or Tap On-Screen Letters',
+  },
 ];
 
 export interface PublicAnalyticsSummary {
@@ -504,6 +672,75 @@ export interface ProductNotificationSummary {
   provider: string;
   providerConfigured: boolean;
   reason?: string;
+}
+
+export type SearchResultStatus = 'Product Found' | 'No Product Found';
+
+export interface SearchKeywordRecord {
+  id: number;
+  keyword: string;
+  keyword_normalized: string;
+  search_count: number;
+  last_result_count: number;
+  status: SearchResultStatus;
+  category_name: string;
+  top_product_id: number | null;
+  top_product_name: string;
+  first_searched_at: string;
+  last_searched_at: string;
+}
+
+export interface SearchEventRecord {
+  id: number;
+  keyword: string;
+  keyword_normalized: string;
+  result_count: number;
+  status: SearchResultStatus;
+  category_name: string;
+  top_product_id: number | null;
+  top_product_name: string;
+  searched_at: string;
+}
+
+export interface SearchAnalyticsCategoryStat {
+  category_name: string;
+  search_count: number;
+  unique_keywords: number;
+}
+
+export interface SearchAnalyticsProductStat {
+  product_id: number | null;
+  product_name: string;
+  category_name: string;
+  search_count: number;
+}
+
+export interface SearchAnalyticsTrendingItem {
+  keyword: string;
+  keyword_normalized: string;
+  recent_count: number;
+  total_count: number;
+  status: SearchResultStatus;
+  category_name: string;
+  last_searched_at: string;
+}
+
+export interface AdminSearchAnalyticsPayload {
+  storageReady: boolean;
+  storageMode: 'supabase-tables' | 'supabase-compat' | 'sqlite';
+  summary: {
+    total_searches: number;
+    successful_searches: number;
+    no_result_searches: number;
+    unique_keywords: number;
+    success_rate: number;
+  };
+  popular_keywords: SearchKeywordRecord[];
+  no_result_keywords: SearchKeywordRecord[];
+  trending_searches: SearchAnalyticsTrendingItem[];
+  top_products: SearchAnalyticsProductStat[];
+  top_categories: SearchAnalyticsCategoryStat[];
+  events: SearchEventRecord[];
 }
 
 

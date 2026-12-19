@@ -5,8 +5,12 @@ import {
   KeyRound,
   Loader2,
   Lock,
+  Maximize2,
+  Minimize2,
+  Pause,
   ShoppingBag,
   Sparkles,
+  Star,
   Trophy,
   Unlock,
   Volume2,
@@ -16,21 +20,62 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type FormEvent,
 } from 'react';
+import {
+  playClickFx,
+  playPauseFx,
+  playResumeFx,
+  playStartFx,
+} from '../../lib/gameAudio.ts';
 import {
   GAMING_ZONE_GAMES,
   type GameMeta,
   type PublicAnalyticsSummary,
 } from '../../types.ts';
+import { GAME_COVER_ART, GAME_THEMES, type GameThemeMeta } from './gameArtworkMap.ts';
+import {
+  GameLoadingOverlay,
+  GamePauseOverlay,
+  GameSessionHudBar,
+} from './GamePlatformOverlays.tsx';
 import { GameShareBar } from './GameShareBar.tsx';
+import { MobileTouchControls, hasMobileTouchControls } from './MobileTouchControls.tsx';
+import {
+  CarRacingTurboGame,
+  FlyingBirdGame,
+  FruitSliceGame,
+  PaperIoGame,
+  SharkEvolutionGame,
+  TempleRunnerGame,
+} from './games/ActionArcadeSuite.tsx';
 import { ArrowPuzzleGame } from './games/ArrowPuzzleGame.tsx';
 import { CookingFeverGame } from './games/CookingFeverGame.tsx';
 import { DinoSurvivorGame } from './games/DinoSurvivorGame.tsx';
 import { LudoKingGame } from './games/LudoKingGame.tsx';
 import { PerfectLandingGame } from './games/PerfectLandingGame.tsx';
+import {
+  CandyMatchGame,
+  Game2048,
+  MemoryCardGame,
+  MinesweeperGame,
+  TetrisClassicGame,
+  WaterSortGame,
+  WoodBlockPuzzleGame,
+  WordGuessGame,
+} from './games/PuzzleLogicSuite.tsx';
 import { RealBusDrivingGame } from './games/RealBusDrivingGame.tsx';
+import {
+  BasketballShotGame,
+  BrickBreakerGame,
+  BubbleShooterGame,
+  ChessAiGame,
+  GoldMinerGame,
+  PianoBeatTilesGame,
+  TicTacToeGame,
+} from './games/SkillBoardSuite.tsx';
 import { SnakeIoGame } from './games/SnakeIoGame.tsx';
 import { VlinderDressUpGame } from './games/VlinderDressUpGame.tsx';
 import { WordSearchGame } from './games/WordSearchGame.tsx';
@@ -122,182 +167,40 @@ const GENRE_ACCENTS: Record<string, string> = {
   Puzzle: 'bg-violet-500/15 text-violet-900 border-violet-500/25',
   Word: 'bg-teal-500/15 text-teal-900 border-teal-500/25',
   Fashion: 'bg-pink-500/15 text-pink-900 border-pink-500/25',
+  Runner: 'bg-orange-500/15 text-orange-900 border-orange-500/25',
+  Music: 'bg-indigo-500/15 text-indigo-900 border-indigo-500/25',
+  Sports: 'bg-cyan-500/15 text-cyan-900 border-cyan-500/25',
 };
 
-function GameArtwork({ gameId }: { gameId: string }) {
-  switch (gameId) {
-    case 'snake-io':
-      return (
-        <svg viewBox="0 0 160 90" className="w-full h-full" aria-hidden="true">
-          <defs>
-            <linearGradient id="snakeBg" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#032619" />
-              <stop offset="100%" stopColor="#074B30" />
-            </linearGradient>
-          </defs>
-          <rect width="160" height="90" fill="url(#snakeBg)" />
-          <circle cx="32" cy="24" r="4" fill="#38BDF8" />
-          <circle cx="132" cy="64" r="4.5" fill="#FB7185" />
-          <circle cx="118" cy="22" r="4" fill="#FFD43B" />
-          <circle cx="52" cy="70" r="3" fill="#4ADE80" />
-          <path
-            d="M22 58 Q 52 26, 78 52 T 124 42"
-            fill="none"
-            stroke="#10B981"
-            strokeWidth="12"
-            strokeLinecap="round"
-          />
-          <circle cx="124" cy="42" r="8" fill="#FFD43B" />
-          <circle cx="127" cy="39.5" r="2" fill="#003B24" />
-        </svg>
-      );
-    case 'real-bus-driving':
-      return (
-        <svg viewBox="0 0 160 90" className="w-full h-full" aria-hidden="true">
-          <defs>
-            <linearGradient id="busRoadBg" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#0B4628" />
-              <stop offset="100%" stopColor="#14633B" />
-            </linearGradient>
-          </defs>
-          <rect width="160" height="90" fill="url(#busRoadBg)" />
-          <rect x="34" y="0" width="92" height="90" fill="#1E293B" />
-          <rect x="38" y="0" width="2.5" height="90" fill="#FFD43B" />
-          <rect x="119.5" y="0" width="2.5" height="90" fill="#FFD43B" />
-          <line x1="80" y1="4" x2="80" y2="86" stroke="#FFFFFF" strokeOpacity="0.45" strokeDasharray="8 7" strokeWidth="2.5" />
-          <rect x="104" y="10" width="20" height="32" rx="3" fill="#FFD43B" fillOpacity="0.28" stroke="#FFD43B" strokeWidth="1.5" />
-          <rect x="52" y="22" width="24" height="48" rx="6" fill="#10B981" stroke="#FFD43B" strokeWidth="2" />
-          <rect x="55" y="26" width="18" height="10" rx="2.5" fill="#0F172A" />
-          <rect x="76" y="34" width="6" height="24" rx="2" fill="#FFD43B" />
-          <rect x="92" y="54" width="16" height="26" rx="4" fill="#38BDF8" />
-          <rect x="95" y="58" width="10" height="6" rx="1.5" fill="#0F172A" />
-        </svg>
-      );
-    case 'perfect-landing':
-      return (
-        <svg viewBox="0 0 160 90" className="w-full h-full" aria-hidden="true">
-          <defs>
-            <linearGradient id="skyBg" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#072D3B" />
-              <stop offset="100%" stopColor="#0E5A42" />
-            </linearGradient>
-          </defs>
-          <rect width="160" height="90" fill="url(#skyBg)" />
-          <circle cx="128" cy="24" r="14" fill="#FFD43B" fillOpacity="0.22" />
-          <rect x="0" y="70" width="160" height="20" fill="#06311D" />
-          <rect x="64" y="67" width="84" height="7" rx="1.5" fill="#334155" />
-          <rect x="86" y="66" width="24" height="3.5" fill="#4ADE80" />
-          <g transform="translate(52 38) rotate(11)">
-            <ellipse cx="0" cy="0" rx="21" ry="6.5" fill="#FFFFFF" />
-            <polygon points="-18,-2 -25,-12 -10,-4" fill="#10B981" />
-            <rect x="-5" y="1.5" width="13" height="3.5" rx="1" fill="#FFD43B" />
-          </g>
-        </svg>
-      );
-    case 'ludo-king':
-      return (
-        <svg viewBox="0 0 160 90" className="w-full h-full" aria-hidden="true">
-          <rect width="160" height="90" fill="#064E3B" />
-          <rect x="44" y="9" width="72" height="72" rx="6" fill="#FFFFFF" stroke="#FFD43B" strokeWidth="2.5" />
-          <rect x="48" y="13" width="26" height="26" rx="3" fill="#E11D48" />
-          <rect x="86" y="13" width="26" height="26" rx="3" fill="#F59E0B" />
-          <rect x="48" y="51" width="26" height="26" rx="3" fill="#008A2E" />
-          <rect x="86" y="51" width="26" height="26" rx="3" fill="#0284C7" />
-          <polygon points="74,39 86,39 80,45" fill="#F59E0B" />
-          <polygon points="74,51 86,51 80,45" fill="#008A2E" />
-          <polygon points="74,39 74,51 80,45" fill="#E11D48" />
-          <polygon points="86,39 86,51 80,45" fill="#0284C7" />
-          <circle cx="61" cy="26" r="5" fill="#FFFFFF" />
-          <circle cx="99" cy="64" r="5" fill="#FFFFFF" />
-        </svg>
-      );
-    case 'arrow-puzzle':
-      return (
-        <svg viewBox="0 0 160 90" className="w-full h-full" aria-hidden="true">
-          <rect width="160" height="90" fill="#F0FDF4" />
-          <rect x="34" y="14" width="26" height="26" rx="6" fill="#008A2E" />
-          <rect x="67" y="14" width="26" height="26" rx="6" fill="#F59E0B" />
-          <rect x="100" y="14" width="26" height="26" rx="6" fill="#0284C7" />
-          <rect x="34" y="47" width="26" height="26" rx="6" fill="#E11D48" />
-          <rect x="67" y="47" width="26" height="26" rx="6" fill="#7C3AED" />
-          <rect x="100" y="47" width="26" height="26" rx="6" fill="#10B981" />
-          <path d="M41 27 H53 M49 22 L54 27 L49 32" stroke="#FFFFFF" strokeWidth="2.5" fill="none" strokeLinecap="round" />
-          <path d="M80 33 V21 M75 25 L80 20 L85 25" stroke="#FFFFFF" strokeWidth="2.5" fill="none" strokeLinecap="round" />
-          <path d="M119 60 H107 M111 55 L106 60 L111 65" stroke="#FFFFFF" strokeWidth="2.5" fill="none" strokeLinecap="round" />
-        </svg>
-      );
-    case 'cooking-fever':
-      return (
-        <svg viewBox="0 0 160 90" className="w-full h-full" aria-hidden="true">
-          <defs>
-            <linearGradient id="cookBg" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#7C2D12" />
-              <stop offset="100%" stopColor="#D97706" />
-            </linearGradient>
-          </defs>
-          <rect width="160" height="90" fill="url(#cookBg)" />
-          <rect x="16" y="54" width="128" height="26" rx="6" fill="#FEF3C7" />
-          <ellipse cx="52" cy="48" rx="18" ry="6" fill="#F59E0B" />
-          <rect x="36" y="40" width="32" height="7" rx="3" fill="#78350F" />
-          <path d="M34 40 Q52 24 70 40 Z" fill="#FBBF24" />
-          <rect x="96" y="28" width="20" height="26" rx="3" fill="#EF4444" />
-          <rect x="98" y="18" width="4" height="12" fill="#FDE047" />
-          <rect x="104" y="15" width="4" height="15" fill="#FDE047" />
-          <rect x="110" y="19" width="4" height="11" fill="#FDE047" />
-        </svg>
-      );
-    case 'word-search':
-      return (
-        <svg viewBox="0 0 160 90" className="w-full h-full" aria-hidden="true">
-          <rect width="160" height="90" fill="#042F2E" />
-          <rect x="24" y="14" width="112" height="62" rx="8" fill="#FFFFFF" />
-          <rect x="32" y="24" width="70" height="16" rx="8" fill="#10B981" />
-          <rect x="54" y="48" width="66" height="16" rx="8" fill="#FFD43B" />
-          <text x="41" y="36" fill="#FFFFFF" fontSize="11" fontWeight="bold" fontFamily="sans-serif">
-            G E N I E
-          </text>
-          <text x="63" y="60" fill="#003B24" fontSize="11" fontWeight="bold" fontFamily="sans-serif">
-            B A Z A R
-          </text>
-        </svg>
-      );
-    case 'vlinder-dressup':
-      return (
-        <svg viewBox="0 0 160 90" className="w-full h-full" aria-hidden="true">
-          <defs>
-            <linearGradient id="dollBg" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#831843" />
-              <stop offset="100%" stopColor="#6D28D9" />
-            </linearGradient>
-          </defs>
-          <rect width="160" height="90" fill="url(#dollBg)" />
-          <ellipse cx="62" cy="52" rx="18" ry="12" transform="rotate(-20 62 52)" fill="#FBCFE8" />
-          <ellipse cx="98" cy="52" rx="18" ry="12" transform="rotate(20 98 52)" fill="#FBCFE8" />
-          <path d="M68 50 L92 50 L102 82 L58 82 Z" fill="#10B981" stroke="#FFD43B" strokeWidth="2" />
-          <circle cx="80" cy="34" r="15" fill="#FDE68A" />
-          <path d="M65 33 Q80 14 95 33 Z" fill="#1E293B" />
-          <polygon points="71,20 75,11 80,17 85,11 89,20" fill="#FFD43B" />
-        </svg>
-      );
-    default:
-      return (
-        <svg viewBox="0 0 160 90" className="w-full h-full" aria-hidden="true">
-          <defs>
-            <linearGradient id="dinoBg" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#072418" />
-              <stop offset="100%" stopColor="#12472D" />
-            </linearGradient>
-          </defs>
-          <rect width="160" height="90" fill="url(#dinoBg)" />
-          <circle cx="80" cy="45" r="10" fill="#FFFFFF" stroke="#FFD43B" strokeWidth="3" />
-          <circle cx="36" cy="28" r="9" fill="#84CC16" />
-          <circle cx="124" cy="28" r="12" fill="#EF4444" />
-          <circle cx="118" cy="66" r="9" fill="#F97316" />
-          <polygon points="44,62 50,68 44,74 38,68" fill="#4ADE80" />
-          <circle cx="96" cy="39" r="3" fill="#FFD43B" />
-        </svg>
-      );
+const DEFAULT_GAME_THEME: GameThemeMeta = {
+  stageBg: '#0f172a',
+  barBg: '#1e293b',
+  accent: '#38bdf8',
+  accentText: '#0f172a',
+  rating: '4.7',
+};
+
+function GameArtwork({ gameId, gameName }: { gameId: string; gameName: string }) {
+  const src = GAME_COVER_ART[gameId];
+  const theme = GAME_THEMES[gameId] || DEFAULT_GAME_THEME;
+  if (src) {
+    return (
+      <img
+        src={src}
+        alt={`${gameName} cover art`}
+        loading="lazy"
+        className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
+      />
+    );
   }
+  return (
+    <div
+      className="w-full h-full flex items-center justify-center text-white font-display font-bold text-sm px-3 text-center"
+      style={{ backgroundColor: theme.stageBg }}
+    >
+      {gameName}
+    </div>
+  );
 }
 
 export function GamingZoneView({
@@ -316,7 +219,138 @@ export function GamingZoneView({
   );
   const [genreFilter, setGenreFilter] = useState<string>('All');
   const [muted, setMuted] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [showTouchPad, setShowTouchPad] = useState(true);
+  const stageRef = useRef<HTMLElement | null>(null);
   const [lastPlayedScore, setLastPlayedScore] = useState<number | null>(null);
+  const [newBestAchieved, setNewBestAchieved] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
+  const [loadProgress, setLoadProgress] = useState(0);
+  const [isPaused, setIsPaused] = useState(false);
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const [restartSeed, setRestartSeed] = useState(0);
+  const loadTimerRef = useRef<number | null>(null);
+  const loadDoneRef = useRef<number | null>(null);
+  const loadSafetyRef = useRef<number | null>(null);
+
+  const clearLoadTimer = useCallback(() => {
+    if (loadTimerRef.current !== null) {
+      window.clearInterval(loadTimerRef.current);
+      loadTimerRef.current = null;
+    }
+    if (loadDoneRef.current !== null) {
+      window.clearTimeout(loadDoneRef.current);
+      loadDoneRef.current = null;
+    }
+    if (loadSafetyRef.current !== null) {
+      window.clearTimeout(loadSafetyRef.current);
+      loadSafetyRef.current = null;
+    }
+  }, []);
+
+  const triggerGameLoading = useCallback(() => {
+    clearLoadTimer();
+    setIsPaused(false);
+    setElapsedSec(0);
+    setLoadProgress(12);
+    setIsLoading(true);
+    let current = 12;
+    loadTimerRef.current = window.setInterval(() => {
+      current = Math.min(100, current + (current < 70 ? 22 : 18));
+      setLoadProgress(current);
+      if (current >= 100) {
+        if (loadTimerRef.current !== null) {
+          window.clearInterval(loadTimerRef.current);
+          loadTimerRef.current = null;
+        }
+        loadDoneRef.current = window.setTimeout(() => {
+          loadDoneRef.current = null;
+          setIsLoading(false);
+        }, 120);
+      }
+    }, 85);
+    // Safety fallback so throttled mobile/background tabs can never stay stuck on loading
+    loadSafetyRef.current = window.setTimeout(() => {
+      clearLoadTimer();
+      setLoadProgress(100);
+      setIsLoading(false);
+    }, 1200);
+  }, [clearLoadTimer]);
+
+  const skipGameLoading = useCallback(() => {
+    clearLoadTimer();
+    setLoadProgress(100);
+    setIsLoading(false);
+    playStartFx(muted);
+  }, [clearLoadTimer, muted]);
+
+  useEffect(() => {
+    return () => clearLoadTimer();
+  }, [clearLoadTimer]);
+
+  const toggleFullscreen = useCallback(async () => {
+    playClickFx(muted);
+    const next = !isFullscreen;
+    setIsFullscreen(next);
+    try {
+      if (next && stageRef.current?.requestFullscreen && !document.fullscreenElement) {
+        await stageRef.current.requestFullscreen();
+      } else if (!next && document.fullscreenElement) {
+        await document.exitFullscreen();
+      }
+    } catch {
+      // Fallback CSS fixed fullscreen works reliably on iPhone Safari & iframes
+    }
+  }, [isFullscreen, muted]);
+
+  const togglePause = useCallback(() => {
+    if (!selectedGameId || isLoading) return;
+    setIsPaused((prev) => {
+      const next = !prev;
+      if (next) {
+        playPauseFx(muted);
+      } else {
+        playResumeFx(muted);
+      }
+      return next;
+    });
+  }, [selectedGameId, isLoading, muted]);
+
+  useEffect(() => {
+    const onFsChange = () => {
+      if (!document.fullscreenElement && isFullscreen) {
+        // Keep CSS fullscreen unless user explicitly exits or presses Escape
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+      if (e.key === 'Escape') {
+        if (isFullscreen) {
+          setIsFullscreen(false);
+        } else if (selectedGameId && !isLoading) {
+          togglePause();
+        }
+      } else if ((e.key === 'p' || e.key === 'P') && !isTyping && selectedGameId && !isLoading) {
+        togglePause();
+      }
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFsChange);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [isFullscreen, selectedGameId, isLoading, togglePause]);
+
+  // Live session timer that pauses when loading or paused
+  useEffect(() => {
+    if (!selectedGameId || isLoading || isPaused) return;
+    const id = window.setInterval(() => {
+      setElapsedSec((s) => s + 1);
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [selectedGameId, isLoading, isPaused]);
 
   const [access, setAccess] = useState<LocalGamingAccess>(() => readLocalAccess());
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -407,6 +441,11 @@ export function GamingZoneView({
     [selectedGameId]
   );
 
+  const activeTheme: GameThemeMeta = useMemo(
+    () => (activeGame ? GAME_THEMES[activeGame.id] || DEFAULT_GAME_THEME : DEFAULT_GAME_THEME),
+    [activeGame]
+  );
+
   useEffect(() => {
     onActiveGameChange(activeGame && !isLocked ? activeGame.name : '');
     return () => {
@@ -425,10 +464,34 @@ export function GamingZoneView({
       setShowUnlockModal(true);
       return;
     }
+    playStartFx(muted);
     setSelectedGameId(gameId);
     setLastPlayedScore(null);
+    setNewBestAchieved(false);
+    setRestartSeed((s) => s + 1);
+    triggerGameLoading();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
+  const handleRestartGame = useCallback(() => {
+    playStartFx(muted);
+    setLastPlayedScore(null);
+    setNewBestAchieved(false);
+    setRestartSeed((s) => s + 1);
+    triggerGameLoading();
+  }, [muted, triggerGameLoading]);
+
+  const handleExitToLobby = useCallback(() => {
+    playClickFx(muted);
+    clearLoadTimer();
+    setIsLoading(false);
+    setIsPaused(false);
+    if (isFullscreen) setIsFullscreen(false);
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    }
+    setSelectedGameId(null);
+  }, [clearLoadTimer, isFullscreen, muted]);
 
   const handleVerifyUnlock = async (e: FormEvent) => {
     e.preventDefault();
@@ -503,7 +566,10 @@ export function GamingZoneView({
     (gameId: string, score: number, durationSeconds: number, completed: boolean) => {
       setLastPlayedScore(score);
       setBestScores((prev) => {
-        const nextBest = Math.max(prev[gameId] || 0, score);
+        const previousBest = prev[gameId] || 0;
+        const beatBest = score > previousBest && score > 0;
+        setNewBestAchieved(beatBest);
+        const nextBest = Math.max(previousBest, score);
         const updated = { ...prev, [gameId]: nextBest };
         try {
           window.localStorage.setItem(BEST_SCORES_KEY, JSON.stringify(updated));
@@ -538,8 +604,8 @@ export function GamingZoneView({
             </h1>
             <p className="text-xs sm:text-sm text-white/85 leading-relaxed">
               {gamingZoneLocked
-                ? 'Gaming Zone is currently locked by Admin. Order any product from GENIE BAZAR and enter your Order ID to unlock all 9 games locally for 3 days!'
-                : 'All 9 in-site arcade, board, puzzle & dress-up games are unlocked and free to play directly inside GENIE BAZAR!'}
+                ? `Gaming Zone is currently locked by Admin. Order any product from GENIE BAZAR and enter your Order ID to unlock all ${GAMING_ZONE_GAMES.length} games locally for 3 days!`
+                : `All ${GAMING_ZONE_GAMES.length} in-site arcade, runner, board, puzzle, sports & music games are unlocked and free to play with Mobile Full Screen controls!`}
             </p>
           </div>
 
@@ -728,183 +794,356 @@ export function GamingZoneView({
         </section>
       ) : null}
 
-      {/* Active Game Stage */}
+      {/* Active Game Stage — Authentic Per-Game Theme */}
       {activeGame && !isLocked ? (
-        <section className="bg-white border border-[#003B24]/15 rounded-2xl p-3.5 sm:p-7 space-y-5 sm:space-y-6 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#003B24]/10 pb-4">
-            <div className="flex items-center gap-3">
+        <section
+          ref={stageRef}
+          style={{ backgroundColor: activeTheme.stageBg }}
+          className={
+            isFullscreen
+              ? 'fixed inset-0 z-[100] flex flex-col overflow-hidden text-white'
+              : 'relative rounded-2xl overflow-hidden shadow-2xl border border-white/15 text-white gb-game-fade-in'
+          }
+        >
+          <div
+            style={{ backgroundColor: activeTheme.barBg }}
+            className={
+              isFullscreen
+                ? 'flex items-center justify-between gap-2 px-3 py-2.5 border-b border-white/15 shrink-0'
+                : 'flex flex-wrap items-center justify-between gap-4 px-4 sm:px-6 py-3.5 border-b border-white/15'
+            }
+          >
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
               <button
                 type="button"
-                onClick={() => setSelectedGameId(null)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#EAF7E8] text-[#003B24] text-xs font-semibold hover:bg-[#d5efd1] cursor-pointer"
+                onClick={handleExitToLobby}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer shrink-0 bg-white/12 text-white hover:bg-white/22 transition-colors"
               >
                 <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-                <span>All Games</span>
+                <span>{isFullscreen ? 'Exit' : 'All Games'}</span>
               </button>
-              <div>
-                <h2 className="font-display text-xl font-bold text-[#003B24]">
+              {GAME_COVER_ART[activeGame.id] ? (
+                <img
+                  src={GAME_COVER_ART[activeGame.id]}
+                  alt={activeGame.name}
+                  className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl object-cover border border-white/25 shadow shrink-0"
+                />
+              ) : null}
+              <div className="min-w-0">
+                <h2
+                  className={`font-display font-bold truncate ${
+                    isFullscreen ? 'text-sm sm:text-base' : 'text-lg sm:text-xl'
+                  }`}
+                  style={{ color: activeTheme.accent }}
+                >
                   {activeGame.name}
                 </h2>
-                <p className="text-xs text-[#003B24]/65">
-                  {activeGame.genre} · Controls: {activeGame.controlsHint}
-                </p>
+                {!isFullscreen ? (
+                  <p className="text-xs text-white/75 flex items-center gap-2">
+                    <span>{activeGame.genre}</span>
+                    <span>·</span>
+                    <span className="inline-flex items-center gap-0.5 text-amber-300 font-semibold">
+                      <Star className="w-3 h-3 fill-amber-300 text-amber-300" />
+                      {activeTheme.rating}
+                    </span>
+                    <span className="hidden md:inline">· Controls: {activeGame.controlsHint}</span>
+                  </p>
+                ) : null}
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              {gamingZoneLocked && isPassActive ? (
-                <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#EAF7E8] text-[#008A2E] font-mono-num text-xs font-bold">
-                  <Unlock className="w-3.5 h-3.5" />
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {gamingZoneLocked && isPassActive && !isFullscreen ? (
+                <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/12 text-white font-mono-num text-xs font-bold">
+                  <Unlock className="w-3.5 h-3.5" style={{ color: activeTheme.accent }} />
                   <span>{formatRemainingDays(passRemainingMs)}</span>
                 </span>
               ) : null}
+              {hasMobileTouchControls(activeGame.id) ? (
+                <button
+                  type="button"
+                  onClick={() => setShowTouchPad((v) => !v)}
+                  style={
+                    showTouchPad
+                      ? {
+                          backgroundColor: activeTheme.accent,
+                          color: activeTheme.accentText,
+                          borderColor: activeTheme.accent,
+                        }
+                      : undefined
+                  }
+                  className={`inline-flex items-center gap-1 px-2.5 py-2 rounded-lg text-xs font-bold cursor-pointer border transition-colors ${
+                    showTouchPad
+                      ? ''
+                      : 'bg-white/10 text-white border-white/25 hover:bg-white/20'
+                  }`}
+                  title="Toggle On-Screen Mobile Buttons"
+                >
+                  <Gamepad2 className="w-4 h-4" />
+                  <span className="hidden sm:inline">Buttons</span>
+                </button>
+              ) : null}
               <button
                 type="button"
-                onClick={() => setMuted((m) => !m)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#003B24]/20 text-xs font-semibold text-[#003B24] hover:bg-[#EAF7E8] cursor-pointer"
+                onClick={togglePause}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-white/25 bg-white/10 text-white text-xs font-semibold hover:bg-white/20 active:scale-95 transition-all cursor-pointer"
+                aria-label="Pause game"
+                title="Pause Game (P)"
+              >
+                <Pause className="w-4 h-4" />
+                <span className="hidden sm:inline">Pause</span>
+              </button>
+              <button
+                type="button"
+                onClick={toggleFullscreen}
+                style={{ backgroundColor: activeTheme.accent, color: activeTheme.accentText }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold hover:brightness-110 active:scale-95 transition-all cursor-pointer shadow-sm"
+                aria-label={isFullscreen ? 'Exit Full Screen' : 'Enter Full Screen'}
+              >
+                {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+                <span>{isFullscreen ? 'Exit Full' : 'Full Screen'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  playClickFx(muted);
+                  setMuted((m) => !m);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-white/25 bg-white/8 text-white text-xs font-semibold hover:bg-white/18 active:scale-95 transition-all cursor-pointer"
                 aria-label={muted ? 'Unmute game sound effects' : 'Mute game sound effects'}
               >
                 {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-                <span>{muted ? 'Sound Off' : 'Sound On'}</span>
+                <span className="hidden sm:inline">{muted ? 'Sound Off' : 'Sound On'}</span>
               </button>
-              <button
-                type="button"
-                onClick={onBackToStore}
-                className="px-3 py-2 rounded-lg border border-[#003B24]/20 text-xs font-semibold text-[#003B24] hover:bg-[#EAF7E8] cursor-pointer"
-              >
-                Back to Shop
-              </button>
+              {!isFullscreen ? (
+                <button
+                  type="button"
+                  onClick={onBackToStore}
+                  className="px-3 py-2 rounded-lg border border-white/25 bg-white/8 text-xs font-semibold text-white hover:bg-white/18 transition-colors cursor-pointer"
+                >
+                  Back to Shop
+                </button>
+              ) : null}
             </div>
           </div>
 
-          {/* Quick Game Switcher */}
-          <div className="flex items-center gap-2 overflow-x-auto pb-1">
-            {GAMING_ZONE_GAMES.map((g) => (
-              <button
-                key={g.id}
-                type="button"
-                onClick={() => handleOpenGame(g.id)}
-                className={`px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                  g.id === activeGame.id
-                    ? 'bg-[#008A2E] text-white shadow-sm'
-                    : 'bg-[#EAF7E8]/80 text-[#003B24] hover:bg-[#EAF7E8]'
-                }`}
-              >
-                {g.name}
-              </button>
-            ))}
-          </div>
+          {/* Quick Game Switcher (normal mode only) */}
+          {!isFullscreen ? (
+            <div
+              style={{ backgroundColor: activeTheme.barBg }}
+              className="flex items-center gap-2 overflow-x-auto px-4 sm:px-6 py-2.5 border-b border-white/10"
+            >
+              {GAMING_ZONE_GAMES.map((g) => {
+                const isCurr = g.id === activeGame.id;
+                return (
+                  <button
+                    key={g.id}
+                    type="button"
+                    onClick={() => handleOpenGame(g.id)}
+                    style={
+                      isCurr
+                        ? { backgroundColor: activeTheme.accent, color: activeTheme.accentText }
+                        : undefined
+                    }
+                    className={`inline-flex items-center gap-1.5 pl-1.5 pr-3 py-1 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                      isCurr ? 'shadow-sm' : 'bg-white/10 text-white/85 hover:bg-white/20'
+                    }`}
+                  >
+                    {GAME_COVER_ART[g.id] ? (
+                      <img
+                        src={GAME_COVER_ART[g.id]}
+                        alt=""
+                        className="w-5 h-5 rounded object-cover"
+                      />
+                    ) : null}
+                    <span>{g.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+
+          <div className={isFullscreen ? 'relative flex-1 flex flex-col min-h-0 overflow-hidden' : 'relative p-3.5 sm:p-6 space-y-4'}>
+          {/* Loading Screen Overlay (kept inside stage body so top controls stay accessible) */}
+          {isLoading ? (
+            <GameLoadingOverlay
+              game={activeGame}
+              theme={activeTheme}
+              logoSrc={GAME_COVER_ART[activeGame.id]}
+              progress={loadProgress}
+              onSkip={skipGameLoading}
+            />
+          ) : null}
+
+          {/* Pause Menu Overlay */}
+          {isPaused && !isLoading ? (
+            <GamePauseOverlay
+              game={activeGame}
+              theme={activeTheme}
+              logoSrc={GAME_COVER_ART[activeGame.id]}
+              elapsedSec={elapsedSec}
+              bestScore={bestScores[activeGame.id] || 0}
+              muted={muted}
+              isFullscreen={isFullscreen}
+              onResume={togglePause}
+              onRestart={handleRestartGame}
+              onToggleMute={() => {
+                playClickFx(muted);
+                setMuted((m) => !m);
+              }}
+              onToggleFullscreen={toggleFullscreen}
+              onExit={handleExitToLobby}
+            />
+          ) : null}
+
+          {/* Live Session HUD Bar (Timer, Best, Progress Target, Restart) */}
+          {!isFullscreen ? (
+            <GameSessionHudBar
+              theme={activeTheme}
+              elapsedSec={elapsedSec}
+              bestScore={bestScores[activeGame.id] || 0}
+              lastScore={lastPlayedScore}
+              newBest={newBestAchieved}
+              controlsHint={activeGame.controlsHint}
+              isPaused={isPaused}
+              onRestart={handleRestartGame}
+            />
+          ) : null}
 
           {/* Render Selected Game Component */}
-          <div className="pt-1">
+          <div
+            key={`${activeGame.id}-${restartSeed}`}
+            className={`${
+              isFullscreen
+                ? 'flex-1 overflow-y-auto flex flex-col items-center justify-center px-2 py-2'
+                : 'pt-1'
+            } ${isPaused || isLoading ? 'pointer-events-none select-none' : ''}`}
+          >
             {activeGame.id === 'snake-io' ? (
-              <SnakeIoGame
-                muted={muted}
-                bestScore={bestScores['snake-io'] || 0}
-                locked={isLocked}
-                onGameStart={() => handleGameStart(activeGame)}
-                onGameEnd={(score, dur, done) =>
-                  handleGameFinish('snake-io', score, dur, done)
-                }
-              />
+              <SnakeIoGame muted={muted} bestScore={bestScores['snake-io'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('snake-io', s, d, c)} />
             ) : null}
             {activeGame.id === 'real-bus-driving' ? (
-              <RealBusDrivingGame
-                muted={muted}
-                bestScore={bestScores['real-bus-driving'] || 0}
-                locked={isLocked}
-                onGameStart={() => handleGameStart(activeGame)}
-                onGameEnd={(score, dur, done) =>
-                  handleGameFinish('real-bus-driving', score, dur, done)
-                }
-              />
+              <RealBusDrivingGame muted={muted} bestScore={bestScores['real-bus-driving'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('real-bus-driving', s, d, c)} />
             ) : null}
             {activeGame.id === 'perfect-landing' ? (
-              <PerfectLandingGame
-                muted={muted}
-                bestScore={bestScores['perfect-landing'] || 0}
-                locked={isLocked}
-                onGameStart={() => handleGameStart(activeGame)}
-                onGameEnd={(score, dur, done) =>
-                  handleGameFinish('perfect-landing', score, dur, done)
-                }
-              />
+              <PerfectLandingGame muted={muted} bestScore={bestScores['perfect-landing'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('perfect-landing', s, d, c)} />
             ) : null}
             {activeGame.id === 'dino-survivor' ? (
-              <DinoSurvivorGame
-                muted={muted}
-                bestScore={bestScores['dino-survivor'] || 0}
-                locked={isLocked}
-                onGameStart={() => handleGameStart(activeGame)}
-                onGameEnd={(score, dur, done) =>
-                  handleGameFinish('dino-survivor', score, dur, done)
-                }
-              />
+              <DinoSurvivorGame muted={muted} bestScore={bestScores['dino-survivor'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('dino-survivor', s, d, c)} />
             ) : null}
             {activeGame.id === 'ludo-king' ? (
-              <LudoKingGame
-                muted={muted}
-                bestScore={bestScores['ludo-king'] || 0}
-                locked={isLocked}
-                onGameStart={() => handleGameStart(activeGame)}
-                onGameEnd={(score, dur, done) =>
-                  handleGameFinish('ludo-king', score, dur, done)
-                }
-              />
+              <LudoKingGame muted={muted} bestScore={bestScores['ludo-king'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('ludo-king', s, d, c)} />
             ) : null}
             {activeGame.id === 'arrow-puzzle' ? (
-              <ArrowPuzzleGame
-                muted={muted}
-                bestScore={bestScores['arrow-puzzle'] || 0}
-                locked={isLocked}
-                onGameStart={() => handleGameStart(activeGame)}
-                onGameEnd={(score, dur, done) =>
-                  handleGameFinish('arrow-puzzle', score, dur, done)
-                }
-              />
+              <ArrowPuzzleGame muted={muted} bestScore={bestScores['arrow-puzzle'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('arrow-puzzle', s, d, c)} />
             ) : null}
             {activeGame.id === 'cooking-fever' ? (
-              <CookingFeverGame
-                muted={muted}
-                bestScore={bestScores['cooking-fever'] || 0}
-                locked={isLocked}
-                onGameStart={() => handleGameStart(activeGame)}
-                onGameEnd={(score, dur, done) =>
-                  handleGameFinish('cooking-fever', score, dur, done)
-                }
-              />
+              <CookingFeverGame muted={muted} bestScore={bestScores['cooking-fever'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('cooking-fever', s, d, c)} />
             ) : null}
             {activeGame.id === 'word-search' ? (
-              <WordSearchGame
-                muted={muted}
-                bestScore={bestScores['word-search'] || 0}
-                locked={isLocked}
-                onGameStart={() => handleGameStart(activeGame)}
-                onGameEnd={(score, dur, done) =>
-                  handleGameFinish('word-search', score, dur, done)
-                }
-              />
+              <WordSearchGame muted={muted} bestScore={bestScores['word-search'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('word-search', s, d, c)} />
             ) : null}
             {activeGame.id === 'vlinder-dressup' ? (
-              <VlinderDressUpGame
-                muted={muted}
-                bestScore={bestScores['vlinder-dressup'] || 0}
-                locked={isLocked}
-                onGameStart={() => handleGameStart(activeGame)}
-                onGameEnd={(score, dur, done) =>
-                  handleGameFinish('vlinder-dressup', score, dur, done)
-                }
-              />
+              <VlinderDressUpGame muted={muted} bestScore={bestScores['vlinder-dressup'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('vlinder-dressup', s, d, c)} />
+            ) : null}
+
+            {/* 21 New Suite Games */}
+            {activeGame.id === 'paper-io' ? (
+              <PaperIoGame muted={muted} bestScore={bestScores['paper-io'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('paper-io', s, d, c)} />
+            ) : null}
+            {activeGame.id === 'temple-run' ? (
+              <TempleRunnerGame muted={muted} bestScore={bestScores['temple-run'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('temple-run', s, d, c)} />
+            ) : null}
+            {activeGame.id === 'shark-evolution' ? (
+              <SharkEvolutionGame muted={muted} bestScore={bestScores['shark-evolution'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('shark-evolution', s, d, c)} />
+            ) : null}
+            {activeGame.id === 'car-racing' ? (
+              <CarRacingTurboGame muted={muted} bestScore={bestScores['car-racing'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('car-racing', s, d, c)} />
+            ) : null}
+            {activeGame.id === 'flying-bird' ? (
+              <FlyingBirdGame muted={muted} bestScore={bestScores['flying-bird'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('flying-bird', s, d, c)} />
+            ) : null}
+            {activeGame.id === 'fruit-slice' ? (
+              <FruitSliceGame muted={muted} bestScore={bestScores['fruit-slice'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('fruit-slice', s, d, c)} />
+            ) : null}
+            {activeGame.id === '2048-puzzle' ? (
+              <Game2048 muted={muted} bestScore={bestScores['2048-puzzle'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('2048-puzzle', s, d, c)} />
+            ) : null}
+            {activeGame.id === 'tetris-classic' ? (
+              <TetrisClassicGame muted={muted} bestScore={bestScores['tetris-classic'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('tetris-classic', s, d, c)} />
+            ) : null}
+            {activeGame.id === 'wood-block' ? (
+              <WoodBlockPuzzleGame muted={muted} bestScore={bestScores['wood-block'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('wood-block', s, d, c)} />
+            ) : null}
+            {activeGame.id === 'memory-card' ? (
+              <MemoryCardGame muted={muted} bestScore={bestScores['memory-card'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('memory-card', s, d, c)} />
+            ) : null}
+            {activeGame.id === 'water-sort' ? (
+              <WaterSortGame muted={muted} bestScore={bestScores['water-sort'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('water-sort', s, d, c)} />
+            ) : null}
+            {activeGame.id === 'minesweeper' ? (
+              <MinesweeperGame muted={muted} bestScore={bestScores['minesweeper'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('minesweeper', s, d, c)} />
+            ) : null}
+            {activeGame.id === 'candy-match' ? (
+              <CandyMatchGame muted={muted} bestScore={bestScores['candy-match'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('candy-match', s, d, c)} />
+            ) : null}
+            {activeGame.id === 'word-guess' ? (
+              <WordGuessGame muted={muted} bestScore={bestScores['word-guess'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('word-guess', s, d, c)} />
+            ) : null}
+            {activeGame.id === 'piano-tiles' ? (
+              <PianoBeatTilesGame muted={muted} bestScore={bestScores['piano-tiles'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('piano-tiles', s, d, c)} />
+            ) : null}
+            {activeGame.id === 'bubble-shooter' ? (
+              <BubbleShooterGame muted={muted} bestScore={bestScores['bubble-shooter'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('bubble-shooter', s, d, c)} />
+            ) : null}
+            {activeGame.id === 'brick-breaker' ? (
+              <BrickBreakerGame muted={muted} bestScore={bestScores['brick-breaker'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('brick-breaker', s, d, c)} />
+            ) : null}
+            {activeGame.id === 'basketball-shot' ? (
+              <BasketballShotGame muted={muted} bestScore={bestScores['basketball-shot'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('basketball-shot', s, d, c)} />
+            ) : null}
+            {activeGame.id === 'gold-miner' ? (
+              <GoldMinerGame muted={muted} bestScore={bestScores['gold-miner'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('gold-miner', s, d, c)} />
+            ) : null}
+            {activeGame.id === 'tic-tac-toe' ? (
+              <TicTacToeGame muted={muted} bestScore={bestScores['tic-tac-toe'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('tic-tac-toe', s, d, c)} />
+            ) : null}
+            {activeGame.id === 'chess-ai' ? (
+              <ChessAiGame muted={muted} bestScore={bestScores['chess-ai'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('chess-ai', s, d, c)} />
             ) : null}
           </div>
 
-          {/* Share Option Below Active Game */}
-          <GameShareBar
-            gameId={activeGame.id}
-            gameName={activeGame.name}
-            lastScore={lastPlayedScore}
-            siteName={siteName}
-          />
+          {/* On-Screen Mobile Touch Gamepad */}
+          {showTouchPad && hasMobileTouchControls(activeGame.id) ? (
+            <div
+              style={{ backgroundColor: activeTheme.barBg }}
+              className={
+                isFullscreen
+                  ? 'shrink-0 border-t border-white/15 pb-[env(safe-area-inset-bottom)]'
+                  : 'lg:hidden rounded-2xl border border-white/15 shadow-inner'
+              }
+            >
+              <MobileTouchControls
+                gameId={activeGame.id}
+                accent={activeTheme.accent}
+                accentText={activeTheme.accentText}
+                muted={muted}
+              />
+            </div>
+          ) : null}
+
+          {/* Share Option Below Active Game (normal mode) */}
+          {!isFullscreen ? (
+            <div className="bg-white rounded-2xl p-1">
+              <GameShareBar
+                gameId={activeGame.id}
+                gameName={activeGame.name}
+                lastScore={lastPlayedScore}
+                siteName={siteName}
+              />
+            </div>
+          ) : null}
+          </div>
         </section>
       ) : (
         /* Game Lobby Grid */
@@ -946,22 +1185,37 @@ export function GamingZoneView({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
             {filteredGames.map((game) => {
               const best = bestScores[game.id] || 0;
+              const gameTheme = GAME_THEMES[game.id] || DEFAULT_GAME_THEME;
               const badgeStyle =
                 GENRE_ACCENTS[game.genre] ||
                 'bg-[#EAF7E8] text-[#008A2E] border-[#008A2E]/20';
               return (
                 <article
                   key={game.id}
-                  className="group bg-white border border-[#003B24]/15 rounded-2xl overflow-hidden flex flex-col shadow-sm hover:shadow-md hover:-translate-y-0.5 hover:border-[#008A2E]/50 transition-all duration-200"
+                  className="group bg-white border border-slate-200 rounded-2xl overflow-hidden flex flex-col shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all duration-200 gb-game-fade-in"
                 >
-                  <div className="relative aspect-[16/9] w-full overflow-hidden border-b border-[#003B24]/10">
-                    <GameArtwork gameId={game.id} />
+                  <div
+                    className="relative aspect-[16/10] w-full overflow-hidden"
+                    style={{ backgroundColor: gameTheme.stageBg }}
+                  >
+                    <GameArtwork gameId={game.id} gameName={game.name} />
+                    <div className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/70 via-black/25 to-transparent pointer-events-none" />
+                    <span className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/65 backdrop-blur-sm text-[11px] font-bold text-amber-300 border border-white/15">
+                      <Star className="w-3 h-3 fill-amber-300 text-amber-300" />
+                      {gameTheme.rating}
+                    </span>
+                    <span
+                      className="absolute bottom-2.5 left-2.5 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wide shadow"
+                      style={{ backgroundColor: gameTheme.accent, color: gameTheme.accentText }}
+                    >
+                      {game.genre}
+                    </span>
                     {isLocked ? (
-                      <div className="absolute inset-0 bg-[#003B24]/70 flex items-center justify-center">
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FFD43B] text-[#003B24] text-xs font-bold">
+                      <div className="absolute inset-0 bg-slate-950/70 flex items-center justify-center">
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400 text-slate-950 text-xs font-bold shadow">
                           <Lock className="w-3.5 h-3.5" />
                           <span>Locked</span>
                         </span>
@@ -969,34 +1223,39 @@ export function GamingZoneView({
                     ) : null}
                   </div>
                   <div className="p-4 flex-1 flex flex-col">
-                    <div className="flex items-center justify-between text-xs mb-2">
+                    <div className="flex items-center justify-between text-xs mb-1.5">
                       <span
                         className={`px-2 py-0.5 rounded-md border text-[11px] font-semibold ${badgeStyle}`}
                       >
-                        {game.genre}
+                        Play Store Style
                       </span>
-                      <span className="inline-flex items-center gap-1 font-mono-num text-[#003B24]/75 font-semibold">
-                        <Trophy className="w-3.5 h-3.5 text-[#FFD43B]" aria-hidden="true" />
+                      <span className="inline-flex items-center gap-1 font-mono-num text-slate-700 font-semibold">
+                        <Trophy className="w-3.5 h-3.5 text-amber-500" aria-hidden="true" />
                         Best: {best}
                       </span>
                     </div>
-                    <h2 className="font-display font-bold text-base text-[#003B24] group-hover:text-[#008A2E] transition-colors">
+                    <h2 className="font-display font-bold text-base text-slate-900 group-hover:text-blue-600 transition-colors">
                       {game.name}
                     </h2>
-                    <p className="text-xs text-[#003B24]/70 mt-1.5 leading-relaxed flex-1">
+                    <p className="text-xs text-slate-600 mt-1 leading-relaxed flex-1">
                       {game.description}
                     </p>
-                    <p className="text-[11px] text-[#003B24]/55 mt-3 pt-2.5 border-t border-[#003B24]/10">
+                    <p className="text-[11px] text-slate-500 mt-3 pt-2.5 border-t border-slate-100">
                       {game.controlsHint}
                     </p>
 
                     <button
                       type="button"
                       onClick={() => handleOpenGame(game.id)}
-                      className={`mt-3 w-full inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+                      style={
                         isLocked
-                          ? 'bg-[#FFD43B] text-[#003B24] hover:bg-[#ffe066]'
-                          : 'bg-gradient-to-r from-[#008A2E] to-[#056933] text-white hover:from-[#003B24] hover:to-[#003B24]'
+                          ? undefined
+                          : { backgroundColor: gameTheme.stageBg, color: '#ffffff' }
+                      }
+                      className={`mt-3 w-full inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer shadow-sm hover:brightness-125 ${
+                        isLocked
+                          ? 'bg-amber-400 text-slate-950 hover:bg-amber-300'
+                          : ''
                       }`}
                     >
                       {isLocked ? (
@@ -1005,7 +1264,10 @@ export function GamingZoneView({
                           <span>Unlock with Order ID</span>
                         </>
                       ) : (
-                        <span>Play Now</span>
+                        <>
+                          <Gamepad2 className="w-3.5 h-3.5" style={{ color: gameTheme.accent }} />
+                          <span>Play Now</span>
+                        </>
                       )}
                     </button>
                   </div>

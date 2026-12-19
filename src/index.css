@@ -54,6 +54,76 @@
   animation-play-state: paused;
 }
 
+@keyframes gb-game-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes gb-game-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes gb-game-float {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes gb-game-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(200%);
+  }
+}
+
+.gb-game-fade-in {
+  animation: gb-game-fade-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.gb-game-pop {
+  animation: gb-game-pop 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.gb-game-float {
+  animation: gb-game-float 3s ease-in-out infinite;
+}
+
+.gb-game-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+
+.gb-game-shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.35),
+    transparent
+  );
+  animation: gb-game-shimmer 1.4s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .gb-marquee-track {
     animation: none;
@@ -61,5 +131,11 @@
     padding-left: 0;
     text-align: center;
     transform: none;
+  }
+  .gb-game-fade-in,
+  .gb-game-pop,
+  .gb-game-float,
+  .gb-game-shimmer::after {
+    animation: none;
   }
 }

@@ -32,9 +32,9 @@ const EYES_STYLES = [
 ];
 
 const OUTFITS = [
-  { id: 'genie', label: 'Emerald Gown', primary: '#008A2E', trim: '#FFD43B' },
   { id: 'princess', label: 'Pink Princess', primary: '#EC4899', trim: '#FDE68A' },
-  { id: 'street', label: 'Sunny Hoodie', primary: '#F59E0B', trim: '#003B24' },
+  { id: 'lavender', label: 'Fairy Violet', primary: '#8B5CF6', trim: '#FBCFE8' },
+  { id: 'street', label: 'Sunny Hoodie', primary: '#F59E0B', trim: '#312E81' },
   { id: 'sky', label: 'Sky Starlet', primary: '#0284C7', trim: '#FFFFFF' },
 ];
 
@@ -42,38 +42,38 @@ const PROPS = [
   { id: 'none', label: 'None' },
   { id: 'wings', label: 'Fairy Wings' },
   { id: 'tiara', label: 'Gold Tiara' },
-  { id: 'lamp', label: 'Genie Lamp' },
-  { id: 'bag', label: 'Shopping Bag' },
+  { id: 'lamp', label: 'Magic Lamp' },
+  { id: 'bag', label: 'Chic Tote' },
 ];
 
 const BACKDROPS = [
-  { id: 'garden', label: 'Emerald Garden', bg: 'from-emerald-100 via-lime-50 to-teal-100' },
+  { id: 'pastel', label: 'Blossom Studio', bg: 'from-pink-100 via-fuchsia-50 to-purple-100' },
   { id: 'palace', label: 'Royal Palace', bg: 'from-amber-100 via-yellow-50 to-rose-100' },
-  { id: 'runway', label: 'Star Runway', bg: 'from-indigo-900 via-purple-900 to-emerald-900' },
+  { id: 'runway', label: 'Star Runway', bg: 'from-indigo-950 via-purple-900 to-pink-900' },
   { id: 'sunset', label: 'Sunset Beach', bg: 'from-orange-200 via-rose-100 to-sky-100' },
 ];
 
 const CHALLENGES = [
   {
-    prompt: 'Royal Emerald Gala: Try Royal Buns + Emerald Gown + Gold Tiara + Royal Palace!',
+    prompt: 'Royal Fairy Gala: Try Royal Buns + Pink Princess + Gold Tiara + Royal Palace!',
     hairStyle: 'crown',
-    outfit: 'genie',
+    outfit: 'princess',
     prop: 'tiara',
     backdrop: 'palace',
   },
   {
-    prompt: 'Fairy Starlight Night: Try Long Waves + Fairy Wings + Star Runway!',
+    prompt: 'Starlight Runway: Try Long Waves + Fairy Wings + Star Runway!',
     hairStyle: 'waves',
     outfit: 'sky',
     prop: 'wings',
     backdrop: 'runway',
   },
   {
-    prompt: 'Bazar Shopping Queen: Try Twin Tails + Sunny Hoodie + Shopping Bag!',
+    prompt: 'Chic Boutique Day: Try Twin Tails + Sunny Hoodie + Chic Tote!',
     hairStyle: 'twin',
     outfit: 'street',
     prop: 'bag',
-    backdrop: 'garden',
+    backdrop: 'pastel',
   },
 ];
 
@@ -88,9 +88,9 @@ export function VlinderDressUpGame({
   const [hairStyle, setHairStyle] = useState('twin');
   const [hairColor, setHairColor] = useState(HAIR_COLORS[0]);
   const [eyes, setEyes] = useState('sparkle');
-  const [outfitId, setOutfitId] = useState('genie');
+  const [outfitId, setOutfitId] = useState('princess');
   const [propId, setPropId] = useState('wings');
-  const [backdropId, setBackdropId] = useState('garden');
+  const [backdropId, setBackdropId] = useState('pastel');
   const [challengeIdx, setChallengeIdx] = useState(0);
   const [score, setScore] = useState(0);
   const [lastJudgeMsg, setLastJudgeMsg] = useState('');
@@ -157,20 +157,20 @@ export function VlinderDressUpGame({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-[#EAF7E8]/60 border border-[#003B24]/12 rounded-xl px-4 py-3">
-        <div className="flex items-center gap-4 text-xs sm:text-sm font-semibold text-[#003B24]">
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-[#3C1447]/90 border border-pink-400/35 rounded-xl px-4 py-3 text-pink-50">
+        <div className="flex items-center gap-4 text-xs sm:text-sm font-semibold">
           <span>
-            Style Points: <strong className="font-mono-num text-[#008A2E]">{score}</strong>
+            Style Points: <strong className="font-mono-num text-pink-300">{score}</strong>
           </span>
-          <span>
-            Best: <strong className="font-mono-num">{Math.max(bestScore, score)}</strong>
+          <span className="text-pink-100/80">
+            Best: <strong className="font-mono-num text-amber-300">{Math.max(bestScore, score)}</strong>
           </span>
         </div>
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={handleRandomize}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#003B24]/20 bg-white text-xs font-semibold text-[#003B24] hover:bg-[#EAF7E8] cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-pink-300/35 bg-purple-900/70 text-xs font-semibold text-pink-100 hover:bg-purple-800 cursor-pointer"
           >
             <Shuffle className="w-3.5 h-3.5" />
             <span>Randomize</span>
@@ -178,7 +178,7 @@ export function VlinderDressUpGame({
           <button
             type="button"
             onClick={handleScoreLook}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#FFD43B] text-[#003B24] text-xs font-bold hover:bg-[#ffe066] cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-pink-400 to-fuchsia-400 text-[#2B1236] text-xs font-bold hover:brightness-110 cursor-pointer"
           >
             <Trophy className="w-3.5 h-3.5" />
             <span>Score Runway Look</span>
@@ -187,16 +187,16 @@ export function VlinderDressUpGame({
       </div>
 
       {/* Challenge Prompt */}
-      <div className="rounded-xl bg-gradient-to-r from-[#003B24] to-[#008A2E] text-white px-4 py-2.5 text-xs sm:text-sm flex items-center justify-between gap-3">
+      <div className="rounded-xl bg-gradient-to-r from-fuchsia-700 via-purple-700 to-pink-600 text-white px-4 py-2.5 text-xs sm:text-sm flex items-center justify-between gap-3 shadow">
         <span className="inline-flex items-center gap-2">
-          <Wand2 className="w-4 h-4 text-[#FFD43B] shrink-0" />
+          <Wand2 className="w-4 h-4 text-amber-300 shrink-0" />
           <span>{challenge.prompt}</span>
         </span>
       </div>
 
       {lastJudgeMsg ? (
-        <div className="rounded-xl bg-[#EAF7E8] border border-[#008A2E]/30 px-4 py-2 text-xs font-bold text-[#003B24] flex items-center gap-2">
-          <Sparkles className="w-4 h-4 text-[#008A2E]" />
+        <div className="rounded-xl bg-pink-500/20 border border-pink-400/40 px-4 py-2 text-xs font-bold text-pink-100 flex items-center gap-2">
+          <Sparkles className="w-4 h-4 text-pink-300" />
           <span>{lastJudgeMsg}</span>
         </div>
       ) : null}
@@ -204,7 +204,7 @@ export function VlinderDressUpGame({
       <div className="grid grid-cols-1 lg:grid-cols-[360px_1fr] gap-5 items-start">
         {/* Avatar Stage */}
         <div
-          className={`rounded-2xl border-2 border-[#003B24]/15 bg-gradient-to-br ${backdrop.bg} aspect-[4/5] flex items-center justify-center p-4 shadow-sm overflow-hidden`}
+          className={`rounded-2xl border-2 border-pink-300/45 bg-gradient-to-br ${backdrop.bg} aspect-[4/5] flex items-center justify-center p-4 shadow-lg overflow-hidden`}
         >
           <svg viewBox="0 0 240 300" className="w-full h-full max-w-[290px]" aria-label="Vlinder Avatar Preview">
             {/* Fairy Wings behind body */}
@@ -316,7 +316,7 @@ export function VlinderDressUpGame({
             ) : null}
             {propId === 'bag' ? (
               <g transform="translate(156 184)">
-                <rect x="0" y="6" width="26" height="28" rx="4" fill="#008A2E" stroke="#FFD43B" strokeWidth="2" />
+                <rect x="0" y="6" width="26" height="28" rx="4" fill="#EC4899" stroke="#FDE68A" strokeWidth="2" />
                 <path d="M7 6 Q13 -4 19 6" fill="none" stroke="#FFFFFF" strokeWidth="2.5" />
               </g>
             ) : null}
@@ -324,9 +324,9 @@ export function VlinderDressUpGame({
         </div>
 
         {/* Customization Wardrobe Controls */}
-        <div className="bg-white border border-[#003B24]/15 rounded-2xl p-5 space-y-4">
+        <div className="bg-[#3C1447]/90 border border-pink-400/30 rounded-2xl p-5 space-y-4 text-pink-50">
           <div>
-            <span className="text-xs font-bold text-[#003B24]/70 uppercase tracking-wider block mb-2">
+            <span className="text-xs font-bold text-pink-200 uppercase tracking-wider block mb-2">
               Skin Tone
             </span>
             <div className="flex flex-wrap gap-2">
@@ -340,7 +340,7 @@ export function VlinderDressUpGame({
                     setSkin(tone);
                   }}
                   className={`w-8 h-8 rounded-full border-2 cursor-pointer ${
-                    skin === tone ? 'border-[#008A2E] scale-110 ring-2 ring-[#FFD43B]' : 'border-[#003B24]/20'
+                    skin === tone ? 'border-white scale-110 ring-2 ring-pink-400' : 'border-pink-200/40'
                   }`}
                   style={{ backgroundColor: tone }}
                   aria-label={`Select skin tone ${tone}`}
@@ -350,7 +350,7 @@ export function VlinderDressUpGame({
           </div>
 
           <div>
-            <span className="text-xs font-bold text-[#003B24]/70 uppercase tracking-wider block mb-2">
+            <span className="text-xs font-bold text-pink-200 uppercase tracking-wider block mb-2">
               Hairstyle &amp; Color
             </span>
             <div className="flex flex-wrap gap-2 mb-2.5">
@@ -365,8 +365,8 @@ export function VlinderDressUpGame({
                   }}
                   className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
                     hairStyle === hs.id
-                      ? 'bg-[#008A2E] text-white'
-                      : 'bg-[#EAF7E8] text-[#003B24]'
+                      ? 'bg-pink-500 text-white'
+                      : 'bg-purple-900/75 text-pink-100 hover:bg-purple-800'
                   }`}
                 >
                   {hs.label}
@@ -384,7 +384,7 @@ export function VlinderDressUpGame({
                     setHairColor(hc);
                   }}
                   className={`w-7 h-7 rounded-full border-2 cursor-pointer ${
-                    hairColor === hc ? 'border-[#003B24] scale-110 ring-2 ring-[#FFD43B]' : 'border-white'
+                    hairColor === hc ? 'border-white scale-110 ring-2 ring-pink-400' : 'border-purple-200/40'
                   }`}
                   style={{ backgroundColor: hc }}
                   aria-label={`Select hair color ${hc}`}
@@ -394,7 +394,7 @@ export function VlinderDressUpGame({
           </div>
 
           <div>
-            <span className="text-xs font-bold text-[#003B24]/70 uppercase tracking-wider block mb-2">
+            <span className="text-xs font-bold text-pink-200 uppercase tracking-wider block mb-2">
               Eyes &amp; Expression
             </span>
             <div className="flex flex-wrap gap-2">
@@ -409,8 +409,8 @@ export function VlinderDressUpGame({
                   }}
                   className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
                     eyes === es.id
-                      ? 'bg-[#008A2E] text-white'
-                      : 'bg-[#EAF7E8] text-[#003B24]'
+                      ? 'bg-pink-500 text-white'
+                      : 'bg-purple-900/75 text-pink-100 hover:bg-purple-800'
                   }`}
                 >
                   {es.label}
@@ -420,7 +420,7 @@ export function VlinderDressUpGame({
           </div>
 
           <div>
-            <span className="text-xs font-bold text-[#003B24]/70 uppercase tracking-wider block mb-2">
+            <span className="text-xs font-bold text-pink-200 uppercase tracking-wider block mb-2">
               Outfits
             </span>
             <div className="flex flex-wrap gap-2">
@@ -435,8 +435,8 @@ export function VlinderDressUpGame({
                   }}
                   className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
                     outfitId === o.id
-                      ? 'bg-[#008A2E] text-white'
-                      : 'bg-[#EAF7E8] text-[#003B24]'
+                      ? 'bg-pink-500 text-white'
+                      : 'bg-purple-900/75 text-pink-100 hover:bg-purple-800'
                   }`}
                 >
                   {o.label}
@@ -446,7 +446,7 @@ export function VlinderDressUpGame({
           </div>
 
           <div>
-            <span className="text-xs font-bold text-[#003B24]/70 uppercase tracking-wider block mb-2">
+            <span className="text-xs font-bold text-pink-200 uppercase tracking-wider block mb-2">
               Magical Props &amp; Backdrop
             </span>
             <div className="flex flex-wrap gap-2 mb-2.5">
@@ -461,8 +461,8 @@ export function VlinderDressUpGame({
                   }}
                   className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
                     propId === p.id
-                      ? 'bg-[#FFD43B] text-[#003B24]'
-                      : 'bg-[#EAF7E8] text-[#003B24]'
+                      ? 'bg-amber-300 text-[#2B1236]'
+                      : 'bg-purple-900/75 text-pink-100 hover:bg-purple-800'
                   }`}
                 >
                   {p.label}
@@ -481,8 +481,8 @@ export function VlinderDressUpGame({
                   }}
                   className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
                     backdropId === b.id
-                      ? 'bg-[#003B24] text-white'
-                      : 'bg-slate-100 text-[#003B24]'
+                      ? 'bg-fuchsia-500 text-white'
+                      : 'bg-purple-950/80 text-pink-200 hover:bg-purple-900'
                   }`}
                 >
                   {b.label}

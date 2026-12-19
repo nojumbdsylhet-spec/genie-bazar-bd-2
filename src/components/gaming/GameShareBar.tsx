@@ -33,13 +33,13 @@ export function GameShareBar({
   const shareUrl = buildShareUrl(gameId);
   const shareTitle = gameName
     ? `${gameName} — ${siteName} Gaming Zone`
-    : `${siteName} Gaming Zone — 8 Free HTML5 Games`;
+    : `${siteName} Gaming Zone — 30 Free HTML5 Games`;
 
   const shareText = gameName
     ? typeof lastScore === 'number' && lastScore > 0
       ? `I scored ${lastScore} playing ${gameName} on ${siteName}! Play now:`
       : `Play ${gameName} for free on ${siteName} Gaming Zone:`
-    : `Play 8 fun HTML5 games for free on ${siteName} Gaming Zone:`;
+    : `Play 30 fun HTML5 games for free on ${siteName} Gaming Zone:`;
 
   const whatsappHref = `https://wa.me/?text=${encodeURIComponent(`${shareText} ${shareUrl}`)}`;
   const facebookHref = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(

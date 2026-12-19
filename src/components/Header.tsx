@@ -14,10 +14,13 @@ import {
 import { useEffect, useState } from 'react';
 import { isSafeHttpOrLocalUrl } from '../lib/format.ts';
 import type {
+  Category,
   CommunityFeatureFlags,
+  Product,
   PublicSettings,
   RegisteredCustomer,
 } from '../types.ts';
+import { SmartSearchBox } from './SmartSearchBox.tsx';
 
 export type ActiveView =
   | 'home'
@@ -40,6 +43,11 @@ interface HeaderProps {
   activeView: ActiveView;
   searchQuery: string;
   onSearchChange: (q: string) => void;
+  onSearchSubmit?: (q: string) => void;
+  products?: Product[];
+  categories?: Category[];
+  onSelectProduct?: (product: Product) => void;
+  onSelectCategory?: (categoryId: number) => void;
   onLogoClick: () => void;
   onNavigate: (view: ActiveView, sectionId?: string) => void;
   cartCount: number;
@@ -54,6 +62,11 @@ export function Header({
   activeView,
   searchQuery,
   onSearchChange,
+  onSearchSubmit,
+  products = [],
+  categories = [],
+  onSelectProduct,
+  onSelectCategory,
   onLogoClick,
   onNavigate,
   cartCount,
@@ -113,29 +126,34 @@ export function Header({
           </button>
 
           {/* Search Bar (Tablet & Desktop) */}
-          <div className="hidden md:flex flex-1 max-w-sm lg:max-w-md mx-2 lg:mx-4">
-            <label htmlFor="gb-desktop-search" className="sr-only">
-              Search products
-            </label>
-            <div className="relative w-full">
-              <Search
-                className="w-4 h-4 text-[#003B24]/50 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                aria-hidden="true"
-              />
-              <input
-                id="gb-desktop-search"
-                type="search"
-                value={searchQuery}
-                onChange={(e) => {
-                  onSearchChange(e.target.value);
-                  if (activeView !== 'home') {
-                    onNavigate('home', 'featured-products');
-                  }
-                }}
-                placeholder="Search products, categories..."
-                className="w-full h-10 pl-10 pr-4 text-sm bg-[#EAF7E8]/55 border border-[#003B24]/15 rounded-lg text-[#003B24] placeholder:text-[#003B24]/45 focus:bg-white focus:border-[#008A2E] focus:outline-none transition-colors"
-              />
-            </div>
+          <div className="hidden md:flex flex-1 max-w-sm lg:max-w-lg mx-2 lg:mx-4">
+            <SmartSearchBox
+              id="gb-desktop-search"
+              value={searchQuery}
+              products={products}
+              categories={categories}
+              currencySymbol={settings.currency_symbol}
+              placeholder="Search products, brands, categories... (বাংলা / English)"
+              onChange={(val) => {
+                onSearchChange(val);
+              }}
+              onSubmitSearch={(q) => {
+                if (onSearchSubmit) {
+                  onSearchSubmit(q);
+                } else {
+                  onSearchChange(q);
+                  onNavigate('home', 'featured-products');
+                }
+              }}
+              onSelectProduct={(p) => {
+                if (onSelectProduct) onSelectProduct(p);
+                else onNavigate('home', 'featured-products');
+              }}
+              onSelectCategory={(cid) => {
+                if (onSelectCategory) onSelectCategory(cid);
+                else onNavigate('home', 'featured-products');
+              }}
+            />
           </div>
 
           {/* Account + Cart + Mobile Menu */}
@@ -192,24 +210,34 @@ export function Header({
 
         {/* Mobile Search Bar + Quick Feature Strip */}
         <div className="md:hidden pb-2.5 space-y-1.5">
-          <div className="relative w-full">
-            <Search
-              className="w-4 h-4 text-[#003B24]/50 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-              aria-hidden="true"
-            />
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => {
-                onSearchChange(e.target.value);
-                if (activeView !== 'home') {
-                  onNavigate('home', 'featured-products');
-                }
-              }}
-              placeholder="Search products..."
-              className="w-full h-9 pl-9 pr-3 text-sm bg-[#EAF7E8]/55 border border-[#003B24]/15 rounded-lg text-[#003B24] placeholder:text-[#003B24]/45 focus:bg-white focus:border-[#008A2E] focus:outline-none"
-            />
-          </div>
+          <SmartSearchBox
+            id="gb-mobile-search"
+            compact
+            value={searchQuery}
+            products={products}
+            categories={categories}
+            currencySymbol={settings.currency_symbol}
+            placeholder="Search products (বাংলা / English)..."
+            onChange={(val) => {
+              onSearchChange(val);
+            }}
+            onSubmitSearch={(q) => {
+              if (onSearchSubmit) {
+                onSearchSubmit(q);
+              } else {
+                onSearchChange(q);
+                onNavigate('home', 'featured-products');
+              }
+            }}
+            onSelectProduct={(p) => {
+              if (onSelectProduct) onSelectProduct(p);
+              else onNavigate('home', 'featured-products');
+            }}
+            onSelectCategory={(cid) => {
+              if (onSelectCategory) onSelectCategory(cid);
+              else onNavigate('home', 'featured-products');
+            }}
+          />
           <div className="flex items-center gap-3 text-[11px] text-[#003B24]/80 px-0.5 overflow-x-auto pb-0.5">
               <button
                 type="button"

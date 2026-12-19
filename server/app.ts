@@ -10,6 +10,12 @@ import express, {
 import fs from 'fs';
 import multer from 'multer';
 import path from 'path';
+import {
+  cleanSearchKeyword,
+  matchCategoriesSmart,
+  normalizeSearchText,
+  searchProductsSmart,
+} from '../src/lib/smartSearch.ts';
 import { GAMING_ZONE_GAMES, ORDER_STATUSES, type OrderStatus } from '../src/types.ts';
 import * as communityStore from './communityStore.ts';
 import * as customerStore from './customerStore.ts';
@@ -18,6 +24,7 @@ import * as dataStore from './dataStore.ts';
 import type { AuthenticatedRequest } from './dataStore.ts';
 import { normalizePhone, UPLOADS_DIR } from './db.ts';
 import { resolveAppUrl } from './emailService.ts';
+import * as searchAnalyticsStore from './searchAnalyticsStore.ts';
 import {
   OAUTH_STATE_COOKIE_NAME,
   clearOAuthStateCookie,
@@ -1473,6 +1480,192 @@ export function createApp(): express.Express {
     })
   );
 
+  // ================= SMART SEARCH & ADMIN SEARCH ANALYTICS =================
+
+  app.get(
+    '/api/search',
+    asyncHandler(async (req, res) => {
+      const rawQ = typeof req.query.q === 'string' ? req.query.q : '';
+      const q = cleanSearchKeyword(rawQ);
+      const rawCat = req.query.category ? Number(req.query.category) : null;
+      const categoryId =
+        rawCat !== null && Number.isInteger(rawCat) && rawCat > 0 ? rawCat : null;
+      const sortRaw = typeof req.query.sort === 'string' ? req.query.sort : 'featured';
+      const sortBy: 'featured' | 'price-asc' | 'price-desc' =
+        sortRaw === 'price-asc' || sortRaw === 'price-desc' ? sortRaw : 'featured';
+      const limitRaw = req.query.limit ? Number(req.query.limit) : 40;
+      const limit = Math.max(1, Math.min(100, Number.isFinite(limitRaw) ? limitRaw : 40));
+
+      const [products, categories] = await Promise.all([
+        dataStore.listProducts(true),
+        dataStore.listCategories(true),
+      ]);
+
+      const { results, matchedCategory, topProduct } = searchProductsSmart(products, q, {
+        categoryId,
+        sortBy,
+      });
+      const matchedCategories = matchCategoriesSmart(categories, q).slice(0, 6);
+
+      res.json({
+        query: q,
+        total: results.length,
+        status: results.length > 0 ? 'Product Found' : 'No Product Found',
+        matched_category: matchedCategory,
+        top_product: topProduct
+          ? { id: topProduct.id, name: topProduct.name }
+          : null,
+        categories: matchedCategories,
+        products: results.slice(0, limit),
+      });
+    })
+  );
+
+  app.post(
+    '/api/search/track',
+    asyncHandler(async (req, res) => {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const keyword = cleanSearchKeyword(typeof body.keyword === 'string' ? body.keyword : '');
+      const keywordNorm = normalizeSearchText(keyword);
+
+      if (!keywordNorm || keywordNorm.length < 1) {
+        res.json({ tracked: false });
+        return;
+      }
+
+      // Lightweight session/keyword dedupe throttle (never stores session or IP in DB)
+      const dedupeRaw =
+        typeof body.client_key === 'string'
+          ? cleanSearchKeyword(body.client_key).slice(0, 32)
+          : String(req.headers['user-agent'] || '').slice(0, 32);
+      const dedupeKey = `${dedupeRaw}:${keywordNorm}`;
+      if (searchAnalyticsStore.shouldThrottleSearchTrack(dedupeKey)) {
+        res.json({ tracked: false, throttled: true });
+        return;
+      }
+
+      // Verify actual matches against live active catalog server-side
+      const [products, categories] = await Promise.all([
+        dataStore.listProducts(true),
+        dataStore.listCategories(true),
+      ]);
+      const { results, matchedCategory, topProduct } = searchProductsSmart(
+        products,
+        keyword
+      );
+      const matchedCats = matchCategoriesSmart(categories, keyword);
+      const resolvedCategory =
+        matchedCategory || (matchedCats[0]?.name ? matchedCats[0].name : '');
+
+      // Wait briefly inside try/catch so serverless deployments (e.g. Vercel) flush the DB write.
+      // Client already calls /api/search/track asynchronously with keepalive:true.
+      try {
+        await Promise.race([
+          searchAnalyticsStore.recordSearchAnalytics({
+            keyword,
+            resultCount: results.length,
+            categoryName: resolvedCategory,
+            topProductId: topProduct ? topProduct.id : null,
+            topProductName: topProduct ? topProduct.name : '',
+          }),
+          new Promise<void>((resolve) => setTimeout(resolve, 2500)),
+        ]);
+      } catch {
+        // Non-fatal: never interrupt customer search experience
+      }
+
+      res.status(202).json({
+        tracked: true,
+        result_count: results.length,
+        status: results.length > 0 ? 'Product Found' : 'No Product Found',
+      });
+    })
+  );
+
+  app.get(
+    '/api/admin/search-analytics',
+    dataStore.requireAdmin,
+    asyncHandler(async (req, res) => {
+      const from = typeof req.query.from === 'string' ? req.query.from : undefined;
+      const to = typeof req.query.to === 'string' ? req.query.to : undefined;
+      const q = typeof req.query.q === 'string' ? req.query.q : undefined;
+      const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+
+      const analytics = await searchAnalyticsStore.getAdminSearchAnalytics({
+        from,
+        to,
+        q,
+        status,
+      });
+      res.json(analytics);
+    })
+  );
+
+  app.get(
+    '/api/admin/search-analytics/export',
+    dataStore.requireAdmin,
+    asyncHandler(async (req, res) => {
+      const from = typeof req.query.from === 'string' ? req.query.from : undefined;
+      const to = typeof req.query.to === 'string' ? req.query.to : undefined;
+      const q = typeof req.query.q === 'string' ? req.query.q : undefined;
+      const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+
+      const analytics = await searchAnalyticsStore.getAdminSearchAnalytics({
+        from,
+        to,
+        q,
+        status,
+      });
+      const csv = `\uFEFF${searchAnalyticsStore.buildSearchAnalyticsCsv(analytics)}`;
+      const dateStamp = new Date().toISOString().slice(0, 10);
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="genie-bazar-search-analytics-${dateStamp}.csv"`
+      );
+      res.send(csv);
+    })
+  );
+
+  app.delete(
+    '/api/admin/search-analytics/keyword/:id',
+    dataStore.requireAdmin,
+    asyncHandler(async (req, res) => {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        res.status(400).json({ error: 'Invalid keyword ID.' });
+        return;
+      }
+      await searchAnalyticsStore.deleteSearchKeywordById(id);
+      res.json({ ok: true });
+    })
+  );
+
+  app.delete(
+    '/api/admin/search-analytics/event/:id',
+    dataStore.requireAdmin,
+    asyncHandler(async (req, res) => {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        res.status(400).json({ error: 'Invalid event ID.' });
+        return;
+      }
+      await searchAnalyticsStore.deleteSearchEventById(id);
+      res.json({ ok: true });
+    })
+  );
+
+  app.post(
+    '/api/admin/search-analytics/clear',
+    dataStore.requireAdmin,
+    asyncHandler(async (req, res) => {
+      const requested = req.body?.mode ?? req.body?.scope;
+      const mode: 'all' | 'no-result' = requested === 'no-result' ? 'no-result' : 'all';
+      await searchAnalyticsStore.clearAllSearchAnalytics(mode);
+      res.json({ ok: true, mode });
+    })
+  );
+
   // ================= PUBLIC CUSTOMER AUTHENTICATION & AUTOMATIC NEWSLETTER =================
 
   app.post(
@@ -1995,7 +2188,25 @@ export function createApp(): express.Express {
     })
   );
 
-  // ================= PUBLIC ONE-CLICK NEWSLETTER UNSUBSCRIBE =================
+  // ================= PUBLIC ONE-CLICK NEWSLETTER UNSUBSCRIBE & SUBSCRIBE =================
+
+  app.post(
+    '/api/newsletter/subscribe',
+    asyncHandler(async (req, res) => {
+      const email = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
+      try {
+        const result = await customerStore.subscribePublicNewsletterEmail(email);
+        res.status(result.alreadySubscribed ? 200 : 201).json(result);
+      } catch (err) {
+        res.status(400).json({
+          error:
+            err instanceof Error
+              ? err.message
+              : 'সাবস্ক্রাইব করা যায়নি। অনুগ্রহ করে সঠিক ইমেইল দিন।',
+        });
+      }
+    })
+  );
 
   app.get(
     '/api/newsletter/unsubscribe',

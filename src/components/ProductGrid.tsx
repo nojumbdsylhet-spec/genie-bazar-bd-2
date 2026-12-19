@@ -2,6 +2,7 @@ import { ExternalLink, ShoppingBag } from 'lucide-react';
 import { formatPrice, isSafeHttpOrLocalUrl } from '../lib/format.ts';
 import type { Category, Product } from '../types.ts';
 import { ResilientImage } from './ResilientImage.tsx';
+import { ProductQuickShareTrigger } from './ProductShareBar.tsx';
 
 interface ProductGridProps {
   products: Product[];
@@ -85,34 +86,65 @@ export function ProductGrid({
       </div>
 
       {products.length === 0 ? (
-        <div className="bg-[#EAF7E8]/50 border border-[#003B24]/10 rounded-xl p-12 text-center">
-          <p className="font-display text-lg font-semibold text-[#003B24] mb-2">
-            {selectedCategoryId !== null || searchQuery.trim()
-              ? 'No matching products found'
-              : 'No products added yet'}
-          </p>
-          <p className="text-sm text-[#003B24]/70 mb-5">
-            {selectedCategoryId !== null || searchQuery.trim()
-              ? 'Try clearing your search or selecting another category.'
-              : 'Add your first product from the Admin Portal to display items in the store.'}
-          </p>
+        <div className="bg-[#EAF7E8]/55 border border-[#003B24]/12 rounded-2xl p-8 sm:p-12 text-center space-y-4">
+          <div className="w-12 h-12 rounded-2xl bg-white border border-[#003B24]/12 flex items-center justify-center mx-auto shadow-sm">
+            <ShoppingBag className="w-6 h-6 text-[#008A2E]" aria-hidden="true" />
+          </div>
+          <div className="space-y-1.5 max-w-md mx-auto">
+            <p className="font-display text-xl font-bold text-[#003B24]">
+              {searchQuery.trim()
+                ? 'No Products Found'
+                : selectedCategoryId !== null
+                ? 'No products in this category'
+                : 'No products added yet'}
+            </p>
+            <p className="text-sm text-[#003B24]/75 leading-relaxed">
+              {searchQuery.trim()
+                ? `We couldn't find any products matching "${searchQuery.trim()}". Try a different keyword in English or বাংলা, or browse categories below.`
+                : selectedCategoryId !== null
+                ? 'Try clearing your filter or selecting another category.'
+                : 'Add your first product from the Admin Portal to display items in the store.'}
+            </p>
+          </div>
+          {categories.length > 0 && (searchQuery.trim() || selectedCategoryId !== null) ? (
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+              {categories
+                .filter((c) => c.is_active)
+                .slice(0, 6)
+                .map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => {
+                      onClearSearch();
+                      onSelectCategory(cat.id);
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-white border border-[#003B24]/15 text-xs font-medium text-[#003B24] hover:border-[#008A2E] hover:text-[#008A2E] cursor-pointer transition-colors"
+                  >
+                    {cat.name}
+                  </button>
+                ))}
+            </div>
+          ) : null}
           {selectedCategoryId !== null || searchQuery.trim() ? (
-            <button
-              type="button"
-              onClick={() => {
-                onSelectCategory(null);
-                onClearSearch();
-              }}
-              className="px-5 py-2.5 rounded-lg bg-[#008A2E] text-white text-sm font-medium hover:bg-[#003B24] transition-colors cursor-pointer"
-            >
-              Show All Products
-            </button>
+            <div>
+              <button
+                type="button"
+                onClick={() => {
+                  onSelectCategory(null);
+                  onClearSearch();
+                }}
+                className="px-5 py-2.5 rounded-lg bg-[#008A2E] text-white text-sm font-semibold hover:bg-[#003B24] transition-colors cursor-pointer"
+              >
+                Show All Products
+              </button>
+            </div>
           ) : null}
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
           {products.map((product) => {
-            const primaryImage = product.images[0] || '';
+            const primaryImage = Array.isArray(product.images) ? product.images[0] || '' : '';
             const isOutOfStock = product.product_type === 'direct' && product.stock <= 0;
             const hasSafeExternalUrl =
               product.product_type === 'external' &&
@@ -192,36 +224,41 @@ export function ProductGrid({
                       ) : null}
                     </div>
 
-                    {/* Strict Product Button Rule: External -> ONLY Shop Now; Direct -> ONLY Order Now */}
-                    {product.product_type === 'external' ? (
-                      hasSafeExternalUrl ? (
-                        <a
-                          href={product.external_url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-lg bg-[#FFD43B] text-[#003B24] font-semibold text-xs sm:text-sm hover:bg-[#f7c824] transition-colors whitespace-nowrap shrink-0"
-                        >
-                          <span>Shop Now</span>
-                          <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-                        </a>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <ProductQuickShareTrigger
+                        product={product}
+                        currencySymbol={currencySymbol}
+                      />
+                      {product.product_type === 'external' ? (
+                        hasSafeExternalUrl ? (
+                          <a
+                            href={product.external_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-lg bg-[#FFD43B] text-[#003B24] font-semibold text-xs sm:text-sm hover:bg-[#f7c824] transition-colors whitespace-nowrap shrink-0"
+                          >
+                            <span>Shop Now</span>
+                            <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                          </a>
+                        ) : (
+                          <span className="text-xs text-[#003B24]/50">Unavailable</span>
+                        )
                       ) : (
-                        <span className="text-xs text-[#003B24]/50">Unavailable</span>
-                      )
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={isOutOfStock}
-                        onClick={() => onOrderNow(product)}
-                        className={`inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-lg font-semibold text-xs sm:text-sm transition-colors whitespace-nowrap shrink-0 ${
-                          isOutOfStock
-                            ? 'bg-neutral-200 text-neutral-500 cursor-not-allowed'
-                            : 'bg-[#008A2E] text-white hover:bg-[#003B24] cursor-pointer'
-                        }`}
-                      >
-                        <ShoppingBag className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>{isOutOfStock ? 'Out of Stock' : 'Order Now'}</span>
-                      </button>
-                    )}
+                        <button
+                          type="button"
+                          disabled={isOutOfStock}
+                          onClick={() => onOrderNow(product)}
+                          className={`inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-lg font-semibold text-xs sm:text-sm transition-colors whitespace-nowrap shrink-0 ${
+                            isOutOfStock
+                              ? 'bg-neutral-200 text-neutral-500 cursor-not-allowed'
+                              : 'bg-[#008A2E] text-white hover:bg-[#003B24] cursor-pointer'
+                          }`}
+                        >
+                          <ShoppingBag className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>{isOutOfStock ? 'Out of Stock' : 'Order Now'}</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               </article>

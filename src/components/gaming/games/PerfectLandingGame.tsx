@@ -160,73 +160,152 @@ export function PerfectLandingGame({
     const draw = () => {
       const st = stateRef.current;
 
-      // Sky gradient
+      // Realistic daytime-to-horizon sky gradient
       const sky = ctx.createLinearGradient(0, 0, 0, GROUND_Y);
-      sky.addColorStop(0, '#041C12');
-      sky.addColorStop(1, '#0E4D31');
+      sky.addColorStop(0, '#0C4A6E');
+      sky.addColorStop(0.55, '#0284C7');
+      sky.addColorStop(0.9, '#7DD3FC');
+      sky.addColorStop(1, '#FDE68A');
       ctx.fillStyle = sky;
       ctx.fillRect(0, 0, canvas.width, GROUND_Y);
 
-      // Clouds
-      ctx.fillStyle = 'rgba(255,255,255,0.12)';
+      // Soft sun glow
+      const sun = ctx.createRadialGradient(540, 88, 12, 540, 88, 95);
+      sun.addColorStop(0, 'rgba(255,251,235,0.92)');
+      sun.addColorStop(0.4, 'rgba(253,224,71,0.35)');
+      sun.addColorStop(1, 'rgba(253,224,71,0)');
+      ctx.fillStyle = sun;
       ctx.beginPath();
-      ctx.arc(150, 85, 24, 0, Math.PI * 2);
-      ctx.arc(178, 82, 28, 0, Math.PI * 2);
-      ctx.arc(460, 68, 22, 0, Math.PI * 2);
-      ctx.arc(485, 70, 26, 0, Math.PI * 2);
+      ctx.arc(540, 88, 95, 0, Math.PI * 2);
       ctx.fill();
 
-      // Terrain grass
-      ctx.fillStyle = '#06311D';
+      // Fluffy Clouds
+      ctx.fillStyle = 'rgba(255,255,255,0.75)';
+      ctx.beginPath();
+      ctx.arc(150, 88, 22, 0, Math.PI * 2);
+      ctx.arc(176, 82, 28, 0, Math.PI * 2);
+      ctx.arc(204, 90, 20, 0, Math.PI * 2);
+      ctx.arc(440, 68, 20, 0, Math.PI * 2);
+      ctx.arc(466, 66, 26, 0, Math.PI * 2);
+      ctx.arc(492, 72, 18, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Layered distant mountain ranges with atmospheric haze
+      ctx.fillStyle = 'rgba(15, 76, 117, 0.36)';
+      ctx.beginPath();
+      ctx.moveTo(0, GROUND_Y);
+      ctx.lineTo(90, GROUND_Y - 58);
+      ctx.lineTo(190, GROUND_Y - 22);
+      ctx.lineTo(310, GROUND_Y - 76);
+      ctx.lineTo(430, GROUND_Y - 34);
+      ctx.lineTo(540, GROUND_Y - 64);
+      ctx.lineTo(680, GROUND_Y - 28);
+      ctx.lineTo(680, GROUND_Y);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = 'rgba(20, 83, 45, 0.35)';
+      ctx.beginPath();
+      ctx.moveTo(0, GROUND_Y);
+      ctx.lineTo(120, GROUND_Y - 26);
+      ctx.lineTo(250, GROUND_Y - 12);
+      ctx.lineTo(360, GROUND_Y - 32);
+      ctx.lineTo(500, GROUND_Y - 18);
+      ctx.lineTo(680, GROUND_Y - 24);
+      ctx.lineTo(680, GROUND_Y);
+      ctx.closePath();
+      ctx.fill();
+
+      // Coastal meadow terrain
+      const ground = ctx.createLinearGradient(0, GROUND_Y, 0, canvas.height);
+      ground.addColorStop(0, '#4D7C0F');
+      ground.addColorStop(1, '#2D4710');
+      ctx.fillStyle = ground;
       ctx.fillRect(0, GROUND_Y, canvas.width, canvas.height - GROUND_Y);
 
+      // Subtle grass horizon shadow strip
+      ctx.fillStyle = 'rgba(0,0,0,0.18)';
+      ctx.fillRect(0, GROUND_Y, canvas.width, 5);
+
       // Airport Runway
-      ctx.fillStyle = '#334155';
-      ctx.fillRect(st.runwayStart, GROUND_Y - 4, st.runwayWidth, 16);
-      ctx.fillStyle = '#FFD43B';
+      ctx.fillStyle = '#1E293B';
+      ctx.fillRect(st.runwayStart, GROUND_Y - 4, st.runwayWidth, 18);
+      ctx.fillStyle = '#FFFFFF';
       for (let x = st.runwayStart + 12; x < st.runwayStart + st.runwayWidth - 16; x += 26) {
-        ctx.fillRect(x, GROUND_Y + 2, 14, 3);
+        ctx.fillRect(x, GROUND_Y + 3, 14, 3);
       }
 
-      // Target touchdown zone
+      // Target touchdown zone + pulsing PAPI glide-slope approach lights
       const targetCenter = st.runwayStart + st.runwayWidth * 0.35;
-      ctx.fillStyle = '#4ADE80';
+      ctx.fillStyle = '#38BDF8';
       ctx.fillRect(targetCenter - 22, GROUND_Y - 6, 44, 6);
+      const gentleNow = st.vy <= 1.75;
+      for (let i = 0; i < 4; i++) {
+        const lx = st.runwayStart + 10 + i * 9;
+        const isWhite = gentleNow ? i < 2 : i < 1;
+        ctx.fillStyle = isWhite ? '#F8FAFC' : '#EF4444';
+        ctx.beginPath();
+        ctx.arc(lx, GROUND_Y - 10, 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
-      // Control Tower
-      ctx.fillStyle = '#1E293B';
+      // Control Tower with rotating beacon glow
+      ctx.fillStyle = '#E2E8F0';
       ctx.fillRect(st.runwayStart + st.runwayWidth - 22, GROUND_Y - 50, 14, 46);
-      ctx.fillStyle = '#FFD43B';
+      ctx.fillStyle = '#0F172A';
       ctx.fillRect(st.runwayStart + st.runwayWidth - 26, GROUND_Y - 58, 22, 10);
+      ctx.fillStyle = '#38BDF8';
+      ctx.fillRect(st.runwayStart + st.runwayWidth - 24, GROUND_Y - 56, 18, 6);
+      const beaconPulse = 0.4 + 0.5 * Math.abs(Math.sin(Date.now() * 0.004));
+      ctx.fillStyle = `rgba(248, 113, 113, ${beaconPulse})`;
+      ctx.beginPath();
+      ctx.arc(st.runwayStart + st.runwayWidth - 15, GROUND_Y - 62, 4.5, 0, Math.PI * 2);
+      ctx.fill();
 
-      // Aircraft
+      // Dynamic aircraft ground shadow scaling with altitude
+      const altRatio = Math.max(0.2, 1 - (GROUND_Y - st.planeY) / GROUND_Y);
+      ctx.fillStyle = `rgba(0,0,0,${(0.32 * altRatio).toFixed(2)})`;
+      ctx.beginPath();
+      ctx.ellipse(st.planeX, GROUND_Y + 3, 22 * altRatio, 4 * altRatio, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Aircraft with contrail wake
       ctx.save();
       ctx.translate(st.planeX, st.planeY);
       ctx.rotate(st.pitch);
 
+      const wake = ctx.createLinearGradient(-72, 0, -18, 0);
+      wake.addColorStop(0, 'rgba(255,255,255,0)');
+      wake.addColorStop(1, 'rgba(255,255,255,0.62)');
+      ctx.fillStyle = wake;
+      ctx.fillRect(-72, -1.5, 54, 3);
+
       // Fuselage
-      ctx.fillStyle = '#FFFFFF';
+      const fuse = ctx.createLinearGradient(0, -7, 0, 7);
+      fuse.addColorStop(0, '#FFFFFF');
+      fuse.addColorStop(1, '#CBD5E1');
+      ctx.fillStyle = fuse;
       ctx.beginPath();
       ctx.ellipse(0, 0, 22, 7, 0, 0, Math.PI * 2);
       ctx.fill();
-      // Tail fin
-      ctx.fillStyle = '#008A2E';
+      // Airline Tail fin
+      ctx.fillStyle = '#0284C7';
       ctx.beginPath();
       ctx.moveTo(-18, -2);
       ctx.lineTo(-24, -14);
       ctx.lineTo(-10, -4);
       ctx.closePath();
       ctx.fill();
-      // Wing & gold trim
-      ctx.fillStyle = '#FFD43B';
+      // Wing & amber safety stripe
+      ctx.fillStyle = '#F59E0B';
       ctx.fillRect(-6, 1, 14, 4);
       // Cockpit window
-      ctx.fillStyle = '#003B24';
+      ctx.fillStyle = '#0F172A';
       ctx.beginPath();
       ctx.arc(12, -2, 3.5, 0, Math.PI * 2);
       ctx.fill();
       // Landing gear
-      ctx.strokeStyle = '#CBD5E1';
+      ctx.strokeStyle = '#475569';
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(8, 6);
@@ -237,17 +316,20 @@ export function PerfectLandingGame({
 
       ctx.restore();
 
-      // HUD telemetry
-      ctx.fillStyle = 'rgba(0,0,0,0.45)';
-      ctx.fillRect(10, 10, 200, 56);
-      ctx.fillStyle = '#EAF7E8';
-      ctx.font = '11px monospace';
+      // Aviation Cockpit Telemetry HUD
+      ctx.fillStyle = 'rgba(12, 39, 66, 0.72)';
+      ctx.fillRect(10, 10, 212, 54);
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(10, 10, 212, 54);
+      ctx.fillStyle = '#E0F2FE';
+      ctx.font = 'bold 11px monospace';
       const alt = Math.max(0, Math.round((GROUND_Y - 12 - st.planeY) * 2));
-      ctx.fillText(`ALT: ${alt} ft   SPD: ${Math.round(st.vx * 45)} kts`, 18, 28);
+      ctx.fillText(`ALT: ${alt} ft   SPD: ${Math.round(st.vx * 45)} kts`, 18, 29);
       ctx.fillText(
-        `DESCENT: ${st.vy.toFixed(1)}   WIND: ${st.wind >= 0 ? '+' : ''}${(st.wind * 100).toFixed(1)}`,
+        `VS: ${st.vy.toFixed(1)}   WIND: ${st.wind >= 0 ? '+' : ''}${(st.wind * 100).toFixed(1)}`,
         18,
-        48
+        49
       );
     };
 
@@ -340,13 +422,13 @@ export function PerfectLandingGame({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3 text-sm font-mono-num">
-          <span className="px-3 py-1 rounded bg-[#EAF7E8] text-[#003B24] font-bold">
+          <span className="px-3 py-1 rounded-lg bg-sky-500/20 border border-sky-400/35 text-sky-100 font-bold">
             Score: {score}
           </span>
-          <span className="px-3 py-1 rounded bg-[#EAF7E8] text-[#003B24]">
+          <span className="px-3 py-1 rounded-lg bg-slate-700/80 border border-slate-500/35 text-slate-100">
             Approach #{level}
           </span>
-          <span className="px-3 py-1 rounded bg-[#FFD43B]/35 text-[#003B24] font-semibold">
+          <span className="px-3 py-1 rounded-lg bg-amber-500/25 border border-amber-400/35 text-amber-100 font-semibold">
             Best: {Math.max(bestScore, score)}
           </span>
         </div>
@@ -355,7 +437,7 @@ export function PerfectLandingGame({
           type="button"
           onClick={startNewFlight}
           disabled={locked}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#008A2E] text-white text-xs font-semibold hover:bg-[#003B24] disabled:opacity-50 cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-sky-500 text-slate-950 text-xs font-bold hover:bg-sky-400 disabled:opacity-50 cursor-pointer"
         >
           <RotateCcw className="w-3.5 h-3.5" />
           <span>{status === 'playing' ? 'Restart Flight' : 'Take Off'}</span>
@@ -367,39 +449,48 @@ export function PerfectLandingGame({
           ref={canvasRef}
           width={680}
           height={400}
-          className="w-full max-w-[680px] aspect-[17/10] rounded-xl border-2 border-[#003B24]/20 bg-[#041C12]"
+          className="w-full max-w-[680px] aspect-[17/10] rounded-xl border-2 border-sky-400/35 shadow-lg bg-[#0C4A6E]"
         />
 
         {status !== 'playing' && !locked ? (
-          <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#003B24]/80 rounded-xl text-white p-4 text-center">
-            <p className="font-display text-xl font-bold mb-1">
-              {status === 'landed'
-                ? `Runway ${level} Cleared!`
-                : status === 'crashed'
-                ? 'Rough Landing!'
-                : 'Perfect Landing: Plane Pilot'}
-            </p>
-            <p className="text-xs text-white/85 mb-4 max-w-sm">
-              {feedback ||
-                'Flare the nose up gently before touching down inside the green runway zone. Keep DESCENT below 1.7 for a Perfect Landing!'}
-            </p>
-            {status === 'landed' ? (
-              <button
-                type="button"
-                onClick={nextRunway}
-                className="px-5 py-2.5 rounded-lg bg-[#FFD43B] text-[#003B24] font-semibold text-sm hover:bg-[#ffe066] cursor-pointer"
-              >
-                Next Runway (Level {level + 1})
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={startNewFlight}
-                className="px-5 py-2.5 rounded-lg bg-[#FFD43B] text-[#003B24] font-semibold text-sm hover:bg-[#ffe066] cursor-pointer"
-              >
-                {status === 'crashed' ? 'Fly Again' : 'Start Approach'}
-              </button>
-            )}
+          <div className="absolute inset-0 flex items-center justify-center bg-[#0C2742]/76 backdrop-blur-sm rounded-xl p-4">
+            <div className="max-w-sm w-full rounded-2xl border border-sky-400/35 bg-[#0C2742]/92 p-5 sm:p-6 text-center text-white shadow-2xl gb-game-pop">
+              <span className="inline-block px-2.5 py-0.5 rounded-full bg-sky-400/20 border border-sky-300/35 text-[10px] font-bold uppercase tracking-widest text-sky-300 mb-2">
+                {status === 'landed'
+                  ? 'Cleared Approach'
+                  : status === 'crashed'
+                  ? 'Flight Report'
+                  : 'Flight Simulator'}
+              </span>
+              <p className="font-display text-2xl font-bold text-sky-200 mb-1.5">
+                {status === 'landed'
+                  ? `Runway ${level} Cleared!`
+                  : status === 'crashed'
+                  ? 'Rough Landing!'
+                  : 'Perfect Landing: Plane Pilot'}
+              </p>
+              <p className="text-xs sm:text-sm text-slate-200/90 mb-5 leading-relaxed">
+                {feedback ||
+                  'Flare the nose gently before touching down inside the blue runway zone. Keep VS below 1.7 and watch the PAPI lights!'}
+              </p>
+              {status === 'landed' ? (
+                <button
+                  type="button"
+                  onClick={nextRunway}
+                  className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-sky-400 to-cyan-300 text-slate-950 font-bold text-sm hover:brightness-110 active:scale-95 transition-all cursor-pointer shadow-lg"
+                >
+                  Next Runway (Level {level + 1})
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={startNewFlight}
+                  className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-sky-400 to-cyan-300 text-slate-950 font-bold text-sm hover:brightness-110 active:scale-95 transition-all cursor-pointer shadow-lg"
+                >
+                  {status === 'crashed' ? 'Fly Again' : 'Start Approach'}
+                </button>
+              )}
+            </div>
           </div>
         ) : null}
       </div>
@@ -411,7 +502,7 @@ export function PerfectLandingGame({
           onPointerDown={() => (stateRef.current.keys.up = true)}
           onPointerUp={() => (stateRef.current.keys.up = false)}
           onPointerLeave={() => (stateRef.current.keys.up = false)}
-          className="px-4 py-2.5 rounded-lg bg-[#EAF7E8] text-[#003B24] font-semibold text-xs inline-flex items-center gap-1 active:bg-[#FFD43B] cursor-pointer"
+          className="px-4 py-2.5 rounded-lg bg-slate-700 text-white font-semibold text-xs inline-flex items-center gap-1 active:bg-sky-500 cursor-pointer"
         >
           <ArrowUp className="w-4 h-4" /> Pitch Up (Flare)
         </button>
@@ -420,7 +511,7 @@ export function PerfectLandingGame({
           onPointerDown={() => (stateRef.current.keys.down = true)}
           onPointerUp={() => (stateRef.current.keys.down = false)}
           onPointerLeave={() => (stateRef.current.keys.down = false)}
-          className="px-4 py-2.5 rounded-lg bg-[#EAF7E8] text-[#003B24] font-semibold text-xs inline-flex items-center gap-1 active:bg-[#FFD43B] cursor-pointer"
+          className="px-4 py-2.5 rounded-lg bg-slate-700 text-white font-semibold text-xs inline-flex items-center gap-1 active:bg-sky-500 cursor-pointer"
         >
           <ArrowDown className="w-4 h-4" /> Nose Down
         </button>
@@ -429,7 +520,7 @@ export function PerfectLandingGame({
           onPointerDown={() => (stateRef.current.keys.left = true)}
           onPointerUp={() => (stateRef.current.keys.left = false)}
           onPointerLeave={() => (stateRef.current.keys.left = false)}
-          className="px-4 py-2.5 rounded-lg bg-[#003B24] text-white font-semibold text-xs active:bg-[#008A2E] cursor-pointer"
+          className="px-4 py-2.5 rounded-lg bg-amber-500 text-slate-950 font-bold text-xs active:bg-amber-300 cursor-pointer"
         >
           Slow Down
         </button>
@@ -438,7 +529,7 @@ export function PerfectLandingGame({
           onPointerDown={() => (stateRef.current.keys.right = true)}
           onPointerUp={() => (stateRef.current.keys.right = false)}
           onPointerLeave={() => (stateRef.current.keys.right = false)}
-          className="px-4 py-2.5 rounded-lg bg-[#008A2E] text-white font-semibold text-xs active:bg-[#003B24] cursor-pointer"
+          className="px-4 py-2.5 rounded-lg bg-sky-500 text-slate-950 font-bold text-xs active:bg-sky-300 cursor-pointer"
         >
           Throttle +
         </button>

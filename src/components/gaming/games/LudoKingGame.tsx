@@ -48,10 +48,10 @@ const SAFE_INDICES = new Set([0, 8, 13, 21, 26, 34, 39, 47]);
 const PLAYERS: Record<PlayerId, PlayerConfig> = {
   0: {
     id: 0,
-    name: 'You (Emerald)',
-    color: '#008A2E',
-    dark: '#003B24',
-    light: '#EAF7E8',
+    name: 'You (Green)',
+    color: '#16A34A',
+    dark: '#14532D',
+    light: '#DCFCE7',
     startTrack: 39,
     homeCol: [[13, 7], [12, 7], [11, 7], [10, 7], [9, 7]],
     yardSpots: [[10.7, 1.7], [10.7, 3.3], [12.3, 1.7], [12.3, 3.3]],
@@ -401,8 +401,8 @@ export function LudoKingGame({
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(0, 0, BOARD_PX, BOARD_PX);
 
-    // Subtle track grid
-    ctx.strokeStyle = 'rgba(0, 59, 36, 0.16)';
+    // Classic Ludo track grid
+    ctx.strokeStyle = 'rgba(120, 53, 15, 0.22)';
     ctx.lineWidth = 1;
     for (let r = 0; r < 15; r++) {
       for (let c = 0; c < 15; c++) {
@@ -588,30 +588,30 @@ export function LudoKingGame({
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,560px)_1fr] gap-5 items-start">
-      <div className="relative rounded-2xl overflow-hidden border-2 border-[#003B24]/20 bg-[#EAF7E8]/40 p-2 sm:p-3 shadow-sm">
+      <div className="relative rounded-2xl overflow-hidden border-2 border-amber-400/50 bg-[#3B151A] p-2 sm:p-3 shadow-xl">
         <canvas
           ref={canvasRef}
           width={BOARD_PX}
           height={BOARD_PX}
           onClick={handleCanvasClick}
-          className="w-full h-auto aspect-square rounded-xl border border-[#003B24]/20 cursor-pointer touch-manipulation bg-white"
+          className="w-full h-auto aspect-square rounded-xl border border-amber-300/40 cursor-pointer touch-manipulation bg-[#FFFDF7]"
         />
 
         {status !== 'playing' ? (
-          <div className="absolute inset-0 bg-[#003B24]/82 backdrop-blur-[2px] flex flex-col items-center justify-center p-6 text-center text-white">
+          <div className="absolute inset-0 bg-[#2D1216]/82 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-center text-white gb-game-fade-in">
             {winner !== null ? (
-              <Trophy className="w-12 h-12 text-[#FFD43B] mb-3" />
+              <Trophy className="w-12 h-12 text-amber-400 mb-3" />
             ) : (
-              <Dices className="w-12 h-12 text-[#FFD43B] mb-3" />
+              <Dices className="w-12 h-12 text-amber-400 mb-3" />
             )}
-            <h3 className="font-display text-2xl font-bold">
+            <h3 className="font-display text-2xl font-bold text-amber-200">
               {winner === 0
                 ? 'Victory! Ludo Champion!'
                 : winner !== null
                 ? `${PLAYERS[winner].name} Wins!`
                 : 'Ludo King Royal'}
             </h3>
-            <p className="text-sm text-white/85 mt-1 max-w-sm">
+            <p className="text-sm text-amber-50/85 mt-1 max-w-sm">
               {winner !== null
                 ? `Final Score: ${score} pts · Best: ${Math.max(bestScore, score)} pts`
                 : 'Roll 6 to enter tokens, land on ★ safe tiles, capture rivals for bonus rolls, and race home!'}
@@ -620,7 +620,7 @@ export function LudoKingGame({
               <button
                 type="button"
                 onClick={() => startNewGame('duel')}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#FFD43B] text-[#003B24] font-bold text-sm hover:bg-white cursor-pointer"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-400 text-[#2D1216] font-bold text-sm hover:bg-amber-300 cursor-pointer shadow"
               >
                 <Users className="w-4 h-4" />
                 <span>Play 1v1 Duel</span>
@@ -628,7 +628,7 @@ export function LudoKingGame({
               <button
                 type="button"
                 onClick={() => startNewGame('royal')}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#008A2E] text-white font-bold text-sm hover:bg-[#056933] border border-white/25 cursor-pointer"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-rose-600 text-white font-bold text-sm hover:bg-rose-500 border border-amber-300/35 cursor-pointer shadow"
               >
                 <Trophy className="w-4 h-4" />
                 <span>Play 4-Player</span>
@@ -638,28 +638,28 @@ export function LudoKingGame({
         ) : null}
       </div>
 
-      {/* Interactive Dice & Match Control Panel */}
-      <div className="bg-[#EAF7E8]/45 border border-[#003B24]/15 rounded-2xl p-5 space-y-5">
+      {/* Interactive Royal Dice & Match Control Panel */}
+      <div className="bg-[#3B151A] border border-amber-400/30 rounded-2xl p-5 space-y-5 text-amber-50 shadow-lg">
         <div className="flex items-center justify-between gap-3">
           <div>
-            <span className="text-xs font-semibold text-[#003B24]/65 uppercase tracking-wider">
+            <span className="text-xs font-semibold text-amber-200/75 uppercase tracking-wider">
               Match Score
             </span>
-            <p className="font-mono-num text-2xl font-bold text-[#008A2E]">{score}</p>
+            <p className="font-mono-num text-2xl font-bold text-amber-400">{score}</p>
           </div>
           <div className="text-right">
-            <span className="text-xs font-semibold text-[#003B24]/65 uppercase tracking-wider">
+            <span className="text-xs font-semibold text-amber-200/75 uppercase tracking-wider">
               Best Score
             </span>
-            <p className="font-mono-num text-xl font-bold text-[#003B24]">
+            <p className="font-mono-num text-xl font-bold text-white">
               {Math.max(bestScore, score)}
             </p>
           </div>
         </div>
 
-        <div className="rounded-xl bg-white border border-[#003B24]/12 p-4 space-y-3">
+        <div className="rounded-xl bg-[#270D11] border border-amber-400/25 p-4 space-y-3">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-[#003B24]/70">Current Turn</span>
+            <span className="text-xs font-semibold text-amber-100/75">Current Turn</span>
             <span
               className="px-2.5 py-1 rounded-full text-xs font-bold text-white"
               style={{ backgroundColor: PLAYERS[turn].color }}
@@ -667,13 +667,13 @@ export function LudoKingGame({
               {PLAYERS[turn].name}
             </span>
           </div>
-          <p className="text-xs sm:text-sm font-medium text-[#003B24] min-h-[2.25rem]">
+          <p className="text-xs sm:text-sm font-medium text-amber-50 min-h-[2.25rem]">
             {message}
           </p>
 
           <div className="flex items-center gap-4 pt-1">
             <div
-              className={`w-16 h-16 rounded-2xl border-2 border-[#003B24]/25 bg-gradient-to-br from-white to-[#EAF7E8] flex items-center justify-center font-mono-num text-3xl font-extrabold text-[#003B24] shadow-inner ${
+              className={`w-16 h-16 rounded-2xl border-2 border-amber-400/60 bg-gradient-to-br from-white to-amber-100 flex items-center justify-center font-mono-num text-3xl font-extrabold text-[#3B151A] shadow-inner ${
                 rolling ? 'animate-bounce' : ''
               }`}
             >
@@ -683,7 +683,7 @@ export function LudoKingGame({
               type="button"
               disabled={status !== 'playing' || turn !== 0 || hasRolled || rolling}
               onClick={handleRollDice}
-              className="flex-1 h-14 rounded-xl bg-gradient-to-r from-[#008A2E] to-[#056933] text-white font-display font-bold text-base hover:from-[#003B24] hover:to-[#003B24] disabled:opacity-45 cursor-pointer shadow-sm inline-flex items-center justify-center gap-2"
+              className="flex-1 h-14 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 text-[#2D1216] font-display font-bold text-base hover:brightness-110 disabled:opacity-45 cursor-pointer shadow-sm inline-flex items-center justify-center gap-2"
             >
               <Dices className="w-5 h-5" />
               <span>{rolling ? 'Rolling...' : hasRolled && turn === 0 ? 'Pick Token' : 'Roll Dice'}</span>
@@ -691,8 +691,8 @@ export function LudoKingGame({
           </div>
 
           {movableHuman.length > 0 ? (
-            <div className="pt-2 border-t border-[#003B24]/10 flex flex-wrap gap-2">
-              <span className="text-[11px] font-semibold text-[#003B24]/70 w-full">
+            <div className="pt-2 border-t border-amber-400/20 flex flex-wrap gap-2">
+              <span className="text-[11px] font-semibold text-amber-200/80 w-full">
                 Quick-pick movable token:
               </span>
               {movableHuman.map((idx) => (
@@ -700,7 +700,7 @@ export function LudoKingGame({
                   key={idx}
                   type="button"
                   onClick={() => applyMove(0, idx, dice)}
-                  className="px-3 py-1.5 rounded-lg bg-[#FFD43B] text-[#003B24] text-xs font-bold hover:bg-[#ffe066] cursor-pointer"
+                  className="px-3 py-1.5 rounded-lg bg-amber-400 text-[#2D1216] text-xs font-bold hover:bg-amber-300 cursor-pointer"
                 >
                   Token #{idx + 1} ({tokens[0][idx] === -1 ? 'Enter' : `${tokens[0][idx]}→${tokens[0][idx] + dice}`})
                 </button>
@@ -716,16 +716,16 @@ export function LudoKingGame({
             return (
               <div
                 key={pid}
-                className="flex items-center justify-between px-3 py-2 rounded-lg bg-white border border-[#003B24]/10 text-xs"
+                className="flex items-center justify-between px-3 py-2 rounded-lg bg-[#270D11] border border-amber-400/15 text-xs"
               >
-                <span className="inline-flex items-center gap-2 font-semibold text-[#003B24]">
+                <span className="inline-flex items-center gap-2 font-semibold text-amber-50">
                   <span
                     className="w-3 h-3 rounded-full"
                     style={{ backgroundColor: PLAYERS[pid].color }}
                   />
                   {PLAYERS[pid].name}
                 </span>
-                <span className="font-mono-num font-bold text-[#003B24]">
+                <span className="font-mono-num font-bold text-amber-300">
                   {done}/4 Home
                 </span>
               </div>
@@ -736,7 +736,7 @@ export function LudoKingGame({
         <button
           type="button"
           onClick={() => startNewGame(mode)}
-          className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-xl border border-[#003B24]/20 bg-white text-xs font-semibold text-[#003B24] hover:bg-[#EAF7E8] cursor-pointer"
+          className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-xl border border-amber-400/35 bg-[#270D11] text-xs font-semibold text-amber-200 hover:bg-amber-400/15 cursor-pointer"
         >
           <RotateCcw className="w-3.5 h-3.5" />
           <span>Restart Match</span>

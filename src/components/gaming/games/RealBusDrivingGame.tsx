@@ -224,22 +224,28 @@ export function RealBusDrivingGame({
     const renderScene = () => {
       const st = stateRef.current;
 
-      // Left & right green city parkway + paved sidewalks
+      // Left & right sunlit valley grass + paved highway shoulders
       const grassGrad = ctx.createLinearGradient(0, 0, canvas.width, 0);
-      grassGrad.addColorStop(0, '#0E4D2D');
-      grassGrad.addColorStop(0.2, '#145E37');
-      grassGrad.addColorStop(0.8, '#145E37');
-      grassGrad.addColorStop(1, '#0E4D2D');
+      grassGrad.addColorStop(0, '#4B7F52');
+      grassGrad.addColorStop(0.2, '#65A30D');
+      grassGrad.addColorStop(0.8, '#65A30D');
+      grassGrad.addColorStop(1, '#4B7F52');
       ctx.fillStyle = grassGrad;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-      // Paved sidewalks beside road
+      // Paved sidewalks beside road with crisp red/white curb blocks
       ctx.fillStyle = '#CBD5E1';
       ctx.fillRect(ROAD_LEFT - 18, 0, 18, canvas.height);
       ctx.fillRect(ROAD_RIGHT, 0, 22, canvas.height);
-      ctx.fillStyle = '#94A3B8';
-      ctx.fillRect(ROAD_LEFT - 4, 0, 4, canvas.height);
-      ctx.fillRect(ROAD_RIGHT, 0, 4, canvas.height);
+      const curbOffset = st.scroll % 44;
+      for (let y = -44 + curbOffset; y < canvas.height + 44; y += 44) {
+        ctx.fillStyle = '#E11D48';
+        ctx.fillRect(ROAD_LEFT - 5, y, 5, 22);
+        ctx.fillRect(ROAD_RIGHT, y, 5, 22);
+        ctx.fillStyle = '#F8FAFC';
+        ctx.fillRect(ROAD_LEFT - 5, y + 22, 5, 22);
+        ctx.fillRect(ROAD_RIGHT, y + 22, 5, 22);
+      }
 
       // Scrolling city trees & streetlamps on left & right shoulders
       const propOffset = st.scroll % 110;
@@ -258,7 +264,18 @@ export function RealBusDrivingGame({
         ctx.arc(49, y - 5, 11, 0, Math.PI * 2);
         ctx.fill();
 
+        // Warm streetlamp pole + halo
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(ROAD_LEFT - 14, y - 2, 10, 4);
+        ctx.fillStyle = 'rgba(253, 224, 71, 0.25)';
+        ctx.beginPath();
+        ctx.arc(ROAD_LEFT - 2, y, 16, 0, Math.PI * 2);
+        ctx.fill();
+
         // Right rooftop / modern kiosk block
+        ctx.fillStyle = 'rgba(0,0,0,0.24)';
+        drawRoundedRect(ctx, ROAD_RIGHT + 46, y - 16, 62, 46, 6);
+        ctx.fill();
         ctx.fillStyle = '#1E293B';
         drawRoundedRect(ctx, ROAD_RIGHT + 42, y - 20, 62, 46, 6);
         ctx.fill();
@@ -267,13 +284,22 @@ export function RealBusDrivingGame({
         ctx.fill();
       }
 
-      // Smooth asphalt boulevard
+      // Smooth asphalt boulevard with subtle wet sheen
       const roadGrad = ctx.createLinearGradient(ROAD_LEFT, 0, ROAD_RIGHT, 0);
-      roadGrad.addColorStop(0, '#1E293B');
-      roadGrad.addColorStop(0.5, '#273549');
-      roadGrad.addColorStop(1, '#1E293B');
+      roadGrad.addColorStop(0, '#172033');
+      roadGrad.addColorStop(0.5, '#2A3A52');
+      roadGrad.addColorStop(1, '#172033');
       ctx.fillStyle = roadGrad;
       ctx.fillRect(ROAD_LEFT, 0, ROAD_RIGHT - ROAD_LEFT, canvas.height);
+
+      // Periodic highway crosswalk markings
+      const crossOffset = st.scroll % 380;
+      for (let y = -380 + crossOffset; y < canvas.height + 40; y += 380) {
+        ctx.fillStyle = 'rgba(248, 250, 252, 0.22)';
+        for (let x = ROAD_LEFT + 18; x < ROAD_RIGHT - 24; x += 26) {
+          ctx.fillRect(x, y, 14, 28);
+        }
+      }
 
       // Solid amber shoulder markings
       ctx.fillStyle = '#FFD43B';
@@ -307,11 +333,11 @@ export function RealBusDrivingGame({
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Bus shelter roof on sidewalk
-      ctx.fillStyle = '#008A2E';
+      // Bus shelter roof on sidewalk (modern sky-blue transit canopy)
+      ctx.fillStyle = '#0284C7';
       drawRoundedRect(ctx, ROAD_RIGHT + 6, stop.y + 10, 26, 86, 5);
       ctx.fill();
-      ctx.fillStyle = '#FFD43B';
+      ctx.fillStyle = '#FACC15';
       ctx.fillRect(ROAD_RIGHT + 6, stop.y + 10, 5, 86);
 
       ctx.fillStyle = '#0F172A';
@@ -403,16 +429,16 @@ export function RealBusDrivingGame({
         ctx.fillRect(-27, -36, 5, 8);
         ctx.fillRect(22, -36, 5, 8);
 
-        // Coach shell (Vibrant Emerald & Gold Livery)
+        // Coach shell (Classic Royal Blue & Yellow Tour Coach)
         const coachGrad = ctx.createLinearGradient(-23, 0, 23, 0);
-        coachGrad.addColorStop(0, '#047857');
-        coachGrad.addColorStop(0.5, '#10B981');
-        coachGrad.addColorStop(1, '#047857');
+        coachGrad.addColorStop(0, '#1D4ED8');
+        coachGrad.addColorStop(0.5, '#3B82F6');
+        coachGrad.addColorStop(1, '#1D4ED8');
         ctx.fillStyle = coachGrad;
         drawRoundedRect(ctx, -23, -48, 46, 96, 10);
         ctx.fill();
 
-        ctx.strokeStyle = '#FFD43B';
+        ctx.strokeStyle = '#FACC15';
         ctx.lineWidth = 2;
         drawRoundedRect(ctx, -23, -48, 46, 96, 10);
         ctx.stroke();
@@ -584,24 +610,24 @@ export function RealBusDrivingGame({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2.5 text-sm font-mono-num">
-          <span className="px-3 py-1 rounded-lg bg-emerald-50 text-[#003B24] border border-emerald-200 font-bold">
+        <div className="flex flex-wrap items-center gap-2 text-sm font-mono-num">
+          <span className="px-3 py-1 rounded-lg bg-blue-500/20 text-blue-100 border border-blue-400/35 font-bold">
             Score: {score}
           </span>
-          <span className="px-3 py-1 rounded-lg bg-sky-50 text-sky-900 border border-sky-200 font-semibold">
+          <span className="px-3 py-1 rounded-lg bg-sky-500/20 text-sky-100 border border-sky-400/35 font-semibold">
             Passengers: {passengers}
           </span>
-          <span className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-slate-100 text-slate-800 border border-slate-200 font-semibold">
-            <Gauge className="w-3.5 h-3.5 text-[#008A2E]" />
+          <span className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-slate-700/80 text-slate-100 border border-slate-500/40 font-semibold">
+            <Gauge className="w-3.5 h-3.5 text-amber-400" />
             {speedKmh} km/h
           </span>
-          <span className="px-3 py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 font-semibold">
+          <span className="px-3 py-1 rounded-lg bg-rose-500/20 text-rose-200 border border-rose-400/35 font-semibold">
             Armor: {'♥'.repeat(Math.max(0, health))}
           </span>
-          <span className="px-3 py-1 rounded-lg bg-amber-100 text-amber-950 font-semibold">
+          <span className="px-3 py-1 rounded-lg bg-amber-500/25 text-amber-100 border border-amber-400/35 font-semibold">
             Time: {timeLeft}s
           </span>
-          <span className="px-3 py-1 rounded-lg bg-[#003B24] text-[#FFD43B] font-semibold">
+          <span className="px-3 py-1 rounded-lg bg-slate-900 text-amber-300 border border-amber-400/30 font-semibold">
             Best: {Math.max(bestScore, score)}
           </span>
         </div>
@@ -610,7 +636,7 @@ export function RealBusDrivingGame({
           type="button"
           onClick={startGame}
           disabled={locked}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#008A2E] text-white text-xs font-semibold hover:bg-[#003B24] disabled:opacity-50 cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-500 disabled:opacity-50 cursor-pointer"
         >
           <RotateCcw className="w-3.5 h-3.5" />
           <span>{status === 'playing' ? 'Restart Route' : 'Start Coach'}</span>
@@ -622,26 +648,31 @@ export function RealBusDrivingGame({
           ref={canvasRef}
           width={640}
           height={420}
-          className="w-full max-w-[640px] aspect-[16/10] rounded-xl border-2 border-[#003B24]/25 shadow-md bg-[#0E4D2D]"
+          className="w-full max-w-[640px] aspect-[16/10] rounded-xl border-2 border-slate-500/45 shadow-lg bg-[#334155]"
         />
 
         {status !== 'playing' && !locked ? (
-          <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#003B24]/82 backdrop-blur-[2px] rounded-xl text-white p-4 text-center">
-            <p className="font-display text-2xl font-bold text-[#FFD43B] mb-1">
-              {status === 'over' ? 'Route Complete!' : 'Real Bus Driving'}
-            </p>
-            <p className="text-xs sm:text-sm text-white/90 mb-5 max-w-sm leading-relaxed">
-              {status === 'over'
-                ? `Score: ${score} · Passengers Boarded: ${passengers}`
-                : 'Drive your luxury green & gold coach down the city boulevard, dodge traffic, and pull smoothly into BUS STOP shelters on the right curb!'}
-            </p>
-            <button
-              type="button"
-              onClick={startGame}
-              className="px-6 py-2.5 rounded-lg bg-[#FFD43B] text-[#003B24] font-bold text-sm hover:bg-white transition-colors cursor-pointer"
-            >
-              {status === 'over' ? 'Drive Route Again' : 'Start Driving'}
-            </button>
+          <div className="absolute inset-0 flex items-center justify-center bg-slate-950/76 backdrop-blur-sm rounded-xl p-4">
+            <div className="max-w-sm w-full rounded-2xl border border-amber-400/35 bg-slate-900/92 p-5 sm:p-6 text-center text-white shadow-2xl gb-game-pop">
+              <span className="inline-block px-2.5 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/35 text-[10px] font-bold uppercase tracking-widest text-amber-300 mb-2">
+                {status === 'over' ? 'Shift Finished' : 'Highway Coach Sim'}
+              </span>
+              <p className="font-display text-2xl font-bold text-amber-300 mb-1.5">
+                {status === 'over' ? 'Route Complete!' : 'Real Bus Driving'}
+              </p>
+              <p className="text-xs sm:text-sm text-slate-200/90 mb-5 leading-relaxed">
+                {status === 'over'
+                  ? `Score: ${score.toLocaleString()} · Passengers: ${passengers} · Best: ${Math.max(bestScore, score).toLocaleString()}`
+                  : 'Drive your royal blue & yellow tour coach down the sunlit highway, weave through traffic, and board passengers at right-curb BUS STOP shelters!'}
+              </p>
+              <button
+                type="button"
+                onClick={startGame}
+                className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950 font-bold text-sm hover:brightness-110 active:scale-95 transition-all cursor-pointer shadow-lg"
+              >
+                {status === 'over' ? 'Drive Route Again' : 'Start Driving'}
+              </button>
+            </div>
           </div>
         ) : null}
       </div>
@@ -653,7 +684,7 @@ export function RealBusDrivingGame({
           onPointerDown={() => (stateRef.current.keys.left = true)}
           onPointerUp={() => (stateRef.current.keys.left = false)}
           onPointerLeave={() => (stateRef.current.keys.left = false)}
-          className="px-4 py-2.5 rounded-lg bg-[#EAF7E8] text-[#003B24] font-semibold text-xs inline-flex items-center gap-1 active:bg-[#FFD43B] cursor-pointer"
+          className="px-4 py-2.5 rounded-lg bg-slate-700 text-white font-semibold text-xs inline-flex items-center gap-1 active:bg-blue-500 cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" /> Steer Left
         </button>
@@ -662,7 +693,7 @@ export function RealBusDrivingGame({
           onPointerDown={() => (stateRef.current.keys.up = true)}
           onPointerUp={() => (stateRef.current.keys.up = false)}
           onPointerLeave={() => (stateRef.current.keys.up = false)}
-          className="px-4 py-2.5 rounded-lg bg-[#008A2E] text-white font-semibold text-xs active:bg-[#003B24] cursor-pointer"
+          className="px-4 py-2.5 rounded-lg bg-blue-600 text-white font-semibold text-xs active:bg-blue-400 cursor-pointer"
         >
           Gas +
         </button>
@@ -671,7 +702,7 @@ export function RealBusDrivingGame({
           onPointerDown={() => (stateRef.current.keys.down = true)}
           onPointerUp={() => (stateRef.current.keys.down = false)}
           onPointerLeave={() => (stateRef.current.keys.down = false)}
-          className="px-4 py-2.5 rounded-lg bg-slate-800 text-white font-semibold text-xs active:bg-rose-600 cursor-pointer"
+          className="px-4 py-2.5 rounded-lg bg-rose-600 text-white font-semibold text-xs active:bg-rose-400 cursor-pointer"
         >
           Brake (Stop)
         </button>
@@ -680,7 +711,7 @@ export function RealBusDrivingGame({
           onPointerDown={() => (stateRef.current.keys.right = true)}
           onPointerUp={() => (stateRef.current.keys.right = false)}
           onPointerLeave={() => (stateRef.current.keys.right = false)}
-          className="px-4 py-2.5 rounded-lg bg-[#EAF7E8] text-[#003B24] font-semibold text-xs inline-flex items-center gap-1 active:bg-[#FFD43B] cursor-pointer"
+          className="px-4 py-2.5 rounded-lg bg-slate-700 text-white font-semibold text-xs inline-flex items-center gap-1 active:bg-blue-500 cursor-pointer"
         >
           Steer Right <ArrowRight className="w-4 h-4" />
         </button>

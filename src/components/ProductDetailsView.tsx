@@ -11,6 +11,7 @@ import { useEffect, useState } from 'react';
 import { formatPrice, isSafeHttpOrLocalUrl } from '../lib/format.ts';
 import type { Product, PublicSettings } from '../types.ts';
 import { ResilientImage } from './ResilientImage.tsx';
+import { ProductShareBar } from './ProductShareBar.tsx';
 
 interface ProductDetailsViewProps {
   product: Product;
@@ -279,6 +280,12 @@ export function ProductDetailsView({
               </>
             )}
           </div>
+
+          <ProductShareBar
+            product={product}
+            currencySymbol={settings.currency_symbol}
+            siteName={settings.site_name}
+          />
         </div>
       </div>
 

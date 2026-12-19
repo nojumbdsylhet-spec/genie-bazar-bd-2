@@ -249,6 +249,36 @@ function initSchema(database: Database.Database): void {
       sent_at TEXT NOT NULL,
       UNIQUE(product_id, subscriber_email)
     );
+
+    CREATE TABLE IF NOT EXISTS search_keywords (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      keyword TEXT NOT NULL,
+      keyword_normalized TEXT NOT NULL UNIQUE,
+      search_count INTEGER NOT NULL DEFAULT 1,
+      last_result_count INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'No Product Found' CHECK(status IN ('Product Found', 'No Product Found')),
+      category_name TEXT NOT NULL DEFAULT '',
+      top_product_id INTEGER,
+      top_product_name TEXT NOT NULL DEFAULT '',
+      first_searched_at TEXT NOT NULL,
+      last_searched_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS search_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      keyword TEXT NOT NULL,
+      keyword_normalized TEXT NOT NULL,
+      result_count INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'No Product Found' CHECK(status IN ('Product Found', 'No Product Found')),
+      category_name TEXT NOT NULL DEFAULT '',
+      top_product_id INTEGER,
+      top_product_name TEXT NOT NULL DEFAULT '',
+      searched_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_search_keywords_count ON search_keywords(search_count DESC, last_searched_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_search_events_searched_at ON search_events(searched_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_search_events_keyword_norm ON search_events(keyword_normalized);
   `);
 
   const orderCols = database

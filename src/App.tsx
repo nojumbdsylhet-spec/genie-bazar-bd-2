@@ -11,6 +11,7 @@ import { ProductDetailsView } from './components/ProductDetailsView.tsx';
 import { ProductGrid } from './components/ProductGrid.tsx';
 import { PromoBanner } from './components/PromoBanner.tsx';
 import { PromoVideoSection } from './components/PromoVideoSection.tsx';
+import { NewsletterSubscribeSection } from './components/NewsletterSubscribeSection.tsx';
 import { TrackOrderView } from './components/TrackOrderView.tsx';
 import { UnsubscribeView } from './components/UnsubscribeView.tsx';
 import { AdminAuthView } from './components/admin/AdminAuthView.tsx';
@@ -28,6 +29,7 @@ import {
   sendOfflineBeacon,
 } from './lib/analytics.ts';
 import { isSafeHttpOrLocalUrl } from './lib/format.ts';
+import { searchProductsSmart } from './lib/smartSearch.ts';
 import type {
   CartItem,
   CommunityFeatureFlags,
@@ -562,26 +564,10 @@ export default function App() {
 
   const filteredProducts = useMemo(() => {
     if (!storefront) return [];
-    const q = searchQuery.trim().toLowerCase();
-    const list = storefront.products.filter((p) => {
-      if (selectedCategoryId !== null && p.category_id !== selectedCategoryId) {
-        return false;
-      }
-      if (!q) return true;
-      return (
-        p.name.toLowerCase().includes(q) ||
-        p.description.toLowerCase().includes(q) ||
-        (p.category_name || '').toLowerCase().includes(q)
-      );
-    });
-
-    if (sortBy === 'price-asc') {
-      return [...list].sort((a, b) => a.price - b.price);
-    }
-    if (sortBy === 'price-desc') {
-      return [...list].sort((a, b) => b.price - a.price);
-    }
-    return list;
+    return searchProductsSmart(storefront.products, searchQuery, {
+      categoryId: selectedCategoryId,
+      sortBy,
+    }).results;
   }, [storefront, selectedCategoryId, searchQuery, sortBy]);
 
   const selectedProduct = useMemo(() => {
@@ -677,6 +663,22 @@ export default function App() {
         activeView={activeView}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
+        onSearchSubmit={(q) => {
+          setSearchQuery(q);
+          setSelectedCategoryId(null);
+          handleNavigate('home', 'featured-products');
+        }}
+        products={storefront.products}
+        categories={storefront.categories}
+        onSelectProduct={(product) => {
+          setSelectedProductId(product.id);
+          handleNavigate('product');
+        }}
+        onSelectCategory={(catId) => {
+          setSearchQuery('');
+          setSelectedCategoryId(catId);
+          handleNavigate('home', 'featured-products');
+        }}
         onLogoClick={handleLogoClick}
         onNavigate={handleNavigate}
         cartCount={cartCount}
@@ -728,6 +730,9 @@ export default function App() {
 
             {/* 8. Dedicated Advertisement Video Tab at Bottom Below Products */}
             <PromoVideoSection />
+
+            {/* 9. Newsletter Subscribe Directly Below Advertisement */}
+            <NewsletterSubscribeSection siteName={storefront.settings.site_name} />
           </main>
         ) : null}
 

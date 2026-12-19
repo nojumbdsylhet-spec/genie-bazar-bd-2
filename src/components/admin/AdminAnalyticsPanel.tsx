@@ -463,7 +463,7 @@ export function AdminAnalyticsPanel({
 
         {recent_game_plays.length === 0 ? (
           <p className="text-xs text-[#003B24]/60 py-6 text-center">
-            No completed game sessions recorded yet. Open the Gaming Zone to test any of the 8 games.
+            No completed game sessions recorded yet. Open the Gaming Zone to test any of the {GAMING_ZONE_GAMES.length} games.
           </p>
         ) : (
           <div className="overflow-x-auto">
