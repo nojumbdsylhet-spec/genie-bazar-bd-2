@@ -44,16 +44,19 @@ import {
 import { GameShareBar } from './GameShareBar.tsx';
 import { MobileTouchControls, hasMobileTouchControls } from './MobileTouchControls.tsx';
 import {
-  CarRacingTurboGame,
-  FlyingBirdGame,
   FruitSliceGame,
-  PaperIoGame,
-  SharkEvolutionGame,
-  TempleRunnerGame,
 } from './games/ActionArcadeSuite.tsx';
+import { BasketballShot3DGame } from './games/BasketballShot3DGame.tsx';
+import { CarRacing3DGame } from './games/CarRacing3DGame.tsx';
+import { DinoSurvivor3DGame } from './games/DinoSurvivor3DGame.tsx';
+import { FlyingBird3DGame } from './games/FlyingBird3DGame.tsx';
+import { PaperIo3DGame } from './games/PaperIo3DGame.tsx';
+import { SharkEvolution3DGame } from './games/SharkEvolution3DGame.tsx';
+import { SnakeIo3DGame } from './games/SnakeIo3DGame.tsx';
+import { TempleRunner3DGame } from './games/TempleRunner3DGame.tsx';
+import { Stage360Shell } from './three/Stage360Shell.tsx';
 import { ArrowPuzzleGame } from './games/ArrowPuzzleGame.tsx';
 import { CookingFeverGame } from './games/CookingFeverGame.tsx';
-import { DinoSurvivorGame } from './games/DinoSurvivorGame.tsx';
 import { LudoKingGame } from './games/LudoKingGame.tsx';
 import { PerfectLandingGame } from './games/PerfectLandingGame.tsx';
 import {
@@ -68,7 +71,6 @@ import {
 } from './games/PuzzleLogicSuite.tsx';
 import { RealBusDrivingGame } from './games/RealBusDrivingGame.tsx';
 import {
-  BasketballShotGame,
   BrickBreakerGame,
   BubbleShooterGame,
   ChessAiGame,
@@ -76,12 +78,24 @@ import {
   PianoBeatTilesGame,
   TicTacToeGame,
 } from './games/SkillBoardSuite.tsx';
-import { SnakeIoGame } from './games/SnakeIoGame.tsx';
 import { VlinderDressUpGame } from './games/VlinderDressUpGame.tsx';
 import { WordSearchGame } from './games/WordSearchGame.tsx';
 
 const BEST_SCORES_KEY = 'geniebazar_game_bests_v1';
 const GAMING_ACCESS_KEY = 'geniebazar_gaming_access_v1';
+
+const GAME_3D_IDS = new Set([
+  'real-bus-driving',
+  'car-racing',
+  'temple-run',
+  'perfect-landing',
+  'snake-io',
+  'dino-survivor',
+  'shark-evolution',
+  'flying-bird',
+  'basketball-shot',
+  'paper-io',
+]);
 
 const UNLOCK_DURATION_MS = 3 * 24 * 60 * 60 * 1000; // 3 days after Order ID unlock
 
@@ -424,7 +438,11 @@ export function GamingZoneView({
   }, [isLocked, selectedGameId]);
 
   const genres = useMemo(
-    () => ['All', ...Array.from(new Set(GAMING_ZONE_GAMES.map((g) => g.genre)))],
+    () => [
+      'All',
+      '3D 360°',
+      ...Array.from(new Set(GAMING_ZONE_GAMES.map((g) => g.genre))),
+    ],
     []
   );
 
@@ -432,6 +450,8 @@ export function GamingZoneView({
     () =>
       genreFilter === 'All'
         ? GAMING_ZONE_GAMES
+        : genreFilter === '3D 360°'
+        ? GAMING_ZONE_GAMES.filter((g) => GAME_3D_IDS.has(g.id))
         : GAMING_ZONE_GAMES.filter((g) => g.genre === genreFilter),
     [genreFilter]
   );
@@ -1020,7 +1040,7 @@ export function GamingZoneView({
             } ${isPaused || isLoading ? 'pointer-events-none select-none' : ''}`}
           >
             {activeGame.id === 'snake-io' ? (
-              <SnakeIoGame muted={muted} bestScore={bestScores['snake-io'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('snake-io', s, d, c)} />
+              <SnakeIo3DGame muted={muted} bestScore={bestScores['snake-io'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('snake-io', s, d, c)} />
             ) : null}
             {activeGame.id === 'real-bus-driving' ? (
               <RealBusDrivingGame muted={muted} bestScore={bestScores['real-bus-driving'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('real-bus-driving', s, d, c)} />
@@ -1029,87 +1049,95 @@ export function GamingZoneView({
               <PerfectLandingGame muted={muted} bestScore={bestScores['perfect-landing'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('perfect-landing', s, d, c)} />
             ) : null}
             {activeGame.id === 'dino-survivor' ? (
-              <DinoSurvivorGame muted={muted} bestScore={bestScores['dino-survivor'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('dino-survivor', s, d, c)} />
+              <DinoSurvivor3DGame muted={muted} bestScore={bestScores['dino-survivor'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('dino-survivor', s, d, c)} />
             ) : null}
-            {activeGame.id === 'ludo-king' ? (
-              <LudoKingGame muted={muted} bestScore={bestScores['ludo-king'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('ludo-king', s, d, c)} />
-            ) : null}
-            {activeGame.id === 'arrow-puzzle' ? (
-              <ArrowPuzzleGame muted={muted} bestScore={bestScores['arrow-puzzle'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('arrow-puzzle', s, d, c)} />
-            ) : null}
-            {activeGame.id === 'cooking-fever' ? (
-              <CookingFeverGame muted={muted} bestScore={bestScores['cooking-fever'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('cooking-fever', s, d, c)} />
-            ) : null}
-            {activeGame.id === 'word-search' ? (
-              <WordSearchGame muted={muted} bestScore={bestScores['word-search'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('word-search', s, d, c)} />
-            ) : null}
-            {activeGame.id === 'vlinder-dressup' ? (
-              <VlinderDressUpGame muted={muted} bestScore={bestScores['vlinder-dressup'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('vlinder-dressup', s, d, c)} />
-            ) : null}
-
-            {/* 21 New Suite Games */}
             {activeGame.id === 'paper-io' ? (
-              <PaperIoGame muted={muted} bestScore={bestScores['paper-io'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('paper-io', s, d, c)} />
+              <PaperIo3DGame muted={muted} bestScore={bestScores['paper-io'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('paper-io', s, d, c)} />
             ) : null}
             {activeGame.id === 'temple-run' ? (
-              <TempleRunnerGame muted={muted} bestScore={bestScores['temple-run'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('temple-run', s, d, c)} />
+              <TempleRunner3DGame muted={muted} bestScore={bestScores['temple-run'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('temple-run', s, d, c)} />
             ) : null}
             {activeGame.id === 'shark-evolution' ? (
-              <SharkEvolutionGame muted={muted} bestScore={bestScores['shark-evolution'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('shark-evolution', s, d, c)} />
+              <SharkEvolution3DGame muted={muted} bestScore={bestScores['shark-evolution'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('shark-evolution', s, d, c)} />
             ) : null}
             {activeGame.id === 'car-racing' ? (
-              <CarRacingTurboGame muted={muted} bestScore={bestScores['car-racing'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('car-racing', s, d, c)} />
+              <CarRacing3DGame muted={muted} bestScore={bestScores['car-racing'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('car-racing', s, d, c)} />
             ) : null}
             {activeGame.id === 'flying-bird' ? (
-              <FlyingBirdGame muted={muted} bestScore={bestScores['flying-bird'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('flying-bird', s, d, c)} />
-            ) : null}
-            {activeGame.id === 'fruit-slice' ? (
-              <FruitSliceGame muted={muted} bestScore={bestScores['fruit-slice'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('fruit-slice', s, d, c)} />
-            ) : null}
-            {activeGame.id === '2048-puzzle' ? (
-              <Game2048 muted={muted} bestScore={bestScores['2048-puzzle'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('2048-puzzle', s, d, c)} />
-            ) : null}
-            {activeGame.id === 'tetris-classic' ? (
-              <TetrisClassicGame muted={muted} bestScore={bestScores['tetris-classic'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('tetris-classic', s, d, c)} />
-            ) : null}
-            {activeGame.id === 'wood-block' ? (
-              <WoodBlockPuzzleGame muted={muted} bestScore={bestScores['wood-block'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('wood-block', s, d, c)} />
-            ) : null}
-            {activeGame.id === 'memory-card' ? (
-              <MemoryCardGame muted={muted} bestScore={bestScores['memory-card'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('memory-card', s, d, c)} />
-            ) : null}
-            {activeGame.id === 'water-sort' ? (
-              <WaterSortGame muted={muted} bestScore={bestScores['water-sort'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('water-sort', s, d, c)} />
-            ) : null}
-            {activeGame.id === 'minesweeper' ? (
-              <MinesweeperGame muted={muted} bestScore={bestScores['minesweeper'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('minesweeper', s, d, c)} />
-            ) : null}
-            {activeGame.id === 'candy-match' ? (
-              <CandyMatchGame muted={muted} bestScore={bestScores['candy-match'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('candy-match', s, d, c)} />
-            ) : null}
-            {activeGame.id === 'word-guess' ? (
-              <WordGuessGame muted={muted} bestScore={bestScores['word-guess'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('word-guess', s, d, c)} />
-            ) : null}
-            {activeGame.id === 'piano-tiles' ? (
-              <PianoBeatTilesGame muted={muted} bestScore={bestScores['piano-tiles'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('piano-tiles', s, d, c)} />
-            ) : null}
-            {activeGame.id === 'bubble-shooter' ? (
-              <BubbleShooterGame muted={muted} bestScore={bestScores['bubble-shooter'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('bubble-shooter', s, d, c)} />
-            ) : null}
-            {activeGame.id === 'brick-breaker' ? (
-              <BrickBreakerGame muted={muted} bestScore={bestScores['brick-breaker'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('brick-breaker', s, d, c)} />
+              <FlyingBird3DGame muted={muted} bestScore={bestScores['flying-bird'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('flying-bird', s, d, c)} />
             ) : null}
             {activeGame.id === 'basketball-shot' ? (
-              <BasketballShotGame muted={muted} bestScore={bestScores['basketball-shot'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('basketball-shot', s, d, c)} />
+              <BasketballShot3DGame muted={muted} bestScore={bestScores['basketball-shot'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('basketball-shot', s, d, c)} />
             ) : null}
-            {activeGame.id === 'gold-miner' ? (
-              <GoldMinerGame muted={muted} bestScore={bestScores['gold-miner'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('gold-miner', s, d, c)} />
-            ) : null}
-            {activeGame.id === 'tic-tac-toe' ? (
-              <TicTacToeGame muted={muted} bestScore={bestScores['tic-tac-toe'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('tic-tac-toe', s, d, c)} />
-            ) : null}
-            {activeGame.id === 'chess-ai' ? (
-              <ChessAiGame muted={muted} bestScore={bestScores['chess-ai'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('chess-ai', s, d, c)} />
+
+            {/* 20 Board, Puzzle, Word, Card & Arcade Games with Interactive 360° 3D Stage */}
+            {!GAME_3D_IDS.has(activeGame.id) ? (
+              <Stage360Shell
+                accent={activeTheme.accent}
+                accentText={activeTheme.accentText}
+                title={activeGame.name}
+              >
+                {activeGame.id === 'ludo-king' ? (
+                  <LudoKingGame muted={muted} bestScore={bestScores['ludo-king'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('ludo-king', s, d, c)} />
+                ) : null}
+                {activeGame.id === 'arrow-puzzle' ? (
+                  <ArrowPuzzleGame muted={muted} bestScore={bestScores['arrow-puzzle'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('arrow-puzzle', s, d, c)} />
+                ) : null}
+                {activeGame.id === 'cooking-fever' ? (
+                  <CookingFeverGame muted={muted} bestScore={bestScores['cooking-fever'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('cooking-fever', s, d, c)} />
+                ) : null}
+                {activeGame.id === 'word-search' ? (
+                  <WordSearchGame muted={muted} bestScore={bestScores['word-search'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('word-search', s, d, c)} />
+                ) : null}
+                {activeGame.id === 'vlinder-dressup' ? (
+                  <VlinderDressUpGame muted={muted} bestScore={bestScores['vlinder-dressup'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('vlinder-dressup', s, d, c)} />
+                ) : null}
+                {activeGame.id === 'fruit-slice' ? (
+                  <FruitSliceGame muted={muted} bestScore={bestScores['fruit-slice'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('fruit-slice', s, d, c)} />
+                ) : null}
+                {activeGame.id === '2048-puzzle' ? (
+                  <Game2048 muted={muted} bestScore={bestScores['2048-puzzle'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('2048-puzzle', s, d, c)} />
+                ) : null}
+                {activeGame.id === 'tetris-classic' ? (
+                  <TetrisClassicGame muted={muted} bestScore={bestScores['tetris-classic'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('tetris-classic', s, d, c)} />
+                ) : null}
+                {activeGame.id === 'wood-block' ? (
+                  <WoodBlockPuzzleGame muted={muted} bestScore={bestScores['wood-block'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('wood-block', s, d, c)} />
+                ) : null}
+                {activeGame.id === 'memory-card' ? (
+                  <MemoryCardGame muted={muted} bestScore={bestScores['memory-card'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('memory-card', s, d, c)} />
+                ) : null}
+                {activeGame.id === 'water-sort' ? (
+                  <WaterSortGame muted={muted} bestScore={bestScores['water-sort'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('water-sort', s, d, c)} />
+                ) : null}
+                {activeGame.id === 'minesweeper' ? (
+                  <MinesweeperGame muted={muted} bestScore={bestScores['minesweeper'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('minesweeper', s, d, c)} />
+                ) : null}
+                {activeGame.id === 'candy-match' ? (
+                  <CandyMatchGame muted={muted} bestScore={bestScores['candy-match'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('candy-match', s, d, c)} />
+                ) : null}
+                {activeGame.id === 'word-guess' ? (
+                  <WordGuessGame muted={muted} bestScore={bestScores['word-guess'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('word-guess', s, d, c)} />
+                ) : null}
+                {activeGame.id === 'piano-tiles' ? (
+                  <PianoBeatTilesGame muted={muted} bestScore={bestScores['piano-tiles'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('piano-tiles', s, d, c)} />
+                ) : null}
+                {activeGame.id === 'bubble-shooter' ? (
+                  <BubbleShooterGame muted={muted} bestScore={bestScores['bubble-shooter'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('bubble-shooter', s, d, c)} />
+                ) : null}
+                {activeGame.id === 'brick-breaker' ? (
+                  <BrickBreakerGame muted={muted} bestScore={bestScores['brick-breaker'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('brick-breaker', s, d, c)} />
+                ) : null}
+                {activeGame.id === 'gold-miner' ? (
+                  <GoldMinerGame muted={muted} bestScore={bestScores['gold-miner'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('gold-miner', s, d, c)} />
+                ) : null}
+                {activeGame.id === 'tic-tac-toe' ? (
+                  <TicTacToeGame muted={muted} bestScore={bestScores['tic-tac-toe'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('tic-tac-toe', s, d, c)} />
+                ) : null}
+                {activeGame.id === 'chess-ai' ? (
+                  <ChessAiGame muted={muted} bestScore={bestScores['chess-ai'] || 0} locked={isLocked} onGameStart={() => handleGameStart(activeGame)} onGameEnd={(s, d, c) => handleGameFinish('chess-ai', s, d, c)} />
+                ) : null}
+              </Stage360Shell>
             ) : null}
           </div>
 
@@ -1207,6 +1235,11 @@ export function GamingZoneView({
                       <Star className="w-3 h-3 fill-amber-300 text-amber-300" />
                       {gameTheme.rating}
                     </span>
+                    {GAME_3D_IDS.has(game.id) ? (
+                      <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-sky-500 text-white text-[10px] font-extrabold uppercase tracking-wider shadow">
+                        3D · 360°
+                      </span>
+                    ) : null}
                     <span
                       className="absolute bottom-2.5 left-2.5 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wide shadow"
                       style={{ backgroundColor: gameTheme.accent, color: gameTheme.accentText }}
@@ -1225,9 +1258,13 @@ export function GamingZoneView({
                   <div className="p-4 flex-1 flex flex-col">
                     <div className="flex items-center justify-between text-xs mb-1.5">
                       <span
-                        className={`px-2 py-0.5 rounded-md border text-[11px] font-semibold ${badgeStyle}`}
+                        className={`px-2 py-0.5 rounded-md border text-[11px] font-semibold ${
+                          GAME_3D_IDS.has(game.id)
+                            ? 'bg-sky-500/15 text-sky-900 border-sky-500/30'
+                            : badgeStyle
+                        }`}
                       >
-                        Play Store Style
+                        {GAME_3D_IDS.has(game.id) ? 'Real 3D WebGL' : '360° 3D View'}
                       </span>
                       <span className="inline-flex items-center gap-1 font-mono-num text-slate-700 font-semibold">
                         <Trophy className="w-3.5 h-3.5 text-amber-500" aria-hidden="true" />

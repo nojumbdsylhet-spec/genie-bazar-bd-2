@@ -56,11 +56,36 @@ export function GameShareBar({
   const copyLinkToClipboard = async (customSuccessMsg?: string) => {
     try {
       if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-        await navigator.clipboard.writeText(shareUrl);
+        await navigator.clipboard.writeText(shareUrl).catch(() => {
+          const input = document.createElement('textarea');
+          input.value = shareUrl;
+          input.setAttribute('readonly', '');
+          input.style.position = 'fixed';
+          input.style.top = '0';
+          input.style.left = '0';
+          input.style.width = '1px';
+          input.style.height = '1px';
+          input.style.opacity = '0';
+          input.style.pointerEvents = 'none';
+          document.body.appendChild(input);
+          input.focus({ preventScroll: true });
+          input.select();
+          document.execCommand('copy');
+          document.body.removeChild(input);
+        });
       } else {
-        const input = document.createElement('input');
+        const input = document.createElement('textarea');
         input.value = shareUrl;
+        input.setAttribute('readonly', '');
+        input.style.position = 'fixed';
+        input.style.top = '0';
+        input.style.left = '0';
+        input.style.width = '1px';
+        input.style.height = '1px';
+        input.style.opacity = '0';
+        input.style.pointerEvents = 'none';
         document.body.appendChild(input);
+        input.focus({ preventScroll: true });
         input.select();
         document.execCommand('copy');
         document.body.removeChild(input);

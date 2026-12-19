@@ -1,11 +1,29 @@
-import { ArrowLeft, ArrowRight, Gauge, RotateCcw } from 'lucide-react';
+import { Play, RotateCcw, Users } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import * as THREE from 'three';
 import {
   playGameOverFx,
   playMoveFx,
   playScoreFx,
+  playStartFx,
   playWinFx,
 } from '../../../lib/gameAudio.ts';
+import { Camera3DDock } from '../three/Camera3DDock.tsx';
+import {
+  addOutdoorLighting,
+  attach360PointerDrag,
+  buildBusModel,
+  buildTrafficCarModel,
+  buildTreeModel,
+  createAsphaltTexture,
+  createBuildingFacadeTexture,
+  createFrameLoop,
+  createGameRenderer,
+  createGrassTexture,
+  createOrbitState,
+  createSkyDome,
+  type Camera3DMode,
+} from '../three/threeSceneUtils.ts';
 
 interface GameProps {
   muted: boolean;
@@ -15,44 +33,27 @@ interface GameProps {
   onGameEnd: (score: number, durationSeconds: number, completed: boolean) => void;
 }
 
-interface TrafficCar {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
+const LANE_XS = [-6.3, -2.1, 2.1, 6.3];
+const ROUTE_DISTANCE = 1400;
+
+interface TrafficSlot {
+  mesh: THREE.Group;
+  lane: number;
+  z: number;
   speed: number;
-  bodyColor: string;
-  accentColor: string;
-  kind: 'sedan' | 'suv' | 'van';
+  length: number;
 }
 
-interface BusStop {
-  y: number;
+interface StopSlot {
+  mesh: THREE.Group;
+  z: number;
   boarded: boolean;
   passengers: number;
 }
 
-interface FloatingText {
-  x: number;
-  y: number;
-  text: string;
-  life: number;
-}
-
-const ROAD_LEFT = 128;
-const ROAD_RIGHT = 512;
-const LANES = [176, 272, 368, 464];
-
-function drawRoundedRect(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number
-) {
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, h, r);
+interface RoadsideProp {
+  mesh: THREE.Group;
+  z: number;
 }
 
 export function RealBusDrivingGame({
@@ -62,660 +63,654 @@ export function RealBusDrivingGame({
   onGameStart,
   onGameEnd,
 }: GameProps) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const rafRef = useRef<number | null>(null);
+  const mountRef = useRef<HTMLDivElement | null>(null);
+  const [status, setStatus] = useState<'idle' | 'playing' | 'won' | 'crashed'>('idle');
+  const [cameraMode, setCameraMode] = useState<Camera3DMode>('chase');
+  const [hud, setHud] = useState({
+    score: 0,
+    speedKmh: 52,
+    passengers: 0,
+    progressPct: 0,
+    hp: 3,
+    toast: '',
+  });
 
-  const [status, setStatus] = useState<'idle' | 'playing' | 'over'>('idle');
-  const [score, setScore] = useState(0);
-  const [passengers, setPassengers] = useState(0);
-  const [health, setHealth] = useState(3);
-  const [timeLeft, setTimeLeft] = useState(60);
-  const [speedKmh, setSpeedKmh] = useState(45);
-
+  const statusRef = useRef(status);
+  statusRef.current = status;
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
   const lockedRef = useRef(locked);
   lockedRef.current = locked;
+  const cameraModeRef = useRef<Camera3DMode>(cameraMode);
+  cameraModeRef.current = cameraMode;
+  const onGameStartRef = useRef(onGameStart);
+  onGameStartRef.current = onGameStart;
+  const onGameEndRef = useRef(onGameEnd);
+  onGameEndRef.current = onGameEnd;
 
-  const stateRef = useRef<{
-    busX: number;
-    busY: number;
-    tilt: number;
-    speed: number;
-    scroll: number;
-    score: number;
-    passengers: number;
-    health: number;
-    invulnFrames: number;
-    timeLeftMs: number;
-    lastTick: number;
-    startTime: number;
-    traffic: TrafficCar[];
-    stop: BusStop;
-    popups: FloatingText[];
-    keys: { left: boolean; right: boolean; up: boolean; down: boolean };
-  }>({
-    busX: 368,
-    busY: 320,
-    tilt: 0,
-    speed: 3.8,
-    scroll: 0,
+  const orbitRef = useRef(createOrbitState(0, 0.28, 13.5));
+  const simRef = useRef({
+    busX: -2.1,
+    targetX: -2.1,
+    busTilt: 0,
+    speed: 22,
+    distance: 0,
     score: 0,
     passengers: 0,
-    health: 3,
-    invulnFrames: 0,
-    timeLeftMs: 60000,
-    lastTick: 0,
+    hp: 3,
+    invuln: 0,
     startTime: 0,
-    traffic: [],
-    stop: { y: -240, boarded: false, passengers: 3 },
-    popups: [],
+    toastTimer: 0,
+    toast: '',
     keys: { left: false, right: false, up: false, down: false },
+    resetSignal: false,
   });
 
-  const spawnTraffic = (y: number): TrafficCar => {
-    const laneX = LANES[Math.floor(Math.random() * LANES.length)];
-    const palettes = [
-      { body: '#38BDF8', accent: '#0284C7', kind: 'sedan' as const },
-      { body: '#F43F5E', accent: '#BE123C', kind: 'sedan' as const },
-      { body: '#A855F7', accent: '#7E22CE', kind: 'suv' as const },
-      { body: '#FBBF24', accent: '#D97706', kind: 'van' as const },
-      { body: '#F8FAFC', accent: '#94A3B8', kind: 'suv' as const },
-    ];
-    const pick = palettes[Math.floor(Math.random() * palettes.length)];
-    return {
-      x: laneX,
-      y,
-      w: pick.kind === 'van' ? 38 : pick.kind === 'suv' ? 34 : 30,
-      h: pick.kind === 'van' ? 74 : pick.kind === 'suv' ? 58 : 50,
-      speed: 1.5 + Math.random() * 1.9,
-      bodyColor: pick.body,
-      accentColor: pick.accent,
-      kind: pick.kind,
-    };
-  };
-
-  const resetGame = useCallback(() => {
-    const now = Date.now();
-    stateRef.current = {
-      busX: 368,
-      busY: 320,
-      tilt: 0,
-      speed: 3.8,
-      scroll: 0,
-      score: 0,
-      passengers: 0,
-      health: 3,
-      invulnFrames: 0,
-      timeLeftMs: 60000,
-      lastTick: now,
-      startTime: now,
-      traffic: [
-        spawnTraffic(-90),
-        spawnTraffic(-260),
-        spawnTraffic(-440),
-      ],
-      stop: { y: -300, boarded: false, passengers: 3 },
-      popups: [],
-      keys: { left: false, right: false, up: false, down: false },
-    };
-    setScore(0);
-    setPassengers(0);
-    setHealth(3);
-    setTimeLeft(60);
-    setSpeedKmh(48);
-  }, []);
-
-  const stopLoop = useCallback(() => {
-    if (rafRef.current !== null) {
-      cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
-    }
-  }, []);
-
-  useEffect(() => {
-    if (locked && status === 'playing') {
-      stopLoop();
-      setStatus('idle');
-    }
-  }, [locked, status, stopLoop]);
-
-  const startGame = () => {
+  const startGame = useCallback(() => {
     if (lockedRef.current) return;
-    resetGame();
+    playStartFx(mutedRef.current);
+    const s = simRef.current;
+    s.busX = -2.1;
+    s.targetX = -2.1;
+    s.busTilt = 0;
+    s.speed = 24;
+    s.distance = 0;
+    s.score = 0;
+    s.passengers = 0;
+    s.hp = 3;
+    s.invuln = 0;
+    s.startTime = Date.now();
+    s.toast = 'Drive smoothly & pick up passengers at glowing stops!';
+    s.toastTimer = 2.6;
+    s.resetSignal = true;
+    orbitRef.current.targetYaw = 0;
+    orbitRef.current.targetPitch = 0.28;
+    orbitRef.current.targetDistance = 13.5;
+    setHud({ score: 0, speedKmh: 58, passengers: 0, progressPct: 0, hp: 3, toast: s.toast });
     setStatus('playing');
+    onGameStartRef.current();
+  }, []);
+
+  const resetCamera360 = useCallback(() => {
     playMoveFx(mutedRef.current);
-    onGameStart();
-  };
+    orbitRef.current.targetYaw = 0;
+    orbitRef.current.targetPitch = 0.28;
+    orbitRef.current.targetDistance = 13.5;
+  }, []);
 
   useEffect(() => {
-    const down = (e: KeyboardEvent) => {
-      if (status !== 'playing') return;
-      const k = e.key.toLowerCase();
-      if (['arrowleft', 'arrowright', 'arrowup', 'arrowdown'].includes(k)) {
-        e.preventDefault();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' '].includes(e.key)) {
+        if (statusRef.current === 'playing') e.preventDefault();
       }
-      if (k === 'arrowleft' || k === 'a') stateRef.current.keys.left = true;
-      if (k === 'arrowright' || k === 'd') stateRef.current.keys.right = true;
-      if (k === 'arrowup' || k === 'w') stateRef.current.keys.up = true;
-      if (k === 'arrowdown' || k === 's') stateRef.current.keys.down = true;
+      const k = simRef.current.keys;
+      if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') k.left = true;
+      if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') k.right = true;
+      if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W' || e.key === ' ') k.up = true;
+      if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') k.down = true;
     };
-    const up = (e: KeyboardEvent) => {
-      const k = e.key.toLowerCase();
-      if (k === 'arrowleft' || k === 'a') stateRef.current.keys.left = false;
-      if (k === 'arrowright' || k === 'd') stateRef.current.keys.right = false;
-      if (k === 'arrowup' || k === 'w') stateRef.current.keys.up = false;
-      if (k === 'arrowdown' || k === 's') stateRef.current.keys.down = false;
+    const onKeyUp = (e: KeyboardEvent) => {
+      const k = simRef.current.keys;
+      if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') k.left = false;
+      if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') k.right = false;
+      if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W' || e.key === ' ') k.up = false;
+      if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') k.down = false;
     };
-    window.addEventListener('keydown', down);
-    window.addEventListener('keyup', up);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
     return () => {
-      window.removeEventListener('keydown', down);
-      window.removeEventListener('keyup', up);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
     };
-  }, [status]);
+  }, []);
 
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    const container = mountRef.current;
+    if (!container) return;
 
-    const renderScene = () => {
-      const st = stateRef.current;
+    const bundle = createGameRenderer(container, {
+      fov: 58,
+      fogColor: 0xcbeafe,
+      fogNear: 55,
+      fogFar: 220,
+      exposure: 1.08,
+    });
+    const { renderer, scene, camera, isSoftwareGl, maxAnisotropy } = bundle;
 
-      // Left & right sunlit valley grass + paved highway shoulders
-      const grassGrad = ctx.createLinearGradient(0, 0, canvas.width, 0);
-      grassGrad.addColorStop(0, '#4B7F52');
-      grassGrad.addColorStop(0.2, '#65A30D');
-      grassGrad.addColorStop(0.8, '#65A30D');
-      grassGrad.addColorStop(1, '#4B7F52');
-      ctx.fillStyle = grassGrad;
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    scene.add(createSkyDome('#0369a1', '#bae6fd', '#e0f2fe'));
+    const sun = addOutdoorLighting(scene, isSoftwareGl, {
+      skyColor: 0xbae6fd,
+      groundColor: 0x3f6212,
+      sunIntensity: 2.1,
+      hemiIntensity: 1.05,
+      sunPos: [36, 52, 22],
+      shadowRange: 34,
+    });
 
-      // Paved sidewalks beside road with crisp red/white curb blocks
-      ctx.fillStyle = '#CBD5E1';
-      ctx.fillRect(ROAD_LEFT - 18, 0, 18, canvas.height);
-      ctx.fillRect(ROAD_RIGHT, 0, 22, canvas.height);
-      const curbOffset = st.scroll % 44;
-      for (let y = -44 + curbOffset; y < canvas.height + 44; y += 44) {
-        ctx.fillStyle = '#E11D48';
-        ctx.fillRect(ROAD_LEFT - 5, y, 5, 22);
-        ctx.fillRect(ROAD_RIGHT, y, 5, 22);
-        ctx.fillStyle = '#F8FAFC';
-        ctx.fillRect(ROAD_LEFT - 5, y + 22, 5, 22);
-        ctx.fillRect(ROAD_RIGHT, y + 22, 5, 22);
-      }
+    // Ground meadow + 4-lane highway + sidewalks
+    const grassTex = createGrassTexture(maxAnisotropy, 16, 20, 'meadow');
+    const ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(240, 320),
+      new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.92 })
+    );
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.set(0, -0.04, -75);
+    ground.receiveShadow = true;
+    scene.add(ground);
 
-      // Scrolling city trees & streetlamps on left & right shoulders
-      const propOffset = st.scroll % 110;
-      for (let y = -110 + propOffset; y < canvas.height + 110; y += 110) {
-        // Left tree
-        ctx.fillStyle = 'rgba(0,0,0,0.22)';
-        ctx.beginPath();
-        ctx.arc(58, y + 6, 22, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#16A34A';
-        ctx.beginPath();
-        ctx.arc(54, y, 22, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#4ADE80';
-        ctx.beginPath();
-        ctx.arc(49, y - 5, 11, 0, Math.PI * 2);
-        ctx.fill();
+    const asphaltTex = createAsphaltTexture(maxAnisotropy, 4, 14);
+    const road = new THREE.Mesh(
+      new THREE.PlaneGeometry(18.5, 290),
+      new THREE.MeshStandardMaterial({
+        map: asphaltTex,
+        roughness: 0.78,
+        metalness: 0.06,
+      })
+    );
+    road.rotation.x = -Math.PI / 2;
+    road.position.set(0, 0, -75);
+    road.receiveShadow = true;
+    scene.add(road);
 
-        // Warm streetlamp pole + halo
-        ctx.fillStyle = '#475569';
-        ctx.fillRect(ROAD_LEFT - 14, y - 2, 10, 4);
-        ctx.fillStyle = 'rgba(253, 224, 71, 0.25)';
-        ctx.beginPath();
-        ctx.arc(ROAD_LEFT - 2, y, 16, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Right rooftop / modern kiosk block
-        ctx.fillStyle = 'rgba(0,0,0,0.24)';
-        drawRoundedRect(ctx, ROAD_RIGHT + 46, y - 16, 62, 46, 6);
-        ctx.fill();
-        ctx.fillStyle = '#1E293B';
-        drawRoundedRect(ctx, ROAD_RIGHT + 42, y - 20, 62, 46, 6);
-        ctx.fill();
-        ctx.fillStyle = '#334155';
-        drawRoundedRect(ctx, ROAD_RIGHT + 48, y - 14, 50, 34, 4);
-        ctx.fill();
-      }
-
-      // Smooth asphalt boulevard with subtle wet sheen
-      const roadGrad = ctx.createLinearGradient(ROAD_LEFT, 0, ROAD_RIGHT, 0);
-      roadGrad.addColorStop(0, '#172033');
-      roadGrad.addColorStop(0.5, '#2A3A52');
-      roadGrad.addColorStop(1, '#172033');
-      ctx.fillStyle = roadGrad;
-      ctx.fillRect(ROAD_LEFT, 0, ROAD_RIGHT - ROAD_LEFT, canvas.height);
-
-      // Periodic highway crosswalk markings
-      const crossOffset = st.scroll % 380;
-      for (let y = -380 + crossOffset; y < canvas.height + 40; y += 380) {
-        ctx.fillStyle = 'rgba(248, 250, 252, 0.22)';
-        for (let x = ROAD_LEFT + 18; x < ROAD_RIGHT - 24; x += 26) {
-          ctx.fillRect(x, y, 14, 28);
-        }
-      }
-
-      // Solid amber shoulder markings
-      ctx.fillStyle = '#FFD43B';
-      ctx.fillRect(ROAD_LEFT + 6, 0, 3, canvas.height);
-      ctx.fillRect(ROAD_RIGHT - 9, 0, 3, canvas.height);
-
-      // Center double-yellow divider + dashed lane lines
-      ctx.fillStyle = 'rgba(255, 212, 59, 0.85)';
-      ctx.fillRect(317, 0, 2.5, canvas.height);
-      ctx.fillRect(322, 0, 2.5, canvas.height);
-
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
-      const dashOffset = st.scroll % 52;
-      for (const lx of [224, 416]) {
-        for (let y = -52 + dashOffset; y < canvas.height + 52; y += 52) {
-          ctx.fillRect(lx - 2, y, 4, 26);
-        }
-      }
-
-      // Illuminated Bus Stop Bay + Glass Canopy Shelter
-      const stop = st.stop;
-      ctx.fillStyle = stop.boarded
-        ? 'rgba(74, 222, 128, 0.22)'
-        : 'rgba(255, 212, 59, 0.25)';
-      drawRoundedRect(ctx, ROAD_RIGHT - 78, stop.y, 68, 122, 6);
-      ctx.fill();
-      ctx.strokeStyle = stop.boarded ? '#4ADE80' : '#FFD43B';
-      ctx.lineWidth = 2.5;
-      ctx.setLineDash([8, 6]);
-      drawRoundedRect(ctx, ROAD_RIGHT - 78, stop.y, 68, 122, 6);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      // Bus shelter roof on sidewalk (modern sky-blue transit canopy)
-      ctx.fillStyle = '#0284C7';
-      drawRoundedRect(ctx, ROAD_RIGHT + 6, stop.y + 10, 26, 86, 5);
-      ctx.fill();
-      ctx.fillStyle = '#FACC15';
-      ctx.fillRect(ROAD_RIGHT + 6, stop.y + 10, 5, 86);
-
-      ctx.fillStyle = '#0F172A';
-      drawRoundedRect(ctx, ROAD_RIGHT + 36, stop.y + 14, 78, 24, 6);
-      ctx.fill();
-      ctx.fillStyle = stop.boarded ? '#4ADE80' : '#FFD43B';
-      ctx.font = 'bold 11px sans-serif';
-      ctx.fillText(
-        stop.boarded ? 'ALL ABOARD!' : 'BUS STOP',
-        ROAD_RIGHT + 44,
-        stop.y + 30
-      );
-
-      if (!stop.boarded) {
-        for (let p = 0; p < stop.passengers; p++) {
-          const px = ROAD_RIGHT + 46 + p * 16;
-          const py = stop.y + 58;
-          ctx.fillStyle = '#38BDF8';
-          ctx.beginPath();
-          ctx.arc(px, py + 7, 5.5, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = '#FDE68A';
-          ctx.beginPath();
-          ctx.arc(px, py, 4, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-
-      // Detailed Rounded Traffic Cars
-      for (const car of st.traffic) {
-        const left = car.x - car.w / 2;
-        const top = car.y - car.h / 2;
-
-        // Shadow
-        ctx.fillStyle = 'rgba(0,0,0,0.32)';
-        drawRoundedRect(ctx, left + 3, top + 4, car.w, car.h, 8);
-        ctx.fill();
-
-        // Car body
-        ctx.fillStyle = car.bodyColor;
-        drawRoundedRect(ctx, left, top, car.w, car.h, 8);
-        ctx.fill();
-
-        // Roof & windshields
-        ctx.fillStyle = car.accentColor;
-        drawRoundedRect(ctx, left + 4, top + 14, car.w - 8, car.h - 28, 5);
-        ctx.fill();
-        ctx.fillStyle = '#0F172A';
-        drawRoundedRect(ctx, left + 4, top + 7, car.w - 8, 10, 3);
-        ctx.fill();
-        drawRoundedRect(ctx, left + 5, top + car.h - 14, car.w - 10, 7, 2);
-        ctx.fill();
-
-        // Headlights & Taillights
-        ctx.fillStyle = '#FEF08A';
-        ctx.fillRect(left + 3, top + 1, 6, 3);
-        ctx.fillRect(left + car.w - 9, top + 1, 6, 3);
-        ctx.fillStyle = '#EF4444';
-        ctx.fillRect(left + 3, top + car.h - 3, 6, 3);
-        ctx.fillRect(left + car.w - 9, top + car.h - 3, 6, 3);
-      }
-
-      // Luxury GENIE BAZAR Coach Bus
-      if (st.invulnFrames % 6 < 4) {
-        ctx.save();
-        ctx.translate(st.busX, st.busY);
-        ctx.rotate(st.tilt);
-
-        // Headlight beams
-        const beam = ctx.createLinearGradient(0, -48, 0, -145);
-        beam.addColorStop(0, 'rgba(254, 240, 138, 0.30)');
-        beam.addColorStop(1, 'rgba(254, 240, 138, 0)');
-        ctx.fillStyle = beam;
-        ctx.beginPath();
-        ctx.moveTo(-18, -48);
-        ctx.lineTo(-42, -145);
-        ctx.lineTo(42, -145);
-        ctx.lineTo(18, -48);
-        ctx.closePath();
-        ctx.fill();
-
-        // Drop shadow
-        ctx.fillStyle = 'rgba(0,0,0,0.4)';
-        drawRoundedRect(ctx, -21, -44, 48, 96, 10);
-        ctx.fill();
-
-        // Side mirrors
-        ctx.fillStyle = '#0F172A';
-        ctx.fillRect(-27, -36, 5, 8);
-        ctx.fillRect(22, -36, 5, 8);
-
-        // Coach shell (Classic Royal Blue & Yellow Tour Coach)
-        const coachGrad = ctx.createLinearGradient(-23, 0, 23, 0);
-        coachGrad.addColorStop(0, '#1D4ED8');
-        coachGrad.addColorStop(0.5, '#3B82F6');
-        coachGrad.addColorStop(1, '#1D4ED8');
-        ctx.fillStyle = coachGrad;
-        drawRoundedRect(ctx, -23, -48, 46, 96, 10);
-        ctx.fill();
-
-        ctx.strokeStyle = '#FACC15';
-        ctx.lineWidth = 2;
-        drawRoundedRect(ctx, -23, -48, 46, 96, 10);
-        ctx.stroke();
-
-        // Panoramic front windshield
-        ctx.fillStyle = '#0F172A';
-        drawRoundedRect(ctx, -18, -43, 36, 17, 5);
-        ctx.fill();
-        ctx.fillStyle = 'rgba(186, 230, 253, 0.55)';
-        ctx.beginPath();
-        ctx.moveTo(-14, -40);
-        ctx.lineTo(4, -40);
-        ctx.lineTo(-4, -29);
-        ctx.lineTo(-14, -29);
-        ctx.closePath();
-        ctx.fill();
-
-        // Roof AC units & racing stripe
-        ctx.fillStyle = '#FFD43B';
-        drawRoundedRect(ctx, -5, -20, 10, 56, 3);
-        ctx.fill();
-
-        ctx.fillStyle = '#ECFDF5';
-        drawRoundedRect(ctx, -13, -15, 26, 18, 4);
-        ctx.fill();
-        drawRoundedRect(ctx, -13, 14, 26, 18, 4);
-        ctx.fill();
-
-        // Bright LED Headlights & Brake Taillights
-        ctx.fillStyle = '#FEF08A';
-        ctx.fillRect(-19, -49, 9, 4);
-        ctx.fillRect(10, -49, 9, 4);
-
-        ctx.fillStyle = st.keys.down ? '#FF2E2E' : '#DC2626';
-        ctx.fillRect(-19, 46, 9, 4);
-        ctx.fillRect(10, 46, 9, 4);
-
-        ctx.restore();
-      }
-
-      // Floating boarding popups
-      for (const pop of st.popups) {
-        ctx.fillStyle = `rgba(255, 212, 59, ${Math.min(1, pop.life / 25)})`;
-        ctx.font = 'bold 14px sans-serif';
-        ctx.fillText(pop.text, pop.x, pop.y);
-      }
-    };
-
-    if (status !== 'playing') {
-      renderScene();
-      return;
+    const curbMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.85 });
+    for (const side of [-1, 1]) {
+      const walk = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.24, 290), curbMat);
+      walk.position.set(side * 12, 0.08, -75);
+      walk.receiveShadow = true;
+      scene.add(walk);
     }
 
-    const tick = () => {
-      if (lockedRef.current) return;
-      const st = stateRef.current;
-      const now = Date.now();
-      const dt = Math.min(80, now - st.lastTick);
-      st.lastTick = now;
+    // Player City Bus
+    const bus = buildBusModel();
+    bus.group.position.set(-2.1, 0, 0);
+    scene.add(bus.group);
 
-      st.timeLeftMs = Math.max(0, st.timeLeftMs - dt);
-      setTimeLeft(Math.ceil(st.timeLeftMs / 1000));
-      if (st.timeLeftMs <= 0) {
-        playWinFx(mutedRef.current);
-        setStatus('over');
-        const dur = Math.max(1, Math.round((now - st.startTime) / 1000));
-        onGameEnd(st.score, dur, true);
-        return;
-      }
+    // Roadside skyscrapers, trees & street lamps
+    const buildingPalette = ['#334155', '#475569', '#1e3a5f', '#3f3f46', '#1e293b'];
+    const buildingTextures = buildingPalette.map((hex) =>
+      createBuildingFacadeTexture(maxAnisotropy, hex, '#fde68a')
+    );
+    const buildings: RoadsideProp[] = [];
+    const treesAndLamps: RoadsideProp[] = [];
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.8, roughness: 0.3 });
+    const lampBulbMat = new THREE.MeshBasicMaterial({ color: 0xfef9c3 });
 
-      if (st.invulnFrames > 0) st.invulnFrames -= 1;
+    for (let i = 0; i < 18; i++) {
+      const z = -i * 15 + 30;
+      for (const side of [-1, 1]) {
+        // City building
+        const h = 14 + (i % 4) * 7 + Math.random() * 8;
+        const w = 7 + Math.random() * 5;
+        const d = 8 + Math.random() * 4;
+        const bGroup = new THREE.Group();
+        const tex = buildingTextures[(i + (side > 0 ? 2 : 0)) % buildingTextures.length];
+        const bMesh = new THREE.Mesh(
+          new THREE.BoxGeometry(w, h, d),
+          new THREE.MeshStandardMaterial({ map: tex, roughness: 0.45, metalness: 0.25 })
+        );
+        bMesh.position.y = h / 2;
+        bMesh.castShadow = !isSoftwareGl;
+        bMesh.receiveShadow = true;
+        bGroup.add(bMesh);
+        // Roof parapet
+        const cap = new THREE.Mesh(
+          new THREE.BoxGeometry(w + 0.4, 0.5, d + 0.4),
+          new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.5 })
+        );
+        cap.position.y = h + 0.2;
+        bGroup.add(cap);
+        bGroup.position.set(side * (21 + (i % 2) * 3.5), 0, z);
+        scene.add(bGroup);
+        buildings.push({ mesh: bGroup, z });
 
-      if (st.keys.up) st.speed = Math.min(7.8, st.speed + 0.14);
-      else if (st.keys.down) st.speed = Math.max(1.2, st.speed - 0.18);
-      else st.speed += (3.8 - st.speed) * 0.04;
-
-      setSpeedKmh(Math.round(st.speed * 14));
-
-      let targetTilt = 0;
-      if (st.keys.left) {
-        st.busX -= 4.0;
-        targetTilt = -0.09;
-      }
-      if (st.keys.right) {
-        st.busX += 4.0;
-        targetTilt = 0.09;
-      }
-      st.tilt += (targetTilt - st.tilt) * 0.22;
-      st.busX = Math.max(ROAD_LEFT + 30, Math.min(ROAD_RIGHT - 30, st.busX));
-
-      st.scroll += st.speed;
-      if (Math.floor(st.scroll) % 24 === 0) {
-        st.score += 1;
-        setScore(st.score);
-      }
-
-      // Move Bus Stop
-      st.stop.y += st.speed;
-      if (
-        !st.stop.boarded &&
-        st.busX >= ROAD_RIGHT - 82 &&
-        st.busY >= st.stop.y - 10 &&
-        st.busY <= st.stop.y + 122 &&
-        st.speed <= 4.3
-      ) {
-        st.stop.boarded = true;
-        const pts = st.stop.passengers * 60;
-        st.passengers += st.stop.passengers;
-        st.score += pts;
-        st.timeLeftMs = Math.min(90000, st.timeLeftMs + 6000);
-        st.popups.push({
-          x: st.busX - 24,
-          y: st.busY - 58,
-          text: `+${pts} · +6s`,
-          life: 45,
-        });
-        setPassengers(st.passengers);
-        setScore(st.score);
-        playScoreFx(mutedRef.current);
-      }
-      if (st.stop.y > canvas.height + 70) {
-        st.stop = {
-          y: -250 - Math.random() * 170,
-          boarded: false,
-          passengers: 2 + Math.floor(Math.random() * 4),
-        };
-      }
-
-      for (let i = st.popups.length - 1; i >= 0; i--) {
-        st.popups[i].y -= 1.2;
-        st.popups[i].life -= 1;
-        if (st.popups[i].life <= 0) st.popups.splice(i, 1);
-      }
-
-      // Traffic update
-      for (let i = 0; i < st.traffic.length; i++) {
-        const car = st.traffic[i];
-        car.y += st.speed - car.speed * 0.45;
-        if (car.y > canvas.height + 85) {
-          st.traffic[i] = spawnTraffic(-85 - Math.random() * 180);
-          continue;
+        // Alternating tree & street lamp
+        const prop = new THREE.Group();
+        if (i % 2 === 0) {
+          const t = buildTreeModel('city');
+          t.scale.setScalar(0.95 + Math.random() * 0.28);
+          prop.add(t);
+          prop.position.set(side * 12.6, 0.16, z);
+        } else {
+          const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.13, 6.2, 8), poleMat);
+          pole.position.y = 3.1;
+          prop.add(pole);
+          const arm = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.08, 0.1), poleMat);
+          arm.position.set(-side * 0.85, 6.1, 0);
+          prop.add(arm);
+          const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.14, 0.26), lampBulbMat);
+          bulb.position.set(-side * 1.5, 5.98, 0);
+          prop.add(bulb);
+          prop.position.set(side * 10.6, 0.16, z);
         }
-        if (
-          st.invulnFrames === 0 &&
-          Math.abs(st.busX - car.x) < 21 + car.w / 2 - 4 &&
-          Math.abs(st.busY - car.y) < 44 + car.h / 2 - 6
-        ) {
-          st.health -= 1;
-          st.invulnFrames = 65;
-          setHealth(st.health);
-          playGameOverFx(mutedRef.current);
-          if (st.health <= 0) {
-            setStatus('over');
-            const dur = Math.max(1, Math.round((now - st.startTime) / 1000));
-            onGameEnd(st.score, dur, true);
-            return;
+        scene.add(prop);
+        treesAndLamps.push({ mesh: prop, z });
+      }
+    }
+
+    // Traffic Cars Pool
+    const trafficColors = [0xef4444, 0x2563eb, 0x10b981, 0xeab308, 0x8b5cf6, 0xf8fafc, 0xf97316];
+    const trafficKinds: Array<'sedan' | 'suv' | 'van'> = ['sedan', 'suv', 'van'];
+    const traffic: TrafficSlot[] = [];
+    for (let i = 0; i < 7; i++) {
+      const lane = i % 4;
+      const kind = trafficKinds[i % trafficKinds.length];
+      const mesh = buildTrafficCarModel(trafficColors[i % trafficColors.length], kind);
+      const z = -42 - i * 32;
+      mesh.position.set(LANE_XS[lane], 0, z);
+      scene.add(mesh);
+      traffic.push({
+        mesh,
+        lane,
+        z,
+        speed: lane < 2 ? 12 + (i % 3) * 2.5 : 16 + (i % 3) * 3,
+        length: kind === 'van' ? 4.8 : kind === 'suv' ? 4.35 : 4.05,
+      });
+    }
+
+    // Bus Stop Shelters with waiting passengers (right edge)
+    const stops: StopSlot[] = [];
+    const shelterMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.35, metalness: 0.5 });
+    const beaconMat = new THREE.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.38 });
+    for (let i = 0; i < 2; i++) {
+      const sg = new THREE.Group();
+      const post1 = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.8, 0.16), poleMat);
+      post1.position.set(11.6, 1.4, -1.8);
+      sg.add(post1);
+      const post2 = post1.clone();
+      post2.position.z = 1.8;
+      sg.add(post2);
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.18, 4.4), shelterMat);
+      roof.position.set(10.8, 2.9, 0);
+      sg.add(roof);
+      // Passenger silhouettes
+      for (let p = 0; p < 3; p++) {
+        const person = new THREE.Mesh(
+          new THREE.CapsuleGeometry(0.24, 0.9, 4, 8),
+          new THREE.MeshStandardMaterial({
+            color: p === 0 ? 0xf43f5e : p === 1 ? 0x3b82f6 : 0xfacc15,
+            roughness: 0.7,
+          })
+        );
+        person.position.set(10.4 + p * 0.15, 0.85, -1.1 + p * 1.1);
+        sg.add(person);
+      }
+      // Glowing pickup lane zone on right lane
+      const zone = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 10), beaconMat);
+      zone.rotation.x = -Math.PI / 2;
+      zone.position.set(6.3, 0.03, 0);
+      sg.add(zone);
+
+      const z = -95 - i * 115;
+      sg.position.z = z;
+      scene.add(sg);
+      stops.push({ mesh: sg, z, boarded: false, passengers: 3 + i * 2 });
+    }
+
+    const detachDrag = attach360PointerDrag(renderer.domElement, orbitRef.current, {
+      minPitch: 0.09,
+      maxPitch: 1.18,
+      minDistance: 7.5,
+      maxDistance: 24,
+    });
+
+    const ro = new ResizeObserver(() => bundle.resize());
+    ro.observe(container);
+
+    // Pre-allocated vectors for zero-GC frame loop
+    const camPos = new THREE.Vector3();
+    const lookTarget = new THREE.Vector3();
+    let hudTimer = 0;
+
+    const resetWorld = () => {
+      traffic.forEach((t, i) => {
+        t.lane = (i * 3) % 4;
+        t.z = -48 - i * 32;
+        t.mesh.position.set(LANE_XS[t.lane], 0, t.z);
+      });
+      stops.forEach((st, i) => {
+        st.z = -95 - i * 120;
+        st.boarded = false;
+        st.mesh.position.z = st.z;
+        st.mesh.visible = true;
+      });
+    };
+
+    const loop = createFrameLoop(renderer, isSoftwareGl, (dt, elapsed) => {
+      const s = simRef.current;
+      const orb = orbitRef.current;
+      const st = statusRef.current;
+
+      if (s.resetSignal) {
+        s.resetSignal = false;
+        resetWorld();
+      }
+
+      const active = st === 'playing';
+      const cruising = st === 'idle';
+      const worldSpeed = active ? s.speed : cruising ? 18 : 2;
+
+      if (active) {
+        // Throttle & steering
+        const targetSpd = s.keys.up ? 40 : s.keys.down ? 12 : 26;
+        s.speed = THREE.MathUtils.lerp(s.speed, targetSpd, dt * 3.5);
+
+        const steerDir = (s.keys.right ? 1 : 0) - (s.keys.left ? 1 : 0);
+        s.targetX = THREE.MathUtils.clamp(s.targetX + steerDir * 11.5 * dt, -7.2, 7.2);
+        const prevX = s.busX;
+        s.busX = THREE.MathUtils.lerp(s.busX, s.targetX, dt * 8.5);
+        s.busTilt = THREE.MathUtils.lerp(s.busTilt, -(s.busX - prevX) * 1.4, dt * 10);
+
+        s.distance += s.speed * dt;
+        s.score += s.speed * dt * 0.45;
+        if (s.invuln > 0) s.invuln = Math.max(0, s.invuln - dt);
+        if (s.toastTimer > 0) {
+          s.toastTimer -= dt;
+          if (s.toastTimer <= 0) s.toast = '';
+        }
+
+        // Complete route check
+        if (s.distance >= ROUTE_DISTANCE) {
+          const finalScore = Math.round(s.score + s.passengers * 35);
+          s.score = finalScore;
+          playWinFx(mutedRef.current);
+          setStatus('won');
+          setHud({
+            score: finalScore,
+            speedKmh: 0,
+            passengers: s.passengers,
+            progressPct: 100,
+            hp: s.hp,
+            toast: 'Route Completed! Great driving!',
+          });
+          onGameEndRef.current(
+            finalScore,
+            Math.max(1, Math.round((Date.now() - s.startTime) / 1000)),
+            true
+          );
+          return;
+        }
+      } else if (cruising) {
+        s.busX = THREE.MathUtils.lerp(s.busX, Math.sin(elapsed * 0.4) * 2.2, dt * 2);
+        s.busTilt = Math.cos(elapsed * 0.4) * 0.03;
+      }
+
+      // Scroll asphalt & meadow UVs seamlessly
+      asphaltTex.offset.y -= worldSpeed * dt * 0.048;
+      grassTex.offset.y -= worldSpeed * dt * 0.062;
+
+      // Animate player bus & wheels
+      bus.group.position.x = s.busX;
+      bus.group.rotation.z = s.busTilt;
+      bus.group.rotation.y = s.busTilt * 0.5;
+      bus.group.position.y = active ? Math.sin(elapsed * 18) * 0.015 : 0;
+      for (const w of bus.wheels) {
+        w.rotation.x -= worldSpeed * dt * 1.1;
+      }
+      bus.group.visible = s.invuln <= 0 || Math.floor(elapsed * 16) % 2 === 0;
+
+      // Move roadside buildings & trees
+      for (const b of buildings) {
+        b.z += worldSpeed * dt;
+        if (b.z > 42) b.z -= 270;
+        b.mesh.position.z = b.z;
+      }
+      for (const t of treesAndLamps) {
+        t.z += worldSpeed * dt;
+        if (t.z > 36) t.z -= 270;
+        t.mesh.position.z = t.z;
+      }
+
+      // Update traffic cars & collisions
+      for (const car of traffic) {
+        car.z += (worldSpeed - car.speed * 0.55) * dt;
+        if (car.z > 28) {
+          car.z = -195 - Math.random() * 45;
+          car.lane = Math.floor(Math.random() * 4);
+          car.mesh.position.x = LANE_XS[car.lane];
+        }
+        car.mesh.position.z = car.z;
+
+        if (active && s.invuln <= 0) {
+          const dx = Math.abs(car.mesh.position.x - s.busX);
+          const dz = Math.abs(car.z - 0);
+          if (dx < 1.85 && dz < car.length * 0.5 + 2.85) {
+            s.hp -= 1;
+            s.invuln = 1.8;
+            s.speed = Math.max(12, s.speed * 0.55);
+            s.toast = s.hp > 0 ? 'Traffic bump! Watch the lanes!' : 'Bus damaged!';
+            s.toastTimer = 2.0;
+            playGameOverFx(mutedRef.current);
+            if (s.hp <= 0) {
+              const finalScore = Math.round(s.score);
+              setStatus('crashed');
+              setHud({
+                score: finalScore,
+                speedKmh: 0,
+                passengers: s.passengers,
+                progressPct: Math.min(100, Math.round((s.distance / ROUTE_DISTANCE) * 100)),
+                hp: 0,
+                toast: 'Crash! Tap Restart to drive again.',
+              });
+              onGameEndRef.current(
+                finalScore,
+                Math.max(1, Math.round((Date.now() - s.startTime) / 1000)),
+                false
+              );
+              return;
+            }
           }
         }
       }
 
-      renderScene();
-      rafRef.current = requestAnimationFrame(tick);
-    };
+      // Update bus stops & boarding
+      for (const stop of stops) {
+        stop.z += worldSpeed * dt;
+        if (stop.z > 35) {
+          stop.z = -210 - Math.random() * 30;
+          stop.boarded = false;
+          stop.passengers = 2 + Math.floor(Math.random() * 4);
+        }
+        stop.mesh.position.z = stop.z;
 
-    rafRef.current = requestAnimationFrame(tick);
-    return stopLoop;
-  }, [status, onGameEnd, stopLoop]);
+        if (active && !stop.boarded && Math.abs(stop.z) < 6.5 && s.busX > 4.2) {
+          stop.boarded = true;
+          s.passengers += stop.passengers;
+          s.score += stop.passengers * 55;
+          s.toast = `+${stop.passengers} Passengers Boarded! (+${stop.passengers * 55})`;
+          s.toastTimer = 2.0;
+          playScoreFx(mutedRef.current);
+        }
+      }
+
+      // Keep sun shadow centered near bus
+      sun.position.set(s.busX + 36, 52, 22);
+      sun.target.position.set(s.busX, 0, -14);
+      sun.target.updateMatrixWorld();
+
+      // 360° Camera modes
+      const mode = cameraModeRef.current;
+      if (cruising && !orb.dragging && performance.now() - orb.lastDragTime > 1200) {
+        orb.targetYaw += dt * 0.28;
+        orb.targetPitch = 0.24;
+        orb.targetDistance = 12.2;
+      } else if (mode === 'chase' && !orb.dragging && performance.now() - orb.lastDragTime > 1800) {
+        orb.targetYaw = THREE.MathUtils.lerp(orb.targetYaw, 0, dt * 1.4);
+        orb.targetPitch = THREE.MathUtils.lerp(orb.targetPitch, 0.26, dt * 1.4);
+        orb.targetDistance = THREE.MathUtils.lerp(orb.targetDistance, 13.5, dt * 1.4);
+      }
+
+      orb.yaw = THREE.MathUtils.lerp(orb.yaw, orb.targetYaw, dt * 6);
+      orb.pitch = THREE.MathUtils.lerp(orb.pitch, orb.targetPitch, dt * 6);
+      orb.distance = THREE.MathUtils.lerp(orb.distance, orb.targetDistance, dt * 6);
+
+      if (mode === 'cockpit' && active) {
+        camPos.set(s.busX - 0.45, 2.55, -2.55);
+        lookTarget.set(
+          s.busX - 0.45 + Math.sin(orb.yaw) * 20,
+          2.1 + Math.sin(orb.pitch - 0.26) * 10,
+          -28
+        );
+      } else if (mode === 'overhead' && active) {
+        camPos.set(s.busX + Math.sin(orb.yaw) * 10, 26, 12 + Math.cos(orb.yaw) * 10);
+        lookTarget.set(s.busX, 0.5, -10);
+      } else {
+        const horiz = Math.cos(orb.pitch) * orb.distance;
+        const vert = Math.sin(orb.pitch) * orb.distance;
+        camPos.set(
+          s.busX + Math.sin(orb.yaw) * horiz,
+          Math.max(1.8, 2.0 + vert),
+          Math.cos(orb.yaw) * horiz
+        );
+        lookTarget.set(s.busX, 1.5, -2.5);
+      }
+
+      camera.position.copy(camPos);
+      camera.lookAt(lookTarget);
+
+      renderer.render(scene, camera);
+
+      hudTimer += dt;
+      if (hudTimer >= 0.12 && active) {
+        hudTimer = 0;
+        setHud({
+          score: Math.round(s.score),
+          speedKmh: Math.round(s.speed * 2.4),
+          passengers: s.passengers,
+          progressPct: Math.min(100, Math.round((s.distance / ROUTE_DISTANCE) * 100)),
+          hp: s.hp,
+          toast: s.toast,
+        });
+      }
+    });
+
+    return () => {
+      loop.stop();
+      detachDrag();
+      ro.disconnect();
+      bundle.dispose();
+    };
+  }, []);
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2 text-sm font-mono-num">
-          <span className="px-3 py-1 rounded-lg bg-blue-500/20 text-blue-100 border border-blue-400/35 font-bold">
-            Score: {score}
-          </span>
-          <span className="px-3 py-1 rounded-lg bg-sky-500/20 text-sky-100 border border-sky-400/35 font-semibold">
-            Passengers: {passengers}
-          </span>
-          <span className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-slate-700/80 text-slate-100 border border-slate-500/40 font-semibold">
-            <Gauge className="w-3.5 h-3.5 text-amber-400" />
-            {speedKmh} km/h
-          </span>
-          <span className="px-3 py-1 rounded-lg bg-rose-500/20 text-rose-200 border border-rose-400/35 font-semibold">
-            Armor: {'♥'.repeat(Math.max(0, health))}
-          </span>
-          <span className="px-3 py-1 rounded-lg bg-amber-500/25 text-amber-100 border border-amber-400/35 font-semibold">
-            Time: {timeLeft}s
-          </span>
-          <span className="px-3 py-1 rounded-lg bg-slate-900 text-amber-300 border border-amber-400/30 font-semibold">
-            Best: {Math.max(bestScore, score)}
+    <div className="relative w-full h-[64vh] min-h-[420px] max-h-[680px] rounded-2xl overflow-hidden bg-slate-900 border border-white/15 shadow-2xl select-none">
+      <div ref={mountRef} className="w-full h-full" />
+
+      {/* Top Live 3D HUD (solid rgba — no backdrop-filter over WebGL) */}
+      <div className="pointer-events-none absolute top-3 inset-x-3 z-20 flex flex-wrap items-center justify-between gap-2 text-white">
+        <div
+          className="flex items-center gap-3 rounded-xl border border-white/20 px-3 py-1.5 text-xs font-bold"
+          style={{ backgroundColor: 'rgba(15,23,42,0.85)' }}
+        >
+          <span>Score <strong className="font-mono-num text-amber-300">{hud.score}</strong></span>
+          <span className="text-white/30">|</span>
+          <span><strong className="font-mono-num text-sky-300">{hud.speedKmh}</strong> km/h</span>
+          <span className="text-white/30">|</span>
+          <span className="inline-flex items-center gap-1">
+            <Users className="w-3.5 h-3.5 text-emerald-300" />
+            <strong className="font-mono-num">{hud.passengers}</strong>
           </span>
         </div>
 
-        <button
-          type="button"
-          onClick={startGame}
-          disabled={locked}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-500 disabled:opacity-50 cursor-pointer"
+        <div
+          className="flex items-center gap-2 rounded-xl border border-white/20 px-3 py-1.5 text-xs font-bold"
+          style={{ backgroundColor: 'rgba(15,23,42,0.85)' }}
         >
-          <RotateCcw className="w-3.5 h-3.5" />
-          <span>{status === 'playing' ? 'Restart Route' : 'Start Coach'}</span>
-        </button>
+          <span className="text-amber-300 font-mono-num">Best {bestScore}</span>
+          <span className="text-white/30">|</span>
+          <span className="text-rose-300">{'♥'.repeat(Math.max(0, hud.hp))}</span>
+        </div>
       </div>
 
-      <div className="relative flex justify-center">
-        <canvas
-          ref={canvasRef}
-          width={640}
-          height={420}
-          className="w-full max-w-[640px] aspect-[16/10] rounded-xl border-2 border-slate-500/45 shadow-lg bg-[#334155]"
-        />
-
-        {status !== 'playing' && !locked ? (
-          <div className="absolute inset-0 flex items-center justify-center bg-slate-950/76 backdrop-blur-sm rounded-xl p-4">
-            <div className="max-w-sm w-full rounded-2xl border border-amber-400/35 bg-slate-900/92 p-5 sm:p-6 text-center text-white shadow-2xl gb-game-pop">
-              <span className="inline-block px-2.5 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/35 text-[10px] font-bold uppercase tracking-widest text-amber-300 mb-2">
-                {status === 'over' ? 'Shift Finished' : 'Highway Coach Sim'}
-              </span>
-              <p className="font-display text-2xl font-bold text-amber-300 mb-1.5">
-                {status === 'over' ? 'Route Complete!' : 'Real Bus Driving'}
-              </p>
-              <p className="text-xs sm:text-sm text-slate-200/90 mb-5 leading-relaxed">
-                {status === 'over'
-                  ? `Score: ${score.toLocaleString()} · Passengers: ${passengers} · Best: ${Math.max(bestScore, score).toLocaleString()}`
-                  : 'Drive your royal blue & yellow tour coach down the sunlit highway, weave through traffic, and board passengers at right-curb BUS STOP shelters!'}
-              </p>
-              <button
-                type="button"
-                onClick={startGame}
-                className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950 font-bold text-sm hover:brightness-110 active:scale-95 transition-all cursor-pointer shadow-lg"
-              >
-                {status === 'over' ? 'Drive Route Again' : 'Start Driving'}
-              </button>
-            </div>
+      {/* Progress Bar */}
+      {status === 'playing' ? (
+        <div className="pointer-events-none absolute top-14 inset-x-4 z-20">
+          <div className="h-1.5 rounded-full bg-black/40 overflow-hidden max-w-xs mx-auto border border-white/15">
+            <div
+              className="h-full bg-amber-400 transition-all duration-150"
+              style={{ width: `${hud.progressPct}%` }}
+            />
           </div>
-        ) : null}
-      </div>
+          {hud.toast ? (
+            <div
+              className="mt-2 mx-auto w-fit px-3 py-1 rounded-lg text-[11px] font-bold text-amber-200 border border-amber-400/35"
+              style={{ backgroundColor: 'rgba(15,23,42,0.86)' }}
+            >
+              {hud.toast}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
-      {/* Touch Controls */}
-      <div className="flex flex-wrap items-center justify-center gap-2 select-none">
-        <button
-          type="button"
-          onPointerDown={() => (stateRef.current.keys.left = true)}
-          onPointerUp={() => (stateRef.current.keys.left = false)}
-          onPointerLeave={() => (stateRef.current.keys.left = false)}
-          className="px-4 py-2.5 rounded-lg bg-slate-700 text-white font-semibold text-xs inline-flex items-center gap-1 active:bg-blue-500 cursor-pointer"
+      {/* Bottom 360° Camera Dock */}
+      <Camera3DDock
+        mode={cameraMode}
+        onModeChange={(m) => {
+          playMoveFx(muted);
+          setCameraMode(m);
+        }}
+        onReset360={resetCamera360}
+        accent="#facc15"
+        accentText="#0f172a"
+      />
+
+      {/* Start Overlay */}
+      {status === 'idle' ? (
+        <div className="absolute inset-x-0 bottom-16 z-20 flex flex-col items-center px-4 text-center">
+          <div
+            className="rounded-2xl border border-white/25 px-5 py-4 text-white max-w-sm shadow-2xl"
+            style={{ backgroundColor: 'rgba(15,23,42,0.88)' }}
+          >
+            <span className="inline-block text-[10px] font-extrabold uppercase tracking-widest text-amber-300 mb-1">
+              Real 3D · 360° Camera
+            </span>
+            <h3 className="font-display text-lg font-bold">Real Bus Driving 3D</h3>
+            <p className="text-xs text-white/75 mt-1">
+              Drag screen to spin 360°. Use Arrow/WASD or Touch buttons to drive &amp; stop on the green lane.
+            </p>
+            <button
+              type="button"
+              onClick={startGame}
+              className="mt-3 w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-xl bg-amber-400 text-slate-950 font-extrabold text-sm hover:bg-amber-300 transition-colors cursor-pointer"
+            >
+              <Play className="w-4 h-4 fill-current" />
+              <span>Start 3D Drive</span>
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Win / Crash Overlay */}
+      {status === 'won' || status === 'crashed' ? (
+        <div
+          className="absolute inset-0 z-30 flex items-center justify-center p-4"
+          style={{ backgroundColor: 'rgba(2,6,23,0.72)' }}
         >
-          <ArrowLeft className="w-4 h-4" /> Steer Left
-        </button>
-        <button
-          type="button"
-          onPointerDown={() => (stateRef.current.keys.up = true)}
-          onPointerUp={() => (stateRef.current.keys.up = false)}
-          onPointerLeave={() => (stateRef.current.keys.up = false)}
-          className="px-4 py-2.5 rounded-lg bg-blue-600 text-white font-semibold text-xs active:bg-blue-400 cursor-pointer"
-        >
-          Gas +
-        </button>
-        <button
-          type="button"
-          onPointerDown={() => (stateRef.current.keys.down = true)}
-          onPointerUp={() => (stateRef.current.keys.down = false)}
-          onPointerLeave={() => (stateRef.current.keys.down = false)}
-          className="px-4 py-2.5 rounded-lg bg-rose-600 text-white font-semibold text-xs active:bg-rose-400 cursor-pointer"
-        >
-          Brake (Stop)
-        </button>
-        <button
-          type="button"
-          onPointerDown={() => (stateRef.current.keys.right = true)}
-          onPointerUp={() => (stateRef.current.keys.right = false)}
-          onPointerLeave={() => (stateRef.current.keys.right = false)}
-          className="px-4 py-2.5 rounded-lg bg-slate-700 text-white font-semibold text-xs inline-flex items-center gap-1 active:bg-blue-500 cursor-pointer"
-        >
-          Steer Right <ArrowRight className="w-4 h-4" />
-        </button>
-      </div>
+          <div
+            className="rounded-2xl border border-white/25 p-6 text-center text-white max-w-xs w-full shadow-2xl"
+            style={{ backgroundColor: 'rgba(15,23,42,0.95)' }}
+          >
+            <h3
+              className={`font-display text-2xl font-bold ${
+                status === 'won' ? 'text-emerald-400' : 'text-rose-400'
+              }`}
+            >
+              {status === 'won' ? 'Route Complete!' : 'Bus Crashed'}
+            </h3>
+            <p className="text-xs text-white/75 mt-1">
+              Score: <strong className="text-amber-300 font-mono-num">{hud.score}</strong> · Passengers:{' '}
+              <strong className="text-sky-300 font-mono-num">{hud.passengers}</strong>
+            </p>
+            <button
+              type="button"
+              onClick={startGame}
+              className="mt-4 w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-xl bg-amber-400 text-slate-950 font-extrabold text-sm hover:bg-amber-300 transition-colors cursor-pointer"
+            >
+              <RotateCcw className="w-4 h-4" />
+              <span>Drive Again</span>
+            </button>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

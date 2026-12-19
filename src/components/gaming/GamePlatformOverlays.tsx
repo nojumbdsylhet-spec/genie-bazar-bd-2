@@ -174,7 +174,7 @@ export function GamePauseOverlay({
       role="dialog"
       aria-modal="true"
       aria-label={`${game.name} paused`}
-      className="absolute inset-0 z-40 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-md gb-game-fade-in overflow-y-auto"
+      className="absolute inset-0 z-40 flex items-center justify-center p-4 bg-slate-950/88 gb-game-fade-in overflow-y-auto"
     >
       <div
         className="w-full max-w-sm rounded-3xl border border-white/20 p-5 sm:p-6 text-white shadow-2xl gb-game-pop"
