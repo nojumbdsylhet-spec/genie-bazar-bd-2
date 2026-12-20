@@ -11,7 +11,10 @@ import { ProductDetailsView } from './components/ProductDetailsView.tsx';
 import { ProductGrid } from './components/ProductGrid.tsx';
 import { PromoBanner } from './components/PromoBanner.tsx';
 import { PromoVideoSection } from './components/PromoVideoSection.tsx';
+import { AppUpdateBanner } from './components/AppUpdateBanner.tsx';
+import { DownloadAppView } from './components/DownloadAppView.tsx';
 import { NewsletterSubscribeSection } from './components/NewsletterSubscribeSection.tsx';
+import { OfflineBanner } from './components/OfflineBanner.tsx';
 import { TrackOrderView } from './components/TrackOrderView.tsx';
 import { UnsubscribeView } from './components/UnsubscribeView.tsx';
 import { AdminAuthView } from './components/admin/AdminAuthView.tsx';
@@ -84,6 +87,7 @@ export default function App() {
       v === 'weather' ||
       v === 'puzzle' ||
       v === 'news' ||
+      v === 'download' ||
       v === 'track' ||
       v === 'checkout' ||
       v === 'account' ||
@@ -856,6 +860,12 @@ export default function App() {
             onBackToStore={() => handleNavigate('home', 'featured-products')}
           />
         ) : null}
+
+        {activeView === 'download' ? (
+          <DownloadAppView
+            onBackToStore={() => handleNavigate('home', 'featured-products')}
+          />
+        ) : null}
       </div>
 
       {/* 8. Footer */}
@@ -879,6 +889,11 @@ export default function App() {
           handleNavigate('checkout');
         }}
       />
+
+      <AppUpdateBanner
+        onOpenDownloadPage={() => handleNavigate('download')}
+      />
+      <OfflineBanner />
     </div>
   );
 }

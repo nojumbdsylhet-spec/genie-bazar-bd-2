@@ -658,9 +658,20 @@ initSchema(db);
 function getDb() {
   return db;
 }
+var DEFAULT_BRAND_LOGO = "/brand/genie-bazar-logo.png";
+var LEGACY_BROKEN_LOGO_PATHS = /* @__PURE__ */ new Set([
+  "/api/media/5cf07749-9a4c-4b32-9401-a751e513434e.png"
+]);
+function normalizeSiteLogo(raw) {
+  const trimmed = typeof raw === "string" ? raw.trim() : "";
+  if (!trimmed || LEGACY_BROKEN_LOGO_PATHS.has(trimmed)) {
+    return DEFAULT_BRAND_LOGO;
+  }
+  return trimmed;
+}
 var DEFAULT_SETTINGS = {
   site_name: "GENIE BAZAR",
-  site_logo: "",
+  site_logo: DEFAULT_BRAND_LOGO,
   announcement_enabled: "true",
   announcement_text: "\u09AC\u09C7\u09B6\u09BF \u0985\u09B0\u09CD\u09A1\u09BE\u09B0 \u0995\u09B0\u09B2\u09C7 \u09B8\u09BE\u09B0\u09BE \u09AC\u09BE\u0982\u09B2\u09BE\u09A6\u09C7\u09B6\u09C7 \u09AB\u09CD\u09B0\u09BF \u09A1\u09C7\u09B2\u09BF\u09AD\u09BE\u09B0\u09BF\u0964",
   whatsapp_number: process.env.WHATSAPP_NUMBER?.trim() || "",
@@ -673,7 +684,8 @@ var DEFAULT_SETTINGS = {
   currency_symbol: "\u09F3",
   delivery_fee: "80",
   free_delivery_threshold: "2500",
-  gaming_zone_locked: "false"
+  gaming_zone_locked: "false",
+  github_releases_repo: process.env.GITHUB_RELEASES_REPO?.trim() || ""
 };
 function seedDefaults(database = db) {
   const upsertSetting = database.prepare(
@@ -890,7 +902,7 @@ function getPublicSettings() {
   const m = getRawSettingsMap();
   return {
     site_name: m.site_name || "GENIE BAZAR",
-    site_logo: m.site_logo || "",
+    site_logo: normalizeSiteLogo(m.site_logo),
     announcement_enabled: m.announcement_enabled !== "false",
     announcement_text: m.announcement_text || "",
     contact_email: m.contact_email || "",
@@ -909,7 +921,8 @@ function getAdminSettings() {
   const m = getRawSettingsMap();
   return {
     ...getPublicSettings(),
-    whatsapp_number: m.whatsapp_number || ""
+    whatsapp_number: m.whatsapp_number || "",
+    github_releases_repo: m.github_releases_repo !== void 0 ? m.github_releases_repo : process.env.GITHUB_RELEASES_REPO?.trim() || ""
   };
 }
 function getWhatsAppNumber() {
@@ -932,7 +945,8 @@ function updateSettings(updates) {
     "currency_symbol",
     "delivery_fee",
     "free_delivery_threshold",
-    "gaming_zone_locked"
+    "gaming_zone_locked",
+    "github_releases_repo"
   ];
   const stmt = db.prepare(
     "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
@@ -1792,9 +1806,20 @@ async function isSupabaseSchemaReady(force = false) {
 
 // server/supabaseStore.ts
 import crypto3 from "crypto";
+var DEFAULT_BRAND_LOGO2 = "/brand/genie-bazar-logo.png";
+var LEGACY_BROKEN_LOGO_PATHS2 = /* @__PURE__ */ new Set([
+  "/api/media/5cf07749-9a4c-4b32-9401-a751e513434e.png"
+]);
+function normalizeSiteLogo2(raw) {
+  const trimmed = typeof raw === "string" ? raw.trim() : "";
+  if (!trimmed || LEGACY_BROKEN_LOGO_PATHS2.has(trimmed)) {
+    return DEFAULT_BRAND_LOGO2;
+  }
+  return trimmed;
+}
 var DEFAULT_SETTINGS2 = {
   site_name: "GENIE BAZAR",
-  site_logo: "",
+  site_logo: DEFAULT_BRAND_LOGO2,
   announcement_enabled: "true",
   announcement_text: "\u09AC\u09C7\u09B6\u09BF \u0985\u09B0\u09CD\u09A1\u09BE\u09B0 \u0995\u09B0\u09B2\u09C7 \u09B8\u09BE\u09B0\u09BE \u09AC\u09BE\u0982\u09B2\u09BE\u09A6\u09C7\u09B6\u09C7 \u09AB\u09CD\u09B0\u09BF \u09A1\u09C7\u09B2\u09BF\u09AD\u09BE\u09B0\u09BF\u0964",
   whatsapp_number: process.env.WHATSAPP_NUMBER?.trim() || "",
@@ -1807,7 +1832,8 @@ var DEFAULT_SETTINGS2 = {
   currency_symbol: "\u09F3",
   delivery_fee: "80",
   free_delivery_threshold: "2500",
-  gaming_zone_locked: "false"
+  gaming_zone_locked: "false",
+  github_releases_repo: process.env.GITHUB_RELEASES_REPO?.trim() || ""
 };
 function throwSupabaseError(context, err) {
   const rawMsg = err && typeof err === "object" && "message" in err ? String(err.message) : "Database operation failed.";
@@ -1919,7 +1945,7 @@ async function getPublicSettings2() {
   const m = await getRawSettingsMap2(false);
   return {
     site_name: m.site_name || "GENIE BAZAR",
-    site_logo: m.site_logo || "",
+    site_logo: normalizeSiteLogo2(m.site_logo),
     announcement_enabled: m.announcement_enabled !== "false",
     announcement_text: m.announcement_text || "",
     contact_email: m.contact_email || "",
@@ -1938,7 +1964,7 @@ async function getAdminSettings2() {
   const m = await getRawSettingsMap2(true);
   return {
     site_name: m.site_name || "GENIE BAZAR",
-    site_logo: m.site_logo || "",
+    site_logo: normalizeSiteLogo2(m.site_logo),
     announcement_enabled: m.announcement_enabled !== "false",
     announcement_text: m.announcement_text || "",
     contact_email: m.contact_email || "",
@@ -1951,7 +1977,8 @@ async function getAdminSettings2() {
     delivery_fee: Number(m.delivery_fee) || 0,
     free_delivery_threshold: Number(m.free_delivery_threshold) || 0,
     gaming_zone_locked: m.gaming_zone_locked === "true",
-    whatsapp_number: m.whatsapp_number || ""
+    whatsapp_number: m.whatsapp_number || "",
+    github_releases_repo: m.github_releases_repo !== void 0 ? m.github_releases_repo : process.env.GITHUB_RELEASES_REPO?.trim() || ""
   };
 }
 async function getWhatsAppNumber2() {
@@ -1976,7 +2003,8 @@ async function updateSettings2(updates) {
     "currency_symbol",
     "delivery_fee",
     "free_delivery_threshold",
-    "gaming_zone_locked"
+    "gaming_zone_locked",
+    "github_releases_repo"
   ];
   const rows = [];
   const now = (/* @__PURE__ */ new Date()).toISOString();
@@ -6835,6 +6863,339 @@ async function getAdminRegisteredCustomerOrders(customerId) {
   return { customer, orders };
 }
 
+// server/githubReleases.ts
+import { Readable } from "node:stream";
+var APP_NAME = "GENIE BAZAR";
+var ANDROID_PACKAGE_ID = "com.geniebazar.app";
+var REPO_PATTERN = /^[a-zA-Z0-9._-]{1,100}\/[a-zA-Z0-9._-]{1,100}$/;
+var CACHE_TTL_MS = 60 * 1e3;
+var cachedRelease = null;
+function normalizeGitHubRepo(raw) {
+  if (typeof raw !== "string") return "";
+  let trimmed = raw.trim();
+  if (!trimmed) return "";
+  if (trimmed.startsWith("https://github.com/")) {
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.hostname.toLowerCase() === "github.com") {
+        const parts = parsed.pathname.replace(/^\/+|\/+$/g, "").split("/").filter(Boolean);
+        if (parts.length >= 2) {
+          trimmed = `${parts[0]}/${parts[1].replace(/\.git$/i, "")}`;
+        }
+      }
+    } catch {
+      return "";
+    }
+  }
+  trimmed = trimmed.replace(/^\/+|\/+$/g, "").replace(/\.git$/i, "");
+  return REPO_PATTERN.test(trimmed) ? trimmed : "";
+}
+function isValidGitHubRepo(raw) {
+  if (!raw || !raw.trim()) return true;
+  return Boolean(normalizeGitHubRepo(raw));
+}
+function isAllowedGitHubDownloadHost(hostname) {
+  const lower = hostname.toLowerCase();
+  return lower === "github.com" || lower === "api.github.com" || lower === "objects.githubusercontent.com" || lower === "release-assets.githubusercontent.com" || lower === "github-releases.githubusercontent.com" || lower.endsWith(".githubusercontent.com");
+}
+function sanitizeApkFilename(rawName) {
+  const base = rawName.replace(/[\r\n"\\/:*?<>|]+/g, "_").replace(/\s+/g, "-").trim();
+  if (!base) return "genie-bazar.apk";
+  return base.toLowerCase().endsWith(".apk") ? base : `${base}.apk`;
+}
+function extractSha256(asset, releaseNotes) {
+  const digest = typeof asset.digest === "string" ? asset.digest.trim() : "";
+  if (digest.toLowerCase().startsWith("sha256:")) {
+    const hash = digest.slice(7).trim();
+    if (/^[a-fA-F0-9]{64}$/.test(hash)) return hash.toLowerCase();
+  }
+  const match = releaseNotes.match(/sha-?256[:\s`]+([a-fA-F0-9]{64})/i);
+  return match ? match[1].toLowerCase() : null;
+}
+function getGitHubHeaders(accept) {
+  const headers = {
+    Accept: accept,
+    "User-Agent": "GENIE-BAZAR-App-Release-Server/1.0"
+  };
+  const token = process.env.GITHUB_TOKEN?.trim();
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  return headers;
+}
+function pickApkAsset(assets) {
+  if (!Array.isArray(assets)) return null;
+  const apkAssets = assets.filter((item) => {
+    if (!item || typeof item !== "object") return false;
+    const name = typeof item.name === "string" ? item.name : "";
+    const state = typeof item.state === "string" ? item.state : "uploaded";
+    return name.toLowerCase().endsWith(".apk") && state === "uploaded";
+  });
+  if (apkAssets.length === 0) return null;
+  const preferred = apkAssets.find((a) => /release/i.test(String(a.name || ""))) || apkAssets[0];
+  return preferred;
+}
+function stripLeadingVersionV(tag) {
+  return tag.trim().replace(/^v(?=\d)/i, "");
+}
+async function fetchReleaseInternal(configuredRepo, forceRefresh = false) {
+  const repo = normalizeGitHubRepo(configuredRepo || process.env.GITHUB_RELEASES_REPO || "");
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  if (!repo) {
+    return {
+      publicMeta: {
+        available: false,
+        configured: false,
+        repo: "",
+        appName: APP_NAME,
+        packageId: ANDROID_PACKAGE_ID,
+        version: null,
+        tagName: null,
+        releaseTitle: null,
+        releaseNotes: null,
+        publishedAt: null,
+        apkName: null,
+        fileSizeBytes: null,
+        sha256: null,
+        reason: "Official Android APK release repository is not connected yet. Download will activate automatically once the real APK is published on GitHub Releases.",
+        checkedAt: nowIso
+      },
+      asset: null
+    };
+  }
+  if (!forceRefresh && cachedRelease && cachedRelease.cacheKey === repo && cachedRelease.expiresAt > Date.now()) {
+    return { publicMeta: cachedRelease.publicMeta, asset: cachedRelease.asset };
+  }
+  const [owner, name] = repo.split("/");
+  const apiUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/releases/latest`;
+  try {
+    const res = await fetch(apiUrl, {
+      headers: getGitHubHeaders("application/vnd.github+json"),
+      signal: AbortSignal.timeout(1e4)
+    });
+    if (res.status === 404) {
+      const publicMeta2 = {
+        available: false,
+        configured: true,
+        repo,
+        appName: APP_NAME,
+        packageId: ANDROID_PACKAGE_ID,
+        version: null,
+        tagName: null,
+        releaseTitle: null,
+        releaseNotes: null,
+        publishedAt: null,
+        apkName: null,
+        fileSizeBytes: null,
+        sha256: null,
+        reason: "No official APK release has been published yet. Please check back soon once the signed release APK is uploaded.",
+        checkedAt: nowIso
+      };
+      cachedRelease = {
+        cacheKey: repo,
+        expiresAt: Date.now() + 3e4,
+        publicMeta: publicMeta2,
+        asset: null
+      };
+      return { publicMeta: publicMeta2, asset: null };
+    }
+    if (!res.ok) {
+      const publicMeta2 = {
+        available: false,
+        configured: true,
+        repo,
+        appName: APP_NAME,
+        packageId: ANDROID_PACKAGE_ID,
+        version: null,
+        tagName: null,
+        releaseTitle: null,
+        releaseNotes: null,
+        publishedAt: null,
+        apkName: null,
+        fileSizeBytes: null,
+        sha256: null,
+        reason: "Unable to reach GitHub Releases right now. Please try refreshing in a moment.",
+        checkedAt: nowIso
+      };
+      return { publicMeta: publicMeta2, asset: null };
+    }
+    const data = await res.json();
+    const tagName = typeof data.tag_name === "string" ? data.tag_name.trim() : "";
+    const releaseTitle = typeof data.name === "string" && data.name.trim() ? data.name.trim() : tagName || null;
+    const releaseNotes = typeof data.body === "string" ? data.body.trim().slice(0, 4e3) : null;
+    const publishedAt = typeof data.published_at === "string" ? data.published_at : null;
+    const apk = pickApkAsset(data.assets);
+    if (!apk || typeof apk.browser_download_url !== "string") {
+      const publicMeta2 = {
+        available: false,
+        configured: true,
+        repo,
+        appName: APP_NAME,
+        packageId: ANDROID_PACKAGE_ID,
+        version: tagName ? stripLeadingVersionV(tagName) : null,
+        tagName: tagName || null,
+        releaseTitle,
+        releaseNotes,
+        publishedAt,
+        apkName: null,
+        fileSizeBytes: null,
+        sha256: null,
+        reason: "A release exists on GitHub, but no installable .apk file is attached yet. Download will activate automatically when an APK asset is published.",
+        checkedAt: nowIso
+      };
+      cachedRelease = {
+        cacheKey: repo,
+        expiresAt: Date.now() + 3e4,
+        publicMeta: publicMeta2,
+        asset: null
+      };
+      return { publicMeta: publicMeta2, asset: null };
+    }
+    const parsedDownload = new URL(apk.browser_download_url);
+    if (parsedDownload.protocol !== "https:" || !isAllowedGitHubDownloadHost(parsedDownload.hostname)) {
+      throw new Error("Unexpected release asset host.");
+    }
+    const assetName = sanitizeApkFilename(String(apk.name || "genie-bazar.apk"));
+    const sizeBytes = Number(apk.size) > 0 ? Math.floor(Number(apk.size)) : 0;
+    const sha256 = extractSha256(apk, releaseNotes || "");
+    const assetMeta = {
+      id: Number(apk.id) || 0,
+      name: assetName,
+      sizeBytes,
+      downloadUrl: parsedDownload.toString(),
+      contentType: "application/vnd.android.package-archive",
+      sha256
+    };
+    const publicMeta = {
+      available: true,
+      configured: true,
+      repo,
+      appName: APP_NAME,
+      packageId: ANDROID_PACKAGE_ID,
+      version: tagName ? stripLeadingVersionV(tagName) : "latest",
+      tagName: tagName || null,
+      releaseTitle,
+      releaseNotes,
+      publishedAt,
+      apkName: assetName,
+      fileSizeBytes: sizeBytes > 0 ? sizeBytes : null,
+      sha256,
+      reason: "",
+      checkedAt: nowIso
+    };
+    cachedRelease = {
+      cacheKey: repo,
+      expiresAt: Date.now() + CACHE_TTL_MS,
+      publicMeta,
+      asset: assetMeta
+    };
+    return { publicMeta, asset: assetMeta };
+  } catch {
+    const publicMeta = {
+      available: false,
+      configured: true,
+      repo,
+      appName: APP_NAME,
+      packageId: ANDROID_PACKAGE_ID,
+      version: null,
+      tagName: null,
+      releaseTitle: null,
+      releaseNotes: null,
+      publishedAt: null,
+      apkName: null,
+      fileSizeBytes: null,
+      sha256: null,
+      reason: "Could not verify the latest APK release right now. Please try again shortly.",
+      checkedAt: nowIso
+    };
+    return { publicMeta, asset: null };
+  }
+}
+async function getPublicAppReleaseInfo(configuredRepo, forceRefresh = false) {
+  const { publicMeta } = await fetchReleaseInternal(configuredRepo, forceRefresh);
+  return publicMeta;
+}
+function clearAppReleaseCache() {
+  cachedRelease = null;
+}
+async function fetchGitHubAssetWithSafeRedirects(initialUrl) {
+  let currentUrl = initialUrl;
+  for (let hop = 0; hop < 4; hop++) {
+    const parsed = new URL(currentUrl);
+    if (parsed.protocol !== "https:" || !isAllowedGitHubDownloadHost(parsed.hostname)) {
+      throw new Error("Blocked unsafe download redirect target.");
+    }
+    const res = await fetch(parsed.toString(), {
+      headers: getGitHubHeaders("application/octet-stream"),
+      redirect: "manual",
+      signal: AbortSignal.timeout(3e4)
+    });
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers.get("location");
+      if (!location) {
+        throw new Error("Redirect response missing location header.");
+      }
+      currentUrl = new URL(location, parsed.toString()).toString();
+      continue;
+    }
+    return res;
+  }
+  throw new Error("Too many redirects while fetching APK asset.");
+}
+async function streamLatestApkDownload(configuredRepo, res) {
+  const { publicMeta, asset } = await fetchReleaseInternal(configuredRepo, false);
+  if (!publicMeta.available || !asset) {
+    res.setHeader("Cache-Control", "no-store");
+    res.status(404).json({
+      error: publicMeta.reason || "No official APK release is available yet."
+    });
+    return;
+  }
+  let upstream;
+  try {
+    upstream = await fetchGitHubAssetWithSafeRedirects(asset.downloadUrl);
+  } catch {
+    res.setHeader("Cache-Control", "no-store");
+    res.status(502).json({
+      error: "Unable to stream the APK from GitHub Releases right now. Please retry."
+    });
+    return;
+  }
+  if (!upstream.ok || !upstream.body) {
+    res.setHeader("Cache-Control", "no-store");
+    res.status(502).json({
+      error: "GitHub Releases did not return a valid APK stream."
+    });
+    return;
+  }
+  const upstreamLength = upstream.headers.get("content-length");
+  const finalSize = upstreamLength && Number(upstreamLength) > 0 ? Number(upstreamLength) : asset.sizeBytes > 0 ? asset.sizeBytes : null;
+  res.setHeader("Content-Type", "application/vnd.android.package-archive");
+  res.setHeader(
+    "Content-Disposition",
+    `attachment; filename="${sanitizeApkFilename(asset.name)}"`
+  );
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Cache-Control", "no-store");
+  if (publicMeta.version) {
+    res.setHeader("X-App-Version", publicMeta.version);
+  }
+  if (finalSize) {
+    res.setHeader("Content-Length", String(finalSize));
+  }
+  const nodeStream = Readable.fromWeb(
+    upstream.body
+  );
+  nodeStream.on("error", () => {
+    if (!res.headersSent) {
+      res.status(502).end();
+    } else {
+      res.end();
+    }
+  });
+  nodeStream.pipe(res);
+}
+
 // server/searchAnalyticsStore.ts
 var COMPAT_SETTINGS_KEY = "_gb_search_analytics_v1";
 var MAX_COMPAT_EVENTS = 1500;
@@ -7686,6 +8047,23 @@ function createApp() {
       });
     })
   );
+  const isValidImageBuffer = (buf) => {
+    if (!buf || buf.length < 12) return false;
+    if (buf[0] === 137 && buf[1] === 80 && buf[2] === 78 && buf[3] === 71 && buf[4] === 13 && buf[5] === 10 && buf[6] === 26 && buf[7] === 10) {
+      return true;
+    }
+    if (buf[0] === 255 && buf[1] === 216 && buf[2] === 255) {
+      return true;
+    }
+    const header6 = buf.slice(0, 6).toString("ascii");
+    if (header6 === "GIF87a" || header6 === "GIF89a") {
+      return true;
+    }
+    if (buf.slice(0, 4).toString("ascii") === "RIFF" && buf.slice(8, 12).toString("ascii") === "WEBP") {
+      return true;
+    }
+    return false;
+  };
   app2.get(
     "/api/media/:id",
     asyncHandler(async (req, res) => {
@@ -7696,7 +8074,13 @@ function createApp() {
       }
       const asset = await getMediaAsset3(id);
       if (!asset) {
+        res.setHeader("Cache-Control", "no-store");
         res.status(404).json({ error: "Image not found" });
+        return;
+      }
+      if (!isValidImageBuffer(asset.data)) {
+        res.setHeader("Cache-Control", "no-store");
+        res.status(404).json({ error: "Corrupted or invalid image asset" });
         return;
       }
       res.setHeader("Content-Type", asset.mimeType);
@@ -7716,6 +8100,25 @@ function createApp() {
       next(err);
     }
   });
+  app2.get(
+    "/api/app/release",
+    asyncHandler(async (req, res) => {
+      const adminSettings = await getAdminSettings3();
+      const configuredRepo = adminSettings.github_releases_repo || "";
+      const forceRefresh = req.query.refresh === "1";
+      const info = await getPublicAppReleaseInfo(configuredRepo, forceRefresh);
+      res.setHeader("Cache-Control", "no-store");
+      res.json(info);
+    })
+  );
+  app2.get(
+    "/api/app/download",
+    asyncHandler(async (_req, res) => {
+      const adminSettings = await getAdminSettings3();
+      const configuredRepo = adminSettings.github_releases_repo || "";
+      await streamLatestApkDownload(configuredRepo, res);
+    })
+  );
   const broadcastAnalytics = async () => {
     try {
       const summary = await getPublicAnalyticsSummary3();
@@ -8204,23 +8607,6 @@ ${itemLines}`,
       res.json({ recoveryKey });
     })
   );
-  const isValidImageBuffer = (buf) => {
-    if (!buf || buf.length < 12) return false;
-    if (buf[0] === 137 && buf[1] === 80 && buf[2] === 78 && buf[3] === 71 && buf[4] === 13 && buf[5] === 10 && buf[6] === 26 && buf[7] === 10) {
-      return true;
-    }
-    if (buf[0] === 255 && buf[1] === 216 && buf[2] === 255) {
-      return true;
-    }
-    const header6 = buf.slice(0, 6).toString("ascii");
-    if (header6 === "GIF87a" || header6 === "GIF89a") {
-      return true;
-    }
-    if (buf.slice(0, 4).toString("ascii") === "RIFF" && buf.slice(8, 12).toString("ascii") === "WEBP") {
-      return true;
-    }
-    return false;
-  };
   app2.post("/api/admin/upload", requireAdmin2, (req, res) => {
     upload.single("image")(req, res, async (err) => {
       if (err) {
@@ -8358,8 +8744,22 @@ ${itemLines}`,
         currency_symbol: typeof b.currency_symbol === "string" ? b.currency_symbol.trim() || "\u09F3" : void 0,
         delivery_fee: b.delivery_fee !== void 0 ? Math.max(0, Number(b.delivery_fee) || 0) : void 0,
         free_delivery_threshold: b.free_delivery_threshold !== void 0 ? Math.max(0, Number(b.free_delivery_threshold) || 0) : void 0,
-        gaming_zone_locked: b.gaming_zone_locked !== void 0 ? Boolean(b.gaming_zone_locked) : void 0
+        gaming_zone_locked: b.gaming_zone_locked !== void 0 ? Boolean(b.gaming_zone_locked) : void 0,
+        github_releases_repo: typeof b.github_releases_repo === "string" ? (() => {
+          if (!isValidGitHubRepo(b.github_releases_repo)) {
+            throw Object.assign(
+              new Error(
+                "GitHub Releases repository must use the format owner/repo (for example: yourname/genie-bazar-app)."
+              ),
+              { status: 400 }
+            );
+          }
+          return normalizeGitHubRepo(b.github_releases_repo);
+        })() : void 0
       });
+      if (typeof b.github_releases_repo === "string") {
+        clearAppReleaseCache();
+      }
       const publicSettings = await getPublicSettings3();
       res.json({ settings: next, publicSettings });
     })

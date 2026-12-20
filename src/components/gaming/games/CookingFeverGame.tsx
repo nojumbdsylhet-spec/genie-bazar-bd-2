@@ -334,7 +334,7 @@ export function CookingFeverGame({
             if (!cust) {
               return (
                 <div
-                  key={idx}
+                  key={`empty-${idx}`}
                   className="h-36 rounded-2xl border-2 border-dashed border-orange-900/20 bg-white/55 flex items-center justify-center text-xs text-stone-500 font-medium"
                 >
                   Waiting for next guest...
@@ -344,7 +344,7 @@ export function CookingFeverGame({
             const pct = Math.max(0, Math.round((cust.patience / cust.maxPatience) * 100));
             return (
               <button
-                key={cust.id}
+                key={`guest-${cust.id}`}
                 type="button"
                 onClick={() => handleCustomerClick(idx)}
                 className="text-left rounded-2xl bg-white border-2 border-orange-200 p-3.5 shadow-sm hover:border-orange-500 transition-all cursor-pointer flex flex-col justify-between h-36"

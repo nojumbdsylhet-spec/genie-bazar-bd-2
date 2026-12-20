@@ -8,10 +8,12 @@ import {
   Puzzle,
   Search,
   ShoppingBag,
+  Smartphone,
   User,
   X,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { DEFAULT_BRAND_LOGO, resolveBrandLogoUrl } from '../lib/brand.ts';
 import { isSafeHttpOrLocalUrl } from '../lib/format.ts';
 import type {
   Category,
@@ -35,6 +37,7 @@ export type ActiveView =
   | 'weather'
   | 'puzzle'
   | 'news'
+  | 'download'
   | 'admin';
 
 interface HeaderProps {
@@ -77,10 +80,11 @@ export function Header({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [logoError, setLogoError] = useState(false);
 
+  const resolvedLogo = resolveBrandLogoUrl(settings.site_logo);
   const validLogoSrc =
-    settings.site_logo && isSafeHttpOrLocalUrl(settings.site_logo)
-      ? settings.site_logo
-      : '';
+    resolvedLogo && isSafeHttpOrLocalUrl(resolvedLogo)
+      ? resolvedLogo
+      : DEFAULT_BRAND_LOGO;
 
   useEffect(() => {
     setLogoError(false);
@@ -105,13 +109,13 @@ export function Header({
             className="flex items-center gap-2 text-left min-w-0 shrink group cursor-pointer focus-visible:outline-2 focus-visible:outline-[#008A2E] rounded-md"
             aria-label={`${settings.site_name} home`}
           >
-            {validLogoSrc && !logoError ? (
+            {!logoError ? (
               <img
                 src={validLogoSrc}
                 alt={settings.site_name}
                 referrerPolicy="no-referrer"
                 onError={() => setLogoError(true)}
-                className="h-9 sm:h-11 w-auto max-w-[160px] sm:max-w-[200px] object-contain shrink-0"
+                className="h-10 sm:h-12 w-auto max-w-[168px] sm:max-w-[215px] object-contain shrink-0"
               />
             ) : (
               <>
@@ -431,6 +435,18 @@ export function Header({
             </button>
             <button
               type="button"
+              onClick={() => handleNavClick('download')}
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
+                activeView === 'download'
+                  ? 'border-[#008A2E] text-[#008A2E] font-semibold'
+                  : 'border-transparent hover:text-[#008A2E]'
+              }`}
+            >
+              <Smartphone className="w-4 h-4" aria-hidden="true" />
+              <span>Download App</span>
+            </button>
+            <button
+              type="button"
               onClick={() => handleNavClick('admin')}
               className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
                 activeView === 'admin'
@@ -545,6 +561,14 @@ export function Header({
             className="w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium text-[#003B24] hover:bg-[#EAF7E8] cursor-pointer"
           >
             Contact &amp; Support
+          </button>
+          <button
+            type="button"
+            onClick={() => handleNavClick('download')}
+            className="w-full text-left px-3 py-2.5 rounded-lg text-sm font-semibold text-[#008A2E] hover:bg-[#EAF7E8] flex items-center gap-2 cursor-pointer"
+          >
+            <Smartphone className="w-4 h-4" aria-hidden="true" />
+            <span>Download App</span>
           </button>
           <button
             type="button"

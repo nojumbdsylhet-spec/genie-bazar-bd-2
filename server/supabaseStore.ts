@@ -38,9 +38,22 @@ import {
   hasSupabaseServiceRole,
 } from './supabaseClient.ts';
 
+const DEFAULT_BRAND_LOGO = '/brand/genie-bazar-logo.png';
+const LEGACY_BROKEN_LOGO_PATHS = new Set<string>([
+  '/api/media/5cf07749-9a4c-4b32-9401-a751e513434e.png',
+]);
+
+function normalizeSiteLogo(raw?: string): string {
+  const trimmed = typeof raw === 'string' ? raw.trim() : '';
+  if (!trimmed || LEGACY_BROKEN_LOGO_PATHS.has(trimmed)) {
+    return DEFAULT_BRAND_LOGO;
+  }
+  return trimmed;
+}
+
 const DEFAULT_SETTINGS: Record<string, string> = {
   site_name: 'GENIE BAZAR',
-  site_logo: '',
+  site_logo: DEFAULT_BRAND_LOGO,
   announcement_enabled: 'true',
   announcement_text: 'বেশি অর্ডার করলে সারা বাংলাদেশে ফ্রি ডেলিভারি।',
   whatsapp_number: process.env.WHATSAPP_NUMBER?.trim() || '',
@@ -55,6 +68,7 @@ const DEFAULT_SETTINGS: Record<string, string> = {
   delivery_fee: '80',
   free_delivery_threshold: '2500',
   gaming_zone_locked: 'false',
+  github_releases_repo: process.env.GITHUB_RELEASES_REPO?.trim() || '',
 };
 
 function throwSupabaseError(context: string, err: unknown): never {
@@ -198,7 +212,7 @@ export async function getPublicSettings(): Promise<PublicSettings> {
   const m = await getRawSettingsMap(false);
   return {
     site_name: m.site_name || 'GENIE BAZAR',
-    site_logo: m.site_logo || '',
+    site_logo: normalizeSiteLogo(m.site_logo),
     announcement_enabled: m.announcement_enabled !== 'false',
     announcement_text: m.announcement_text || '',
     contact_email: m.contact_email || '',
@@ -218,7 +232,7 @@ export async function getAdminSettings(): Promise<AdminSettings> {
   const m = await getRawSettingsMap(true);
   return {
     site_name: m.site_name || 'GENIE BAZAR',
-    site_logo: m.site_logo || '',
+    site_logo: normalizeSiteLogo(m.site_logo),
     announcement_enabled: m.announcement_enabled !== 'false',
     announcement_text: m.announcement_text || '',
     contact_email: m.contact_email || '',
@@ -232,6 +246,10 @@ export async function getAdminSettings(): Promise<AdminSettings> {
     free_delivery_threshold: Number(m.free_delivery_threshold) || 0,
     gaming_zone_locked: m.gaming_zone_locked === 'true',
     whatsapp_number: m.whatsapp_number || '',
+    github_releases_repo:
+      m.github_releases_repo !== undefined
+        ? m.github_releases_repo
+        : process.env.GITHUB_RELEASES_REPO?.trim() || '',
   };
 }
 
@@ -263,6 +281,7 @@ export async function updateSettings(updates: Partial<AdminSettings>): Promise<A
     'delivery_fee',
     'free_delivery_threshold',
     'gaming_zone_locked',
+    'github_releases_repo',
   ];
 
   const rows: Array<{ key: string; value: string; updated_at: string }> = [];

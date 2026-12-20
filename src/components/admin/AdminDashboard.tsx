@@ -29,6 +29,7 @@ import {
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { DEFAULT_BRAND_LOGO, resolveBrandLogoUrl } from '../../lib/brand.ts';
 import { formatDateTime, formatPrice, safeCurrencySymbol } from '../../lib/format.ts';
 import {
   ORDER_STATUSES,
@@ -759,8 +760,13 @@ export function AdminDashboard({
       <header className="bg-[#003B24] text-white border-b border-[#008A2E]/40">
         <div className="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-            <span className="font-display font-bold text-base sm:text-lg tracking-tight truncate">
-              {settings?.site_name || 'GENIE BAZAR'} Admin
+            <img
+              src={resolveBrandLogoUrl(settings?.site_logo)}
+              alt={settings?.site_name || 'GENIE BAZAR'}
+              className="h-8 sm:h-9 w-auto max-w-[130px] object-contain bg-white rounded-md px-1.5 py-0.5 shrink-0"
+            />
+            <span className="font-display font-bold text-sm sm:text-base tracking-tight truncate">
+              Admin
             </span>
             <span className="hidden md:inline text-xs text-white/65 truncate">
               / {adminEmail}
@@ -2182,12 +2188,25 @@ export function AdminDashboard({
                 </div>
               </div>
 
-              <ImageUploadField
-                label="Website Logo Image (optional — leave blank for GENIE BAZAR mark)"
-                value={settings.site_logo}
-                onChange={(url) => setSettings({ ...settings, site_logo: url })}
-                token={token}
-              />
+              <div className="space-y-2">
+                <ImageUploadField
+                  label="Website & App Logo Image (default: official GENIE BAZAR logo)"
+                  value={resolveBrandLogoUrl(settings.site_logo)}
+                  onChange={(url) => setSettings({ ...settings, site_logo: url })}
+                  token={token}
+                />
+                {settings.site_logo !== DEFAULT_BRAND_LOGO ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSettings({ ...settings, site_logo: DEFAULT_BRAND_LOGO })
+                    }
+                    className="text-xs font-semibold text-[#008A2E] hover:underline cursor-pointer"
+                  >
+                    Use Official New GENIE BAZAR Logo
+                  </button>
+                ) : null}
+              </div>
 
               {/* Delivery Settings */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -2312,6 +2331,27 @@ export function AdminDashboard({
                   }
                   className="w-full h-10 px-3 rounded-lg border border-[#003B24]/20 text-sm"
                 />
+              </div>
+
+              <div className="rounded-xl border border-[#008A2E]/25 bg-[#EAF7E8]/45 p-4 space-y-2">
+                <label className="block text-xs font-semibold text-[#003B24]">
+                  Official Android App — GitHub Releases Repository
+                </label>
+                <input
+                  type="text"
+                  placeholder="owner/repo (e.g. hakim404bd/genie-bazar-app)"
+                  value={settings.github_releases_repo || ''}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      github_releases_repo: e.target.value,
+                    })
+                  }
+                  className="w-full h-10 px-3 rounded-lg border border-[#003B24]/20 bg-white font-mono-num text-sm"
+                />
+                <p className="text-[11px] text-[#003B24]/70 leading-relaxed">
+                  Paste your GitHub repository (<code className="font-mono-num">owner/repo</code>) where signed <code className="font-mono-num">.apk</code> releases are uploaded. Leave blank until ready—the website Download App button stays safely disabled until a real APK release is published.
+                </p>
               </div>
 
               <button

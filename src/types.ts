@@ -36,6 +36,25 @@ export interface PublicSettings {
 
 export interface AdminSettings extends PublicSettings {
   whatsapp_number: string;
+  github_releases_repo?: string;
+}
+
+export interface AppReleaseInfo {
+  available: boolean;
+  configured: boolean;
+  repo: string;
+  appName: string;
+  packageId: string;
+  version: string | null;
+  tagName: string | null;
+  releaseTitle: string | null;
+  releaseNotes: string | null;
+  publishedAt: string | null;
+  apkName: string | null;
+  fileSizeBytes: number | null;
+  sha256: string | null;
+  reason: string;
+  checkedAt: string;
 }
 
 export interface Category {

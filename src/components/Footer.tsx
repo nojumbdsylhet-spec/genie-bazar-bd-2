@@ -1,5 +1,6 @@
 import { Clock, Globe, Mail, MapPin, Phone } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { DEFAULT_BRAND_LOGO, resolveBrandLogoUrl } from '../lib/brand.ts';
 import { isSafeHttpOrLocalUrl } from '../lib/format.ts';
 import type { PublicAnalyticsSummary, PublicSettings } from '../types.ts';
 import type { ActiveView } from './Header.tsx';
@@ -19,10 +20,11 @@ export function Footer({
 }: FooterProps) {
   const [logoError, setLogoError] = useState(false);
 
+  const resolvedLogo = resolveBrandLogoUrl(settings.site_logo);
   const validLogoSrc =
-    settings.site_logo && isSafeHttpOrLocalUrl(settings.site_logo)
-      ? settings.site_logo
-      : '';
+    resolvedLogo && isSafeHttpOrLocalUrl(resolvedLogo)
+      ? resolvedLogo
+      : DEFAULT_BRAND_LOGO;
 
   useEffect(() => {
     setLogoError(false);
@@ -43,13 +45,13 @@ export function Footer({
               className="inline-flex items-center gap-2.5 text-left cursor-pointer"
               aria-label={`${settings.site_name} home`}
             >
-              {validLogoSrc && !logoError ? (
+              {!logoError ? (
                 <img
                   src={validLogoSrc}
                   alt={settings.site_name}
                   referrerPolicy="no-referrer"
                   onError={() => setLogoError(true)}
-                  className="h-10 sm:h-12 w-auto max-w-[180px] object-contain bg-white rounded-md p-1.5"
+                  className="h-12 sm:h-14 w-auto max-w-[210px] object-contain bg-white rounded-lg px-2.5 py-1.5 shadow-sm"
                 />
               ) : (
                 <>
@@ -116,6 +118,15 @@ export function Footer({
                   className="hover:text-[#FFD43B] transition-colors cursor-pointer"
                 >
                   Track Your Order
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('download')}
+                  className="hover:text-[#FFD43B] transition-colors cursor-pointer"
+                >
+                  Download Android App
                 </button>
               </li>
               <li>

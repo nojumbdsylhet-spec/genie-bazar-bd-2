@@ -1,0 +1,32 @@
+{
+  "name": "GENIE BAZAR",
+  "short_name": "GENIE BAZAR",
+  "description": "GENIE BAZAR — স্মার্ট কেনাকাটা, সুখী পরিবার। Curated everyday essentials with seamless checkout, live order tracking, and nationwide delivery.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#003B24",
+  "background_color": "#FFFFFF",
+  "lang": "en",
+  "icons": [
+    {
+      "src": "/icons/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

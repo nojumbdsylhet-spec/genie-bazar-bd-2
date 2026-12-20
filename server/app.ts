@@ -24,6 +24,13 @@ import * as dataStore from './dataStore.ts';
 import type { AuthenticatedRequest } from './dataStore.ts';
 import { normalizePhone, UPLOADS_DIR } from './db.ts';
 import { resolveAppUrl } from './emailService.ts';
+import {
+  clearAppReleaseCache,
+  getPublicAppReleaseInfo,
+  isValidGitHubRepo,
+  normalizeGitHubRepo,
+  streamLatestApkDownload,
+} from './githubReleases.ts';
 import * as searchAnalyticsStore from './searchAnalyticsStore.ts';
 import {
   OAUTH_STATE_COOKIE_NAME,
@@ -134,6 +141,36 @@ export function createApp(): express.Express {
     })
   );
 
+  const isValidImageBuffer = (buf: Buffer): boolean => {
+    if (!buf || buf.length < 12) return false;
+    if (
+      buf[0] === 0x89 &&
+      buf[1] === 0x50 &&
+      buf[2] === 0x4e &&
+      buf[3] === 0x47 &&
+      buf[4] === 0x0d &&
+      buf[5] === 0x0a &&
+      buf[6] === 0x1a &&
+      buf[7] === 0x0a
+    ) {
+      return true;
+    }
+    if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+      return true;
+    }
+    const header6 = buf.slice(0, 6).toString('ascii');
+    if (header6 === 'GIF87a' || header6 === 'GIF89a') {
+      return true;
+    }
+    if (
+      buf.slice(0, 4).toString('ascii') === 'RIFF' &&
+      buf.slice(8, 12).toString('ascii') === 'WEBP'
+    ) {
+      return true;
+    }
+    return false;
+  };
+
   app.get(
     '/api/media/:id',
     asyncHandler(async (req, res) => {
@@ -144,7 +181,13 @@ export function createApp(): express.Express {
       }
       const asset = await dataStore.getMediaAsset(id);
       if (!asset) {
+        res.setHeader('Cache-Control', 'no-store');
         res.status(404).json({ error: 'Image not found' });
+        return;
+      }
+      if (!isValidImageBuffer(asset.data)) {
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(404).json({ error: 'Corrupted or invalid image asset' });
         return;
       }
       res.setHeader('Content-Type', asset.mimeType);
@@ -169,6 +212,29 @@ export function createApp(): express.Express {
       next(err);
     }
   });
+
+  // ================= OFFICIAL ANDROID APP RELEASES (GITHUB RELEASES) =================
+
+  app.get(
+    '/api/app/release',
+    asyncHandler(async (req, res) => {
+      const adminSettings = await dataStore.getAdminSettings();
+      const configuredRepo = adminSettings.github_releases_repo || '';
+      const forceRefresh = req.query.refresh === '1';
+      const info = await getPublicAppReleaseInfo(configuredRepo, forceRefresh);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(info);
+    })
+  );
+
+  app.get(
+    '/api/app/download',
+    asyncHandler(async (_req, res) => {
+      const adminSettings = await dataStore.getAdminSettings();
+      const configuredRepo = adminSettings.github_releases_repo || '';
+      await streamLatestApkDownload(configuredRepo, res);
+    })
+  );
 
   // ================= VISITOR & GAME ANALYTICS =================
 
@@ -777,40 +843,6 @@ export function createApp(): express.Express {
     })
   );
 
-  const isValidImageBuffer = (buf: Buffer): boolean => {
-    if (!buf || buf.length < 12) return false;
-    // PNG: 89 50 4E 47 0D 0A 1A 0A
-    if (
-      buf[0] === 0x89 &&
-      buf[1] === 0x50 &&
-      buf[2] === 0x4e &&
-      buf[3] === 0x47 &&
-      buf[4] === 0x0d &&
-      buf[5] === 0x0a &&
-      buf[6] === 0x1a &&
-      buf[7] === 0x0a
-    ) {
-      return true;
-    }
-    // JPEG: FF D8 FF
-    if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
-      return true;
-    }
-    // GIF: GIF87a / GIF89a
-    const header6 = buf.slice(0, 6).toString('ascii');
-    if (header6 === 'GIF87a' || header6 === 'GIF89a') {
-      return true;
-    }
-    // WebP: RIFF....WEBP
-    if (
-      buf.slice(0, 4).toString('ascii') === 'RIFF' &&
-      buf.slice(8, 12).toString('ascii') === 'WEBP'
-    ) {
-      return true;
-    }
-    return false;
-  };
-
   app.post('/api/admin/upload', dataStore.requireAdmin, (req, res) => {
     upload.single('image')(req, res, async (err) => {
       if (err) {
@@ -1005,7 +1037,24 @@ export function createApp(): express.Express {
           b.gaming_zone_locked !== undefined
             ? Boolean(b.gaming_zone_locked)
             : undefined,
+        github_releases_repo:
+          typeof b.github_releases_repo === 'string'
+            ? (() => {
+                if (!isValidGitHubRepo(b.github_releases_repo)) {
+                  throw Object.assign(
+                    new Error(
+                      'GitHub Releases repository must use the format owner/repo (for example: yourname/genie-bazar-app).'
+                    ),
+                    { status: 400 }
+                  );
+                }
+                return normalizeGitHubRepo(b.github_releases_repo);
+              })()
+            : undefined,
       });
+      if (typeof b.github_releases_repo === 'string') {
+        clearAppReleaseCache();
+      }
       const publicSettings = await dataStore.getPublicSettings();
       res.json({ settings: next, publicSettings });
     })

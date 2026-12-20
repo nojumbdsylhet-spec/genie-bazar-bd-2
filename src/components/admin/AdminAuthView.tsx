@@ -224,14 +224,21 @@ export function AdminAuthView({
   return (
     <main className="min-h-[75vh] flex items-center justify-center px-4 py-12 bg-[#EAF7E8]/35">
       <div className="w-full max-w-md bg-white border border-[#003B24]/15 rounded-2xl p-6 sm:p-8 shadow-sm space-y-6">
-        <button
-          type="button"
-          onClick={onBackToStore}
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-[#003B24]/70 hover:text-[#008A2E] cursor-pointer"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>Back to GENIE BAZAR</span>
-        </button>
+        <div className="flex items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={onBackToStore}
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#003B24]/70 hover:text-[#008A2E] cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Back to GENIE BAZAR</span>
+          </button>
+          <img
+            src="/brand/genie-bazar-logo.png"
+            alt="GENIE BAZAR"
+            className="h-9 w-auto max-w-[155px] object-contain shrink-0"
+          />
+        </div>
 
         {screen === 'bootstrap' ? (
           <form onSubmit={handleBootstrap} className="space-y-4">
