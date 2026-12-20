@@ -44,9 +44,9 @@ This project is now ready to package the **exact existing GENIE BAZAR website** 
 
 ## Prerequisites (On Your Computer)
 
-1. **Node.js 20+**
+1. **Node.js 24+** (required by Capacitor CLI 9)
 2. **Android Studio** (latest stable, with Android SDK & Platform Tools)
-3. **JDK 17 or 21** (bundled with Android Studio)
+3. **JDK 21** (bundled with Android Studio)
 
 ---
 

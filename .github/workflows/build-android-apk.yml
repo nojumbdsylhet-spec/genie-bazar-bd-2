@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       JAVA_VERSION: '21'
-      NODE_VERSION: '22'
+      NODE_VERSION: '24'
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -48,28 +48,51 @@ jobs:
           echo "live_url=$LIVE_URL" >> "$GITHUB_OUTPUT"
           echo "version_code=${{ github.run_number }}" >> "$GITHUB_OUTPUT"
 
-      - name: Setup Node.js
+      - name: Setup Node.js 24 (required by Capacitor CLI 9)
         uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
-         
 
-      - name: Setup Java JDK
+      - name: Setup Java JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: ${{ env.JAVA_VERSION }}
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Configure pre-installed Android SDK
+        run: |
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ ! -d "$SDK_DIR" ]; then
+            echo "ERROR: Android SDK directory not found at $SDK_DIR" >&2
+            exit 1
+          fi
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+
+          SDKMANAGER="$(find "$SDK_DIR/cmdline-tools" "$SDK_DIR/tools" -maxdepth 3 -type f -name sdkmanager 2>/dev/null | head -n 1 || true)"
+          if [ -n "$SDKMANAGER" ]; then
+            echo "Found sdkmanager: $SDKMANAGER"
+            echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+            echo "$SDK_DIR/platform-tools" >> "$GITHUB_PATH"
+            yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses >/dev/null || true
+            "$SDKMANAGER" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-37" >/dev/null 2>&1 || \
+              "$SDKMANAGER" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-36" >/dev/null 2>&1 || true
+          else
+            echo "sdkmanager not found inside $SDK_DIR — using existing SDK components"
+            echo "$SDK_DIR/platform-tools" >> "$GITHUB_PATH"
+          fi
+          ls -la "$SDK_DIR/platforms" 2>/dev/null || true
 
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm install --legacy-peer-deps --no-audit --no-fund
 
-      - name: Build web assets for Capacitor
+      - name: Verify Capacitor CLI & build web assets
         env:
           CAPACITOR_SERVER_URL: ${{ steps.meta.outputs.live_url }}
-        run: npm run build
+        run: |
+          node -v
+          npx cap --version
+          npm run build
 
       - name: Add & sync Capacitor Android project
         env:
@@ -78,21 +101,46 @@ jobs:
           if [ ! -d android ]; then
             npx cap add android
           fi
+          echo "sdk.dir=$ANDROID_HOME" > android/local.properties
           npx cap sync android
 
-      - name: Generate GENIE BAZAR icons & splash screens
+      - name: Apply official GENIE BAZAR icons & splash screens
         run: |
-          npx --yes @capacitor/assets generate --android \
+          if npx --yes @capacitor/assets generate --android \
             --iconPath public/icons/android-icon-1024.png \
-            --splashPath public/brand/android-splash-2732.png
+            --splashPath public/brand/android-splash-2732.png; then
+            echo "Generated Android icons and splash screens via @capacitor/assets"
+          else
+            echo "Applying Android icons & splash screen via ImageMagick fallback"
+            if ! command -v convert >/dev/null 2>&1; then
+              sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick
+            fi
+            for entry in "mdpi:48:108" "hdpi:72:162" "xhdpi:96:216" "xxhdpi:144:324" "xxxhdpi:192:432"; do
+              IFS=":" read -r dens icon_sz fg_sz <<< "$entry"
+              mkdir -p "android/app/src/main/res/mipmap-${dens}"
+              convert public/icons/android-icon-1024.png -resize "${icon_sz}x${icon_sz}" "android/app/src/main/res/mipmap-${dens}/ic_launcher.png"
+              convert public/icons/android-icon-1024.png -resize "${icon_sz}x${icon_sz}" "android/app/src/main/res/mipmap-${dens}/ic_launcher_round.png"
+              convert public/icons/android-icon-1024.png -resize "${fg_sz}x${fg_sz}" "android/app/src/main/res/mipmap-${dens}/ic_launcher_foreground.png"
+            done
+            mkdir -p android/app/src/main/res/drawable
+            convert public/brand/android-splash-2732.png -resize 1280x1280 android/app/src/main/res/drawable/splash.png
+            for sp in android/app/src/main/res/drawable-*/splash.png; do
+              [ -f "$sp" ] && cp android/app/src/main/res/drawable/splash.png "$sp"
+            done
+            if [ -f android/app/src/main/res/values/ic_launcher_background.xml ]; then
+              sed -i 's|<color name="ic_launcher_background">.*</color>|<color name="ic_launcher_background">#FFFFFF</color>|' android/app/src/main/res/values/ic_launcher_background.xml
+            fi
+          fi
           npx cap sync android
 
       - name: Configure app version (keep package ID com.geniebazar.app)
         run: |
-          sed -i "s/versionCode [0-9]\+/versionCode ${{ steps.meta.outputs.version_code }}/" android/app/build.gradle
-          sed -i "s/versionName \"[^\"]*\"/versionName \"${{ steps.meta.outputs.version }}\"/" android/app/build.gradle
+          GRADLE_FILE="android/app/build.gradle"
+          sed -i -E "s/versionCode[[:space:]]+[0-9]+/versionCode ${{ steps.meta.outputs.version_code }}/" "$GRADLE_FILE"
+          sed -i -E "s/versionName[[:space:]]+\"[^\"]+\"/versionName \"${{ steps.meta.outputs.version }}\"/" "$GRADLE_FILE"
+          grep -E "applicationId|versionCode|versionName" "$GRADLE_FILE"
 
-      - name: Build signed Release APK & AAB (or debug APK if no keystore secrets set)
+      - name: Build Android APK (signed release when keystore secrets are configured)
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -106,7 +154,7 @@ jobs:
           trap cleanup EXIT
           if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
             echo "$KEYSTORE_B64" | base64 -d > app/release.keystore
-            ./gradlew assembleRelease bundleRelease \
+            ./gradlew --no-daemon assembleRelease bundleRelease \
               -Pandroid.injected.signing.store.file="$(pwd)/app/release.keystore" \
               -Pandroid.injected.signing.store.password="$KEYSTORE_PASS" \
               -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
@@ -114,9 +162,10 @@ jobs:
             cp app/build/outputs/apk/release/app-release.apk "../release-out/genie-bazar-v${{ steps.meta.outputs.version }}-release.apk"
             cp app/build/outputs/bundle/release/app-release.aab "../release-out/genie-bazar-v${{ steps.meta.outputs.version }}-release.aab"
           else
-            ./gradlew assembleDebug
+            ./gradlew --no-daemon assembleDebug
             cp app/build/outputs/apk/debug/app-debug.apk "../release-out/genie-bazar-v${{ steps.meta.outputs.version }}-debug.apk"
           fi
+          ls -lh ../release-out/
 
       - name: Compute APK SHA-256 checksum
         id: hash
@@ -125,7 +174,7 @@ jobs:
           echo "apk_name=$(basename "$APK_PATH")" >> "$GITHUB_OUTPUT"
           echo "sha256=$(sha256sum "$APK_PATH" | awk '{print $1}')" >> "$GITHUB_OUTPUT"
 
-      - name: Publish to GitHub Releases
+      - name: Publish APK to GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
