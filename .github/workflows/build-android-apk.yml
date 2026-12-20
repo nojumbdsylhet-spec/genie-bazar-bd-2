@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version (e.g. 1.0.0)'
+        description: 'Release version (e.g. 1.0.1)'
         required: true
-        default: '1.0.0'
+        default: '1.0.1'
       live_url:
         description: 'Live GENIE BAZAR website URL'
         required: true
@@ -105,6 +105,8 @@ jobs:
           npx cap sync android
 
       - name: Apply official GENIE BAZAR icons & splash screens
+        env:
+          CAPACITOR_SERVER_URL: ${{ steps.meta.outputs.live_url }}
         run: |
           if npx --yes @capacitor/assets generate --android \
             --iconPath public/icons/android-icon-1024.png \
@@ -132,6 +134,12 @@ jobs:
             fi
           fi
           npx cap sync android
+          echo "=== Verified capacitor.config.json ==="
+          cat android/app/src/main/assets/capacitor.config.json
+          grep -q '"url"' android/app/src/main/assets/capacitor.config.json || {
+            echo "ERROR: server.url missing from capacitor.config.json!" >&2
+            exit 1
+          }
 
       - name: Configure app version (keep package ID com.geniebazar.app)
         run: |

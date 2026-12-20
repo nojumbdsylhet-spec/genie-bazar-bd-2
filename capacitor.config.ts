@@ -9,7 +9,11 @@ import type { CapacitorConfig } from '@capacitor/cli';
  *
  * Leave unset to package the local dist/ build inside the APK/AAB.
  */
-const liveServerUrl = process.env.CAPACITOR_SERVER_URL?.trim() || '';
+const DEFAULT_LIVE_URL = 'https://genie-bazar-bd.vercel.app';
+const liveServerUrl =
+  process.env.CAPACITOR_SERVER_URL === 'local'
+    ? ''
+    : process.env.CAPACITOR_SERVER_URL?.trim() || DEFAULT_LIVE_URL;
 
 const config: CapacitorConfig = {
   appId: 'com.geniebazar.app',
@@ -21,6 +25,10 @@ const config: CapacitorConfig = {
           url: liveServerUrl,
           cleartext: false,
           androidScheme: 'https',
+          allowNavigation: [
+            'genie-bazar-bd.vercel.app',
+            '*.vercel.app',
+          ],
         },
       }
     : {

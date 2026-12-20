@@ -25,9 +25,29 @@ export function isNativeApp(): boolean {
  * - SplashScreen smooth hide after first frame
  * - Hardware Android back-button handling (closes modals/overlays or navigates back)
  */
+const LIVE_BACKEND_ORIGIN = 'https://genie-bazar-bd.vercel.app';
+
 export function initNativeAndroid(): void {
   if (initialized || !isNativeApp()) return;
   initialized = true;
+
+  // Safety net: if a bundled build ever runs on localhost inside Android WebView,
+  // route relative /api/* requests to the live HTTPS backend so JSON endpoints never return index.html.
+  if (
+    typeof window !== 'undefined' &&
+    (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
+  ) {
+    const origFetch = window.fetch.bind(window);
+    window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+      if (typeof input === 'string' && input.startsWith('/api/')) {
+        return origFetch(`${LIVE_BACKEND_ORIGIN}${input}`, init);
+      }
+      if (input instanceof URL && input.origin === window.location.origin && input.pathname.startsWith('/api/')) {
+        return origFetch(`${LIVE_BACKEND_ORIGIN}${input.pathname}${input.search}`, init);
+      }
+      return origFetch(input, init);
+    };
+  }
 
   void StatusBar.setBackgroundColor({ color: '#003B24' }).catch(() => {});
   void StatusBar.setStyle({ style: Style.Light }).catch(() => {});
