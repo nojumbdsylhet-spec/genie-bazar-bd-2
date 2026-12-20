@@ -6973,33 +6973,49 @@ async function fetchReleaseInternal(configuredRepo, forceRefresh = false) {
       headers: getGitHubHeaders("application/vnd.github+json"),
       signal: AbortSignal.timeout(1e4)
     });
+    let data = null;
     if (res.status === 404) {
-      const publicMeta2 = {
-        available: false,
-        configured: true,
-        repo,
-        appName: APP_NAME,
-        packageId: ANDROID_PACKAGE_ID,
-        version: null,
-        tagName: null,
-        releaseTitle: null,
-        releaseNotes: null,
-        publishedAt: null,
-        apkName: null,
-        fileSizeBytes: null,
-        sha256: null,
-        reason: "No official APK release has been published yet. Please check back soon once the signed release APK is uploaded.",
-        checkedAt: nowIso
-      };
-      cachedRelease = {
-        cacheKey: repo,
-        expiresAt: Date.now() + 3e4,
-        publicMeta: publicMeta2,
-        asset: null
-      };
-      return { publicMeta: publicMeta2, asset: null };
-    }
-    if (!res.ok) {
+      const listUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/releases?per_page=10`;
+      const listRes = await fetch(listUrl, {
+        headers: getGitHubHeaders("application/vnd.github+json"),
+        signal: AbortSignal.timeout(1e4)
+      });
+      if (listRes.ok) {
+        const list = await listRes.json();
+        if (Array.isArray(list)) {
+          const published = list.filter(
+            (item) => Boolean(item && typeof item === "object" && !item.draft)
+          );
+          data = published.find((item) => Boolean(pickApkAsset(item.assets))) || published[0] || null;
+        }
+      }
+      if (!data) {
+        const publicMeta2 = {
+          available: false,
+          configured: true,
+          repo,
+          appName: APP_NAME,
+          packageId: ANDROID_PACKAGE_ID,
+          version: null,
+          tagName: null,
+          releaseTitle: null,
+          releaseNotes: null,
+          publishedAt: null,
+          apkName: null,
+          fileSizeBytes: null,
+          sha256: null,
+          reason: "No official APK release has been published yet. Please check back soon once the signed release APK is uploaded to GitHub Releases.",
+          checkedAt: nowIso
+        };
+        cachedRelease = {
+          cacheKey: repo,
+          expiresAt: Date.now() + 3e4,
+          publicMeta: publicMeta2,
+          asset: null
+        };
+        return { publicMeta: publicMeta2, asset: null };
+      }
+    } else if (!res.ok) {
       const publicMeta2 = {
         available: false,
         configured: true,
@@ -7018,8 +7034,9 @@ async function fetchReleaseInternal(configuredRepo, forceRefresh = false) {
         checkedAt: nowIso
       };
       return { publicMeta: publicMeta2, asset: null };
+    } else {
+      data = await res.json();
     }
-    const data = await res.json();
     const tagName = typeof data.tag_name === "string" ? data.tag_name.trim() : "";
     const releaseTitle = typeof data.name === "string" && data.name.trim() ? data.name.trim() : tagName || null;
     const releaseNotes = typeof data.body === "string" ? data.body.trim().slice(0, 4e3) : null;

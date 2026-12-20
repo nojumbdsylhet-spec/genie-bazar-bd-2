@@ -1,0 +1,150 @@
+name: Build & Publish GENIE BAZAR Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (e.g. 1.0.0)'
+        required: true
+        default: '1.0.0'
+      live_url:
+        description: 'Live GENIE BAZAR website URL'
+        required: true
+        default: 'https://genie-bazar-bd.vercel.app'
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    env:
+      JAVA_VERSION: '21'
+      NODE_VERSION: '22'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve version & live URL
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            RAW_VER="${{ inputs.version }}"
+            LIVE_URL="${{ inputs.live_url }}"
+          else
+            RAW_VER="${GITHUB_REF_NAME#v}"
+            LIVE_URL="https://genie-bazar-bd.vercel.app"
+          fi
+          CLEAN_VER="${RAW_VER#v}"
+          if ! [[ "$CLEAN_VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Version must look like 1.0.0 (got: $CLEAN_VER)" >&2
+            exit 1
+          fi
+          echo "version=$CLEAN_VER" >> "$GITHUB_OUTPUT"
+          echo "tag=v$CLEAN_VER" >> "$GITHUB_OUTPUT"
+          echo "live_url=$LIVE_URL" >> "$GITHUB_OUTPUT"
+          echo "version_code=${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Setup Java JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Build web assets for Capacitor
+        env:
+          CAPACITOR_SERVER_URL: ${{ steps.meta.outputs.live_url }}
+        run: npm run build
+
+      - name: Add & sync Capacitor Android project
+        env:
+          CAPACITOR_SERVER_URL: ${{ steps.meta.outputs.live_url }}
+        run: |
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: Generate GENIE BAZAR icons & splash screens
+        run: |
+          npx --yes @capacitor/assets generate --android \
+            --iconPath public/icons/android-icon-1024.png \
+            --splashPath public/brand/android-splash-2732.png
+          npx cap sync android
+
+      - name: Configure app version (keep package ID com.geniebazar.app)
+        run: |
+          sed -i "s/versionCode [0-9]\+/versionCode ${{ steps.meta.outputs.version_code }}/" android/app/build.gradle
+          sed -i "s/versionName \"[^\"]*\"/versionName \"${{ steps.meta.outputs.version }}\"/" android/app/build.gradle
+
+      - name: Build signed Release APK & AAB (or debug APK if no keystore secrets set)
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          cd android
+          chmod +x gradlew
+          mkdir -p ../release-out
+          cleanup() { rm -f app/release.keystore; }
+          trap cleanup EXIT
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > app/release.keystore
+            ./gradlew assembleRelease bundleRelease \
+              -Pandroid.injected.signing.store.file="$(pwd)/app/release.keystore" \
+              -Pandroid.injected.signing.store.password="$KEYSTORE_PASS" \
+              -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+              -Pandroid.injected.signing.key.password="$KEY_PASS"
+            cp app/build/outputs/apk/release/app-release.apk "../release-out/genie-bazar-v${{ steps.meta.outputs.version }}-release.apk"
+            cp app/build/outputs/bundle/release/app-release.aab "../release-out/genie-bazar-v${{ steps.meta.outputs.version }}-release.aab"
+          else
+            ./gradlew assembleDebug
+            cp app/build/outputs/apk/debug/app-debug.apk "../release-out/genie-bazar-v${{ steps.meta.outputs.version }}-debug.apk"
+          fi
+
+      - name: Compute APK SHA-256 checksum
+        id: hash
+        run: |
+          APK_PATH="$(ls release-out/*.apk | head -n 1)"
+          echo "apk_name=$(basename "$APK_PATH")" >> "$GITHUB_OUTPUT"
+          echo "sha256=$(sha256sum "$APK_PATH" | awk '{print $1}')" >> "$GITHUB_OUTPUT"
+
+      - name: Publish to GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          cat <<EOF > release-notes.txt
+          Official GENIE BAZAR Android App (${TAG})
+
+          - Package ID: com.geniebazar.app
+          - Live Storefront: ${{ steps.meta.outputs.live_url }}
+          - APK File: ${{ steps.hash.outputs.apk_name }}
+          - SHA-256: ${{ steps.hash.outputs.sha256 }}
+          EOF
+          sed -i 's/^          //' release-notes.txt
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-out/* --clobber
+            gh release edit "$TAG" --notes-file release-notes.txt --latest
+          else
+            gh release create "$TAG" release-out/* \
+              --title "GENIE BAZAR Android App $TAG" \
+              --notes-file release-notes.txt \
+              --latest
+          fi
