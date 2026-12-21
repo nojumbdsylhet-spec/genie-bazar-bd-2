@@ -8,7 +8,9 @@ import {
 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { formatDateTime, formatPrice } from '../lib/format.ts';
+import { buildShareUrl } from '../lib/share.ts';
 import type { OrderRecord, OrderStatus, PublicSettings } from '../types.ts';
+import { ShareModalTrigger } from './UniversalShare.tsx';
 
 interface TrackOrderViewProps {
   settings: PublicSettings;
@@ -76,13 +78,25 @@ export function TrackOrderView({
 
   return (
     <main className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-10 lg:py-14">
-      <div className="mb-8">
-        <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#003B24]">
-          Track Your Order
-        </h1>
-        <p className="text-sm text-[#003B24]/75 mt-1.5">
-          Enter both your unique Order ID and the phone number used during checkout to verify and view live delivery progress.
-        </p>
+      <div className="mb-8 flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#003B24]">
+            Track Your Order
+          </h1>
+          <p className="text-sm text-[#003B24]/75 mt-1.5">
+            Enter both your unique Order ID and the phone number used during checkout to verify and view live delivery progress.
+          </p>
+        </div>
+        <ShareModalTrigger
+          url={buildShareUrl({ view: 'track' })}
+          title={`Order Tracking — ${settings.site_name}`}
+          text={`${settings.site_name}-এ আপনার অর্ডার সহজেই ট্র্যাক করুন:`}
+          label="Share"
+          modalTag="অর্ডার ট্র্যাকিং পেজ শেয়ার"
+          variant="outline"
+          size="sm"
+          ariaLabel="Share Order Tracking page"
+        />
       </div>
 
       <form

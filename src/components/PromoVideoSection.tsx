@@ -1,5 +1,7 @@
 import { Megaphone, Pause, Play, Volume2, VolumeX } from 'lucide-react';
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { buildShareUrl } from '../lib/share.ts';
+import { ShareModalTrigger } from './UniversalShare.tsx';
 
 const ADVERTISEMENT_VIDEO_SRC =
   '/assets/aistudio/Genie_Bazar_promo_script_32b4rrba02__1__f78dad15.mp4';
@@ -118,9 +120,21 @@ export function PromoVideoSection() {
               <span>Advertisement</span>
             </button>
           </div>
-          <span className="text-xs font-medium text-[#003B24]/60">
-            Featured Video Ad
-          </span>
+          <div className="flex items-center gap-2.5">
+            <span className="hidden sm:inline text-xs font-medium text-[#003B24]/60">
+              Featured Video Ad
+            </span>
+            <ShareModalTrigger
+              url={buildShareUrl({ section: 'advertisement-video-tab' })}
+              title="GENIE BAZAR Featured Advertisement Video"
+              text="GENIE BAZAR-এর প্রমো ভিডিওটি দেখুন সরাসরি আমাদের ওয়েবসাইটে:"
+              label="Share"
+              modalTag="ভিডিও শেয়ার করুন"
+              variant="outline"
+              size="xs"
+              ariaLabel="Share GENIE BAZAR advertisement video"
+            />
+          </div>
         </div>
 
         {/* Clean Video Player (no banner overlay) */}

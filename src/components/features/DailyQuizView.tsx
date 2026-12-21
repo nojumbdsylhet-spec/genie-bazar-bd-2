@@ -10,7 +10,9 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { buildShareUrl } from '../../lib/share.ts';
 import type { DailyQuizDay, DailyQuizPayload } from '../../types.ts';
+import { ShareModalTrigger } from '../UniversalShare.tsx';
 
 interface DailyQuizViewProps {
   onBackToStore: () => void;
@@ -221,7 +223,21 @@ export function DailyQuizView({ onBackToStore }: DailyQuizViewProps) {
           ))}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <ShareModalTrigger
+            url={buildShareUrl({ view: 'quiz' })}
+            title={`Daily Quiz (${activeDay.date}) — GENIE BAZAR`}
+            text={
+              answeredCount > 0
+                ? `GENIE BAZAR Daily Quiz-এ আমার স্কোর ${scorePoints} pts (${correctCount}/${activeDay.questions.length})! আপনিও অংশ নিন:`
+                : `GENIE BAZAR-এ আজকের Islamic & General Knowledge কুইজে অংশ নিন:`
+            }
+            label="Share Quiz"
+            modalTag="ডেইলি কুইজ শেয়ার করুন"
+            variant="solid-green"
+            size="sm"
+            ariaLabel="Share Daily Quiz page"
+          />
           <button
             type="button"
             onClick={handleResetDay}

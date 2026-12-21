@@ -1,5 +1,6 @@
 import { Check, Copy, ExternalLink, MessageCircle, Share2 } from 'lucide-react';
 import { useState } from 'react';
+import { getShareOrigin } from '../../lib/share.ts';
 
 interface GameShareBarProps {
   gameId?: string;
@@ -9,10 +10,7 @@ interface GameShareBarProps {
 }
 
 function buildShareUrl(gameId?: string): string {
-  const origin =
-    typeof window !== 'undefined' && window.location.origin
-      ? window.location.origin
-      : 'https://genie-bazar-bd.vercel.app';
+  const origin = getShareOrigin();
   const params = new URLSearchParams();
   params.set('view', 'gaming');
   if (gameId) {

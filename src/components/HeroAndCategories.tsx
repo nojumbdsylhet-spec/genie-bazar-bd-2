@@ -1,8 +1,10 @@
 import { ArrowRight, ChevronLeft, ChevronRight, Grid3X3 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { isSafeHttpOrLocalUrl } from '../lib/format.ts';
+import { buildShareUrl } from '../lib/share.ts';
 import type { Category, HeroSlide, Product } from '../types.ts';
 import { ResilientImage } from './ResilientImage.tsx';
+import { ShareModalTrigger } from './UniversalShare.tsx';
 
 interface HeroAndCategoriesProps {
   categories: Category[];
@@ -59,9 +61,24 @@ export function HeroAndCategories({
                   Categories
                 </h2>
               </div>
-              <span className="text-xs font-mono-num text-[#003B24]/60">
-                {categories.length}
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-mono-num text-[#003B24]/60">
+                  {categories.length}
+                </span>
+                <ShareModalTrigger
+                  url={buildShareUrl({
+                    categoryId: selectedCategoryId,
+                    section: 'featured-products',
+                  })}
+                  title="GENIE BAZAR Categories & Products"
+                  text="GENIE BAZAR-এর সব ক্যাটাগরি ও পণ্য দেখুন:"
+                  modalTag="ক্যাটাগরি শেয়ার"
+                  variant="ghost"
+                  size="icon"
+                  className="w-7 h-7"
+                  ariaLabel="Share GENIE BAZAR categories"
+                />
+              </div>
             </div>
 
             <div className="flex lg:flex-col gap-1.5 overflow-x-auto lg:overflow-visible pb-1 lg:pb-0">
@@ -134,6 +151,20 @@ export function HeroAndCategories({
               onMouseEnter={() => setIsPaused(true)}
               onMouseLeave={() => setIsPaused(false)}
             >
+              {slideCount > 0 ? (
+                <div className="absolute top-3 right-3 z-20">
+                  <ShareModalTrigger
+                    url={buildShareUrl({ view: 'home' })}
+                    title={heroSlides[safeIndex]?.title || 'GENIE BAZAR Featured Showcase'}
+                    text={`${heroSlides[safeIndex]?.title || 'GENIE BAZAR'} — দেখুন আমাদের ওয়েবসাইটে:`}
+                    label="Share"
+                    modalTag="হিরো অফার শেয়ার"
+                    variant="glass"
+                    size="xs"
+                    ariaLabel="Share featured showcase"
+                  />
+                </div>
+              ) : null}
               {slideCount === 0 ? (
                 <div className="w-full h-full flex flex-col items-center justify-center p-8 sm:p-10 text-center text-white">
                   <h1 className="font-display text-2xl sm:text-4xl font-bold mb-3">

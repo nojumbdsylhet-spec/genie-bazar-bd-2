@@ -10,12 +10,14 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { playAzanSound, stopAzanSound } from '../lib/azanAudio.ts';
+import { buildShareUrl } from '../lib/share.ts';
 import {
   BANGLADESH_PRESETS,
   calculatePrayerSchedule,
   type AsrSchool,
   type PrayerWaqt,
 } from '../lib/prayerTimes.ts';
+import { ShareModalTrigger } from './UniversalShare.tsx';
 
 interface PrayerTimesViewProps {
   enabled?: boolean;
@@ -378,6 +380,17 @@ export function PrayerTimesView({
                   </option>
                 ))}
               </select>
+
+              <ShareModalTrigger
+                url={buildShareUrl({ view: 'prayer' })}
+                title={`Prayer Times (${location.label}) — GENIE BAZAR`}
+                text={`${location.label}-এর পাঁচ ওয়াক্ত নামাজের সময়সূচি দেখুন GENIE BAZAR ওয়েবসাইটে (পরবর্তী: ${schedule.nextWaqt.nameBn} ${schedule.nextWaqt.formatted12}):`}
+                label="Share"
+                modalTag="নামাজের সময়সূচি শেয়ার"
+                variant="glass"
+                size="sm"
+                ariaLabel="Share Prayer Times page"
+              />
             </div>
 
             {permissionDenied ? (

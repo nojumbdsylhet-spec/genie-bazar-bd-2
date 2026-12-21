@@ -1,8 +1,10 @@
 import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { isSafeHttpOrLocalUrl } from '../lib/format.ts';
+import { buildShareUrl } from '../lib/share.ts';
 import type { PromoSlide } from '../types.ts';
 import { ResilientImage } from './ResilientImage.tsx';
+import { ShareModalTrigger } from './UniversalShare.tsx';
 
 interface PromoBannerProps {
   promoSlides: PromoSlide[];
@@ -77,6 +79,26 @@ export function PromoBanner({ promoSlides, onSlideLink }: PromoBannerProps) {
         onMouseEnter={() => setIsPaused(true)}
         onMouseLeave={() => setIsPaused(false)}
       >
+        <div className="absolute top-3 right-3 z-20">
+          <ShareModalTrigger
+            url={buildShareUrl({ section: 'featured-products' })}
+            title={
+              slideCount > 0 && promoSlides[safeIndex]?.title
+                ? `${promoSlides[safeIndex].title} — GENIE BAZAR`
+                : 'GENIE BAZAR Special Deals & Offers'
+            }
+            text={
+              slideCount > 0 && promoSlides[safeIndex]?.title
+                ? `${promoSlides[safeIndex].title} — GENIE BAZAR-এর স্পেশাল অফার দেখুন:`
+                : 'GENIE BAZAR-এর স্পেশাল ডিল ও অফার দেখুন:'
+            }
+            label="Share"
+            modalTag="অফার শেয়ার করুন"
+            variant="glass"
+            size="xs"
+            ariaLabel="Share promotional offer"
+          />
+        </div>
         {slideCount === 0 ? (
           <div className="w-full h-full min-h-[190px] sm:min-h-[230px] lg:min-h-[250px] bg-gradient-to-r from-[#003B24] via-[#005828] to-[#008A2E] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5 px-6 py-8 sm:px-12">
             <div className="max-w-2xl text-white">

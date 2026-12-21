@@ -2,6 +2,7 @@ import { Check, Copy, Mail, MessageCircle, Send, Share2, X } from 'lucide-react'
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { formatPrice } from '../lib/format.ts';
+import { getShareOrigin } from '../lib/share.ts';
 import type { Product } from '../types.ts';
 
 interface ProductShareBarProps {
@@ -12,11 +13,7 @@ interface ProductShareBarProps {
 }
 
 export function buildProductShareUrl(productId: number): string {
-  const origin =
-    typeof window !== 'undefined' && window.location.origin
-      ? window.location.origin
-      : 'https://genie-bazar-bd.vercel.app';
-  return `${origin}/?product=${productId}`;
+  return `${getShareOrigin()}/?product=${productId}`;
 }
 
 function copyTextFallback(text: string): Promise<void> {

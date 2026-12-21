@@ -15,7 +15,9 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatDateTime } from '../../lib/format.ts';
+import { buildShareUrl, getShareOrigin } from '../../lib/share.ts';
 import type { PublicDailyNewsPayload, PublicNewsArticle } from '../../types.ts';
+import { ShareModalTrigger } from '../UniversalShare.tsx';
 
 interface DailyNewsViewProps {
   initialArticleId?: string | null;
@@ -34,14 +36,10 @@ function formatRemainingTime(expiresAtIso: string, nowMs: number): string {
 }
 
 function buildNewsShareUrl(articleId: string): string {
-  const origin =
-    typeof window !== 'undefined' && window.location.origin
-      ? window.location.origin
-      : 'https://genie-bazar-bd.vercel.app';
   const params = new URLSearchParams();
   params.set('view', 'news');
   params.set('article', articleId);
-  return `${origin}/?${params.toString()}`;
+  return `${getShareOrigin()}/?${params.toString()}`;
 }
 
 export function DailyNewsView({ initialArticleId, onBackToStore }: DailyNewsViewProps) {
@@ -333,6 +331,18 @@ export function DailyNewsView({ initialArticleId, onBackToStore }: DailyNewsView
             <p className="text-xs sm:text-sm text-white/85">
               সর্বশেষ সংবাদ সরাসরি GENIE BAZAR ওয়েবসাইটেই পড়ুন এবং বন্ধুদের সাথে শেয়ার করুন। প্রতিটি খবর সর্বোচ্চ {expiryHours} ঘণ্টা পর্যন্ত দৃশ্যমান থাকে এবং সময় শেষ হলে স্বয়ংক্রিয়ভাবে মুছে যায়।
             </p>
+            <div className="pt-1">
+              <ShareModalTrigger
+                url={buildShareUrl({ view: 'news' })}
+                title="Daily News — GENIE BAZAR"
+                text="GENIE BAZAR Daily News-এর সর্বশেষ সংবাদ পড়ুন সরাসরি আমাদের ওয়েবসাইটে:"
+                label="Share Daily News"
+                modalTag="ডেইলি নিউজ শেয়ার করুন"
+                variant="glass"
+                size="sm"
+                ariaLabel="Share Daily News page"
+              />
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3 shrink-0">

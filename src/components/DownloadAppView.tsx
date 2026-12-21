@@ -17,7 +17,9 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DEFAULT_BRAND_LOGO } from '../lib/brand.ts';
+import { buildShareUrl } from '../lib/share.ts';
 import type { AppReleaseInfo } from '../types.ts';
+import { ShareBar, ShareModalTrigger } from './UniversalShare.tsx';
 
 interface DownloadAppViewProps {
   onBackToStore: () => void;
@@ -204,6 +206,14 @@ export function DownloadAppView({ onBackToStore }: DownloadAppViewProps) {
         .filter(Boolean)
     : [];
 
+  const downloadShareUrl = buildShareUrl({ view: 'download' });
+  const downloadShareTitle = release?.version
+    ? `GENIE BAZAR Android App (v${release.version}) — Official Download`
+    : 'GENIE BAZAR Official Android App — Download';
+  const downloadShareText = release?.version
+    ? `GENIE BAZAR Android App (v${release.version}) ডাউনলোড করুন সরাসরি আমাদের ওয়েবসাইট থেকে:`
+    : 'GENIE BAZAR-এর অফিসিয়াল Android App ডাউনলোড করুন সরাসরি আমাদের ওয়েবসাইট থেকে:';
+
   return (
     <main className="max-w-[1040px] mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 space-y-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -301,6 +311,17 @@ export function DownloadAppView({ onBackToStore }: DownloadAppViewProps) {
                       Cancel
                     </button>
                   ) : null}
+
+                  <ShareModalTrigger
+                    url={downloadShareUrl}
+                    title={downloadShareTitle}
+                    text={downloadShareText}
+                    label="Share App"
+                    modalTag="GENIE BAZAR অ্যাপ শেয়ার করুন"
+                    variant="glass"
+                    size="md"
+                    ariaLabel="Share GENIE BAZAR Android App download page"
+                  />
                 </div>
 
                 {/* Live Download Progress Bar */}
@@ -407,6 +428,18 @@ export function DownloadAppView({ onBackToStore }: DownloadAppViewProps) {
             </div>
           </div>
         </div>
+      </section>
+
+      {/* Share App Download Page */}
+      <section aria-label="Share GENIE BAZAR Android App">
+        <ShareBar
+          url={downloadShareUrl}
+          title={downloadShareTitle}
+          text={downloadShareText}
+          heading="অ্যাপ ডাউনলোড পেজ শেয়ার করুন"
+          subtitle="এই লিংকটি WhatsApp, Facebook, Messenger বা যেকোনো জায়গায় শেয়ার করুন—ক্লিক করে সবাই সরাসরি আপনার ওয়েবসাইটে এসে অ্যাপ ডাউনলোড করতে পারবে।"
+          showLinkBox
+        />
       </section>
 
       {/* Release Details Grid */}

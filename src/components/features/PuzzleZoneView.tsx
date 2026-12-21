@@ -11,7 +11,9 @@ import {
   Trophy,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { buildShareUrl } from '../../lib/share.ts';
 import type { DailyPuzzleDay, DailyPuzzlePayload } from '../../types.ts';
+import { ShareModalTrigger } from '../UniversalShare.tsx';
 
 interface PuzzleZoneViewProps {
   onBackToStore: () => void;
@@ -326,6 +328,20 @@ export function PuzzleZoneView({ onBackToStore }: PuzzleZoneViewProps) {
               <span>{a.date}</span>
             </button>
           ))}
+          <ShareModalTrigger
+            url={buildShareUrl({ view: 'puzzle' })}
+            title={`Puzzle Zone (${activeDay.date}) — GENIE BAZAR`}
+            text={
+              totalDayScore > 0
+                ? `GENIE BAZAR Puzzle Zone-এ আমার স্কোর ${totalDayScore} pts! আপনিও Sudoku, Math ও Word Puzzle সমাধান করুন:`
+                : 'GENIE BAZAR Puzzle Zone-এ আজকের Sudoku, Math ও Word Puzzle সমাধান করুন:'
+            }
+            label="Share"
+            modalTag="পাজল জোন শেয়ার"
+            variant="solid-green"
+            size="xs"
+            ariaLabel="Share Puzzle Zone page"
+          />
           <button
             type="button"
             onClick={onBackToStore}

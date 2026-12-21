@@ -112,6 +112,11 @@ export default function App() {
     const raw = Number(new URLSearchParams(window.location.search).get('product'));
     return Number.isInteger(raw) && raw > 0 ? raw : null;
   });
+  const [deepLinkCategoryId, setDeepLinkCategoryId] = useState<number | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const raw = Number(new URLSearchParams(window.location.search).get('category'));
+    return Number.isInteger(raw) && raw > 0 ? raw : null;
+  });
   const [initialGameId, setInitialGameId] = useState<string | null>(() => {
     if (typeof window === 'undefined') return null;
     return new URLSearchParams(window.location.search).get('game');
@@ -392,7 +397,7 @@ export default function App() {
     fetchCustomerSession();
   }, [fetchStorefront, fetchFeatureFlags, fetchCustomerSession]);
 
-  // Open ?product=<id> deep links (e.g. from Product Launch Notification emails)
+  // Open ?product=<id> deep links (e.g. from shared links or Product Launch Notification emails)
   useEffect(() => {
     if (!storefront || deepLinkProductId === null) return;
     const matched = storefront.products.find((p) => p.id === deepLinkProductId);
@@ -402,6 +407,28 @@ export default function App() {
     }
     setDeepLinkProductId(null);
   }, [storefront, deepLinkProductId]);
+
+  // Open ?category=<id> deep links and initial #<sectionId> anchors from shared links
+  useEffect(() => {
+    if (!storefront) return;
+    if (deepLinkCategoryId !== null) {
+      const exists = storefront.categories.some((c) => c.id === deepLinkCategoryId);
+      if (exists) {
+        setSelectedCategoryId(deepLinkCategoryId);
+        setActiveView('home');
+      }
+      setDeepLinkCategoryId(null);
+    }
+    if (typeof window !== 'undefined' && window.location.hash) {
+      const targetId = window.location.hash.slice(1);
+      if (targetId && !targetId.includes('=')) {
+        window.setTimeout(() => {
+          const el = document.getElementById(targetId);
+          if (el) el.scrollIntoView({ behavior: 'smooth' });
+        }, 120);
+      }
+    }
+  }, [storefront, deepLinkCategoryId]);
 
   // Sync cart items with latest product stock/price when storefront reloads
   useEffect(() => {
@@ -431,8 +458,22 @@ export default function App() {
         if (view !== 'news') {
           setInitialNewsArticleId(null);
         }
-        if (typeof window !== 'undefined' && window.location.search) {
-          window.history.replaceState(null, '', window.location.pathname);
+        if (typeof window !== 'undefined') {
+          if (
+            view === 'download' ||
+            view === 'prayer' ||
+            view === 'quiz' ||
+            view === 'weather' ||
+            view === 'puzzle' ||
+            view === 'news' ||
+            view === 'track'
+          ) {
+            const params = new URLSearchParams();
+            params.set('view', view);
+            window.history.replaceState(null, '', `${window.location.pathname}?${params.toString()}`);
+          } else if (view === 'home' && window.location.search) {
+            window.history.replaceState(null, '', window.location.pathname);
+          }
         }
       }
       if (sectionId) {

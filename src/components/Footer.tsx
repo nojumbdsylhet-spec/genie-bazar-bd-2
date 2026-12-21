@@ -2,8 +2,10 @@ import { Clock, Globe, Mail, MapPin, Phone } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { DEFAULT_BRAND_LOGO, resolveBrandLogoUrl } from '../lib/brand.ts';
 import { isSafeHttpOrLocalUrl } from '../lib/format.ts';
+import { buildShareUrl } from '../lib/share.ts';
 import type { PublicAnalyticsSummary, PublicSettings } from '../types.ts';
 import type { ActiveView } from './Header.tsx';
+import { ShareModalTrigger } from './UniversalShare.tsx';
 
 interface FooterProps {
   settings: PublicSettings;
@@ -67,6 +69,28 @@ export function Footer({
             <p className="text-sm text-white/80 leading-relaxed">
               {settings.about_text}
             </p>
+            <div className="pt-1 flex flex-wrap items-center gap-2">
+              <ShareModalTrigger
+                url={buildShareUrl({ view: 'home' })}
+                title={`${settings.site_name} — Official Online Store`}
+                text={`${settings.site_name} ওয়েবসাইটে ভিজিট করুন—সেরা পণ্য, অফার, গেমিং জোন ও Android App এক জায়গায়:`}
+                label="Share Website"
+                modalTag={`${settings.site_name} ওয়েবসাইট শেয়ার`}
+                variant="dark-outline"
+                size="sm"
+                ariaLabel={`Share ${settings.site_name} website`}
+              />
+              <ShareModalTrigger
+                url={buildShareUrl({ view: 'download' })}
+                title={`${settings.site_name} Android App — Official Download`}
+                text={`${settings.site_name}-এর অফিসিয়াল Android App ডাউনলোড করুন সরাসরি ওয়েবসাইট থেকে:`}
+                label="Share App"
+                modalTag={`${settings.site_name} অ্যাপ শেয়ার`}
+                variant="dark-outline"
+                size="sm"
+                ariaLabel={`Share ${settings.site_name} Android App download page`}
+              />
+            </div>
           </div>
 
           {/* Important Links */}

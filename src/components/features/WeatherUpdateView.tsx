@@ -14,6 +14,8 @@ import {
   Wind,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { buildShareUrl } from '../../lib/share.ts';
+import { ShareModalTrigger } from '../UniversalShare.tsx';
 
 interface WeatherUpdateViewProps {
   enabled: boolean;
@@ -250,6 +252,24 @@ export function WeatherUpdateView({ enabled, onBackToStore }: WeatherUpdateViewP
                   <span>Refresh Live</span>
                 </button>
               ) : null}
+              <ShareModalTrigger
+                url={buildShareUrl({ view: 'weather' })}
+                title={
+                  coords?.label
+                    ? `Weather Update (${coords.label}) — GENIE BAZAR`
+                    : 'Live Weather Update — GENIE BAZAR'
+                }
+                text={
+                  weather && coords?.label
+                    ? `${coords.label}-এ এখন ${Math.round(weather.current.temperature_2m)}°C (${describeWeatherCode(weather.current.weather_code).label})। লাইভ আবহাওয়া দেখুন GENIE BAZAR ওয়েবসাইটে:`
+                    : 'লাইভ আবহাওয়ার আপডেট দেখুন সরাসরি GENIE BAZAR ওয়েবসাইটে:'
+                }
+                label="Share"
+                modalTag="আবহাওয়া আপডেট শেয়ার"
+                variant="glass"
+                size="sm"
+                ariaLabel="Share live weather update"
+              />
             </div>
           </div>
 

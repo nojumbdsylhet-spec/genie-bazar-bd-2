@@ -15,6 +15,7 @@ import {
 import { useEffect, useState } from 'react';
 import { DEFAULT_BRAND_LOGO, resolveBrandLogoUrl } from '../lib/brand.ts';
 import { isSafeHttpOrLocalUrl } from '../lib/format.ts';
+import { buildShareUrl } from '../lib/share.ts';
 import type {
   Category,
   CommunityFeatureFlags,
@@ -23,6 +24,7 @@ import type {
   RegisteredCustomer,
 } from '../types.ts';
 import { SmartSearchBox } from './SmartSearchBox.tsx';
+import { ShareModalTrigger } from './UniversalShare.tsx';
 
 export type ActiveView =
   | 'home'
@@ -94,6 +96,21 @@ export function Header({
     setMobileMenuOpen(false);
     onNavigate(view, sectionId);
   };
+
+  const currentShareTarget =
+    activeView === 'download' ||
+    activeView === 'gaming' ||
+    activeView === 'prayer' ||
+    activeView === 'quiz' ||
+    activeView === 'weather' ||
+    activeView === 'puzzle' ||
+    activeView === 'news' ||
+    activeView === 'track'
+      ? { view: activeView }
+      : { view: 'home' as const };
+  const currentShareUrl = buildShareUrl(currentShareTarget);
+  const currentShareTitle = `${settings.site_name} — Smart Shopping & More`;
+  const currentShareText = `${settings.site_name} ওয়েবসাইটটি দেখুন—শপিং, অফার, গেমিং জোন, নামাজের সময়সূচি, ডেইলি নিউজ ও অফিসিয়াল Android App!`;
 
   return (
     <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-[#003B24]/10">
@@ -169,6 +186,18 @@ export function Header({
             >
               Track Order
             </button>
+
+            <ShareModalTrigger
+              url={currentShareUrl}
+              title={currentShareTitle}
+              text={currentShareText}
+              label="Share"
+              modalTag={`${settings.site_name} শেয়ার করুন`}
+              variant="outline"
+              size="sm"
+              ariaLabel="Share GENIE BAZAR website"
+              className="w-9 px-0 sm:w-auto sm:h-10 sm:px-2.5 [&_span]:hidden sm:[&_span]:inline"
+            />
 
             <button
               type="button"

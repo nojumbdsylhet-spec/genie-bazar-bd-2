@@ -1,8 +1,10 @@
 import { ExternalLink, ShoppingBag } from 'lucide-react';
 import { formatPrice, isSafeHttpOrLocalUrl } from '../lib/format.ts';
+import { buildShareUrl } from '../lib/share.ts';
 import type { Category, Product } from '../types.ts';
 import { ResilientImage } from './ResilientImage.tsx';
 import { ProductQuickShareTrigger } from './ProductShareBar.tsx';
+import { ShareModalTrigger } from './UniversalShare.tsx';
 
 interface ProductGridProps {
   products: Product[];
@@ -82,6 +84,25 @@ export function ProductGrid({
             <option value="price-asc">Price: Low to High</option>
             <option value="price-desc">Price: High to Low</option>
           </select>
+
+          <ShareModalTrigger
+            url={buildShareUrl({
+              categoryId: selectedCategoryId,
+              section: 'featured-products',
+            })}
+            title={`${activeCategoryName} — GENIE BAZAR`}
+            text={`GENIE BAZAR-এ "${activeCategoryName}" কালেকশন দেখুন:`}
+            label="Share"
+            modalTag={
+              selectedCategoryId !== null
+                ? 'ক্যাটাগরি শেয়ার করুন'
+                : 'শপ শেয়ার করুন'
+            }
+            variant="outline"
+            size="sm"
+            className="h-10"
+            ariaLabel={`Share ${activeCategoryName} collection`}
+          />
         </div>
       </div>
 
