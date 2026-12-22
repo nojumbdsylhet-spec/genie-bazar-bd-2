@@ -3,9 +3,9 @@ import crypto7 from "crypto";
 import "dotenv/config";
 import { EventEmitter } from "events";
 import express from "express";
-import fs2 from "fs";
+import fs3 from "fs";
 import multer from "multer";
-import path2 from "path";
+import path3 from "path";
 
 // src/lib/smartSearch.ts
 function normalizeSearchText(input) {
@@ -2340,7 +2340,188 @@ async function createOrder(input) {
     p_free_delivery_threshold: input.freeDeliveryThreshold
   });
   if (error) {
-    throw new Error(error.message || "Unable to place order.");
+    const errMsg = String(error.message || "");
+    if (!/external partner link/i.test(errMsg)) {
+      throw new Error(errMsg || "Unable to place order.");
+    }
+    const qtyByProduct = /* @__PURE__ */ new Map();
+    for (const rawItem of input.items) {
+      const pid = Number(rawItem.product_id);
+      const qty = Math.floor(Number(rawItem.quantity));
+      if (!Number.isFinite(pid) || pid <= 0 || !Number.isFinite(qty) || qty <= 0 || qty > 99) {
+        throw new Error("Invalid cart item quantity.");
+      }
+      const nextQty = (qtyByProduct.get(pid) || 0) + qty;
+      if (nextQty > 99) {
+        throw new Error("Invalid cart item quantity.");
+      }
+      qtyByProduct.set(pid, nextQty);
+    }
+    if (qtyByProduct.size === 0) {
+      throw new Error("Your cart is empty.");
+    }
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    const productIds = Array.from(qtyByProduct.keys());
+    const { data: fetchedProducts, error: productsErr } = await client.from("products").select("id, name, price, stock, is_active, images").in("id", productIds);
+    if (productsErr) throwSupabaseError("createOrder.fallbackProducts", productsErr);
+    const productMap = /* @__PURE__ */ new Map();
+    for (const row of fetchedProducts || []) {
+      productMap.set(Number(row.id), row);
+    }
+    let subtotal = 0;
+    const lineItems = [];
+    for (const [productId, qty] of qtyByProduct.entries()) {
+      const prod = productMap.get(productId);
+      if (!prod || !prod.is_active) {
+        throw new Error("One of the selected products is no longer available.");
+      }
+      const name = String(prod.name || "Product");
+      const price = Number(prod.price);
+      const stock = Number(prod.stock);
+      if (!Number.isFinite(price) || price < 0) {
+        throw new Error(`Invalid price for "${name}".`);
+      }
+      if (!Number.isFinite(stock) || stock < qty) {
+        throw new Error(`Only ${Math.max(0, stock)} unit(s) left in stock for "${name}".`);
+      }
+      const imagesArr = Array.isArray(prod.images) ? prod.images : [];
+      const firstImage = typeof imagesArr[0] === "string" ? imagesArr[0] : "";
+      const lineTotal = Number((price * qty).toFixed(2));
+      subtotal += lineTotal;
+      lineItems.push({
+        product_id: productId,
+        product_name: name,
+        product_image: firstImage,
+        unit_price: price,
+        quantity: qty,
+        line_total: lineTotal,
+        expected_stock: stock
+      });
+    }
+    subtotal = Number(subtotal.toFixed(2));
+    const qualifiesFree = input.freeDeliveryThreshold > 0 && subtotal >= input.freeDeliveryThreshold;
+    const deliveryFee = qualifiesFree ? 0 : Math.max(0, Number(input.deliveryFee || 0));
+    const totalAmount = Number((subtotal + deliveryFee).toFixed(2));
+    const decremented = [];
+    const rollbackStock = async () => {
+      for (const dec of decremented) {
+        const { data: latest } = await client.from("products").select("stock").eq("id", dec.product_id).maybeSingle();
+        if (latest) {
+          await client.from("products").update({ stock: Number(latest.stock) + dec.quantity, updated_at: (/* @__PURE__ */ new Date()).toISOString() }).eq("id", dec.product_id);
+        }
+      }
+    };
+    try {
+      for (const item of lineItems) {
+        let updated = false;
+        let currentExpected = item.expected_stock;
+        for (let retry = 0; retry < 2; retry += 1) {
+          if (currentExpected < item.quantity) {
+            throw new Error(
+              `Only ${Math.max(0, currentExpected)} unit(s) left in stock for "${item.product_name}".`
+            );
+          }
+          const nextStock = currentExpected - item.quantity;
+          const { data: updatedRows, error: decErr } = await client.from("products").update({ stock: nextStock, updated_at: nowIso }).eq("id", item.product_id).eq("stock", currentExpected).select("id, stock");
+          if (decErr) throwSupabaseError("createOrder.decrementStock", decErr);
+          if (updatedRows && updatedRows.length > 0) {
+            decremented.push({
+              product_id: item.product_id,
+              quantity: item.quantity,
+              new_stock: nextStock
+            });
+            updated = true;
+            break;
+          }
+          const { data: fresh } = await client.from("products").select("stock").eq("id", item.product_id).maybeSingle();
+          if (!fresh) {
+            throw new Error("One of the selected products is no longer available.");
+          }
+          currentExpected = Number(fresh.stock);
+        }
+        if (!updated) {
+          throw new Error(
+            `Stock changed while placing your order for "${item.product_name}". Please try again.`
+          );
+        }
+      }
+      const { data: existingCust, error: custLookupErr } = await client.from("customers").select("id, order_count, total_spent").eq("customer_phone_normalized", input.normalizedPhone).maybeSingle();
+      if (custLookupErr) throwSupabaseError("createOrder.custLookup", custLookupErr);
+      let customerId;
+      if (existingCust) {
+        customerId = Number(existingCust.id);
+        const { error: custUpdateErr } = await client.from("customers").update({
+          customer_name: input.customerName,
+          customer_phone: input.customerPhone,
+          delivery_address: input.deliveryAddress,
+          order_count: Number(existingCust.order_count || 0) + 1,
+          total_spent: Number((Number(existingCust.total_spent || 0) + totalAmount).toFixed(2)),
+          last_order_at: nowIso,
+          updated_at: nowIso
+        }).eq("id", customerId);
+        if (custUpdateErr) throwSupabaseError("createOrder.custUpdate", custUpdateErr);
+      } else {
+        const { data: newCust, error: custInsertErr } = await client.from("customers").insert({
+          customer_name: input.customerName,
+          customer_phone: input.customerPhone,
+          customer_phone_normalized: input.normalizedPhone,
+          delivery_address: input.deliveryAddress,
+          order_count: 1,
+          total_spent: totalAmount,
+          last_order_at: nowIso,
+          created_at: nowIso,
+          updated_at: nowIso
+        }).select("id").single();
+        if (custInsertErr) throwSupabaseError("createOrder.custInsert", custInsertErr);
+        customerId = Number(newCust.id);
+      }
+      const { data: newOrder, error: orderInsertErr } = await client.from("orders").insert({
+        order_code: orderCode,
+        customer_id: customerId,
+        customer_name: input.customerName,
+        customer_phone: input.customerPhone,
+        customer_phone_normalized: input.normalizedPhone,
+        delivery_address: input.deliveryAddress,
+        order_notes: input.orderNotes || "",
+        subtotal,
+        delivery_fee: deliveryFee,
+        total_amount: totalAmount,
+        status: "Pending",
+        created_at: nowIso,
+        updated_at: nowIso
+      }).select("id").single();
+      if (orderInsertErr) throwSupabaseError("createOrder.orderInsert", orderInsertErr);
+      const fallbackOrderId = Number(newOrder.id);
+      const { error: itemsInsertErr } = await client.from("order_items").insert(
+        lineItems.map((item) => ({
+          order_id: fallbackOrderId,
+          product_id: item.product_id,
+          product_name: item.product_name,
+          product_image: item.product_image,
+          unit_price: item.unit_price,
+          quantity: item.quantity,
+          line_total: item.line_total
+        }))
+      );
+      if (itemsInsertErr) {
+        await client.from("orders").delete().eq("id", fallbackOrderId);
+        throwSupabaseError("createOrder.itemsInsert", itemsInsertErr);
+      }
+      await client.from("order_status_history").insert({
+        order_id: fallbackOrderId,
+        status: "Pending",
+        note: "Order placed on website checkout",
+        changed_at: nowIso
+      });
+      const created2 = await getOrderRecord2(fallbackOrderId);
+      if (!created2) {
+        throw new Error("Order created but could not be loaded.");
+      }
+      return created2;
+    } catch (fallbackErr) {
+      await rollbackStock();
+      throw fallbackErr;
+    }
   }
   const created = await getOrderRecord2(Number(orderId));
   if (!created) {
@@ -3304,11 +3485,6 @@ async function createOrder2(input) {
       const product = getProductById(reqItem.product_id);
       if (!product || !product.is_active) {
         throw new Error("One of the selected products is no longer available.");
-      }
-      if (product.product_type !== "direct") {
-        throw new Error(
-          `"${product.name}" must be purchased via its external partner link.`
-        );
       }
       if (product.stock < reqItem.quantity) {
         throw new Error(
@@ -7840,6 +8016,186 @@ function buildSearchAnalyticsCsv(payload) {
   return [header, ...lines].join("\r\n");
 }
 
+// server/ogMeta.ts
+import fs2 from "fs";
+import path2 from "path";
+var DEFAULT_PUBLIC_ORIGIN = "https://genie-bazar-bd.vercel.app";
+function escapeHtmlAttr(raw) {
+  return raw.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+function collapseText(raw, maxLen) {
+  const cleaned = String(raw || "").replace(/\s+/g, " ").trim();
+  if (cleaned.length <= maxLen) return cleaned;
+  return `${cleaned.slice(0, Math.max(0, maxLen - 1)).trimEnd()}\u2026`;
+}
+function resolvePublicOrigin(protocol, hostHeader) {
+  const rawHost = String(hostHeader || "").split(",")[0].trim();
+  if (!rawHost || rawHost.includes("localhost") || rawHost.includes("127.0.0.1") || !/^[a-zA-Z0-9.-]+(?::\d{1,5})?$/.test(rawHost)) {
+    return DEFAULT_PUBLIC_ORIGIN;
+  }
+  const safeProto = protocol === "http" ? "http" : "https";
+  return `${safeProto}://${rawHost}`;
+}
+function resolveSafeImageUrl(rawUrl, origin) {
+  const fallback = `${origin}/brand/genie-bazar-logo.png`;
+  if (!rawUrl || typeof rawUrl !== "string") return fallback;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return fallback;
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
+    return `${origin}${trimmed}`;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return parsed.toString();
+    }
+  } catch {
+    return fallback;
+  }
+  return fallback;
+}
+function detectImageMimeType(url) {
+  const lower = url.split("?")[0].split("#")[0].toLowerCase();
+  if (lower.endsWith(".webp")) return "image/webp";
+  if (lower.endsWith(".png")) return "image/png";
+  if (lower.endsWith(".gif")) return "image/gif";
+  if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+  return "image/jpeg";
+}
+function currencyCodeFromSymbol(symbol) {
+  const s = (symbol || "").trim().toUpperCase();
+  if (s === "\u09F3" || s === "BDT" || s === "TK") return "BDT";
+  if (s === "$" || s === "USD") return "USD";
+  if (s === "\xA3" || s === "GBP") return "GBP";
+  if (s === "\u20AC" || s === "EUR") return "EUR";
+  if (s === "\u20B9" || s === "INR") return "INR";
+  return "BDT";
+}
+function buildProductOgMeta(product, settings, origin) {
+  const siteName = settings.site_name || "GENIE BAZAR";
+  const symbol = settings.currency_symbol || "\u09F3";
+  const shortName = collapseText(product.name, 90);
+  const formattedPrice = `${symbol}${Number(product.price || 0).toLocaleString("en-US", {
+    maximumFractionDigits: 2
+  })}`;
+  const title = `${shortName} \u2014 ${formattedPrice} | ${siteName}`;
+  const descSource = product.description?.trim() ? product.description : `${shortName} (${formattedPrice}) \u2014 Order now or shop online at ${siteName}. Nationwide delivery across Bangladesh.`;
+  const description = collapseText(descSource, 160);
+  const primaryImage = Array.isArray(product.images) ? product.images[0] || "" : "";
+  const imageUrl = resolveSafeImageUrl(primaryImage, origin);
+  const imageType = detectImageMimeType(imageUrl);
+  const canonicalUrl = `${origin}/?product=${product.id}`;
+  return {
+    title,
+    description,
+    imageUrl,
+    imageType,
+    imageAlt: shortName,
+    canonicalUrl,
+    siteName,
+    type: "product",
+    priceAmount: Number(product.price || 0),
+    priceCurrency: currencyCodeFromSymbol(symbol),
+    availability: product.stock > 0 || product.product_type === "external" && Boolean(product.external_url) ? "https://schema.org/InStock" : "https://schema.org/OutOfStock"
+  };
+}
+function buildMetaBlock(og) {
+  const t = escapeHtmlAttr(og.title);
+  const d = escapeHtmlAttr(og.description);
+  const img = escapeHtmlAttr(og.imageUrl);
+  const imgType = escapeHtmlAttr(og.imageType);
+  const imgAlt = escapeHtmlAttr(og.imageAlt);
+  const url = escapeHtmlAttr(og.canonicalUrl);
+  const site = escapeHtmlAttr(og.siteName);
+  const lines = [
+    `<title>${t}</title>`,
+    `<meta name="description" content="${d}" />`,
+    `<link rel="canonical" href="${url}" />`,
+    `<meta property="og:type" content="${og.type}" />`,
+    `<meta property="og:site_name" content="${site}" />`,
+    `<meta property="og:title" content="${t}" />`,
+    `<meta property="og:description" content="${d}" />`,
+    `<meta property="og:url" content="${url}" />`,
+    `<meta property="og:image" content="${img}" />`,
+    `<meta property="og:image:secure_url" content="${img}" />`,
+    `<meta property="og:image:type" content="${imgType}" />`,
+    `<meta property="og:image:alt" content="${imgAlt}" />`,
+    `<meta name="twitter:card" content="summary_large_image" />`,
+    `<meta name="twitter:title" content="${t}" />`,
+    `<meta name="twitter:description" content="${d}" />`,
+    `<meta name="twitter:image" content="${img}" />`,
+    `<meta name="twitter:image:alt" content="${imgAlt}" />`
+  ];
+  if (og.type === "product" && typeof og.priceAmount === "number") {
+    const currency = escapeHtmlAttr(og.priceCurrency || "BDT");
+    lines.push(
+      `<meta property="product:price:amount" content="${escapeHtmlAttr(String(og.priceAmount))}" />`,
+      `<meta property="product:price:currency" content="${currency}" />`
+    );
+    const jsonLd = JSON.stringify({
+      "@context": "https://schema.org",
+      "@type": "Product",
+      name: og.imageAlt,
+      description: og.description,
+      image: [og.imageUrl],
+      url: og.canonicalUrl,
+      offers: {
+        "@type": "Offer",
+        price: og.priceAmount,
+        priceCurrency: og.priceCurrency || "BDT",
+        availability: og.availability || "https://schema.org/InStock",
+        url: og.canonicalUrl
+      }
+    }).replace(/<\/script/gi, "<\\/script");
+    lines.push(`<script type="application/ld+json">${jsonLd}</script>`);
+  }
+  return lines.join("\n    ");
+}
+function injectOgMetaIntoHtml(html, og) {
+  const stripped = html.replace(/<title>[\s\S]*?<\/title>\s*/gi, "").replace(/<meta\s+name=["']description["'][^>]*>\s*/gi, "").replace(/<link\s+rel=["']canonical["'][^>]*>\s*/gi, "").replace(/<meta\s+property=["']og:[^"']+["'][^>]*>\s*/gi, "").replace(/<meta\s+property=["']product:[^"']+["'][^>]*>\s*/gi, "").replace(/<meta\s+name=["']twitter:[^"']+["'][^>]*>\s*/gi, "");
+  const metaBlock = `    ${buildMetaBlock(og)}
+`;
+  if (/<\/head>/i.test(stripped)) {
+    return stripped.replace(/<\/head>/i, `${metaBlock}  </head>`);
+  }
+  return `${metaBlock}${stripped}`;
+}
+function readBuiltIndexHtml() {
+  const candidates = [
+    path2.resolve(process.cwd(), "dist", "index.html"),
+    path2.resolve(process.cwd(), "index.html")
+  ];
+  for (const filePath of candidates) {
+    try {
+      if (fs2.existsSync(filePath)) {
+        const content = fs2.readFileSync(filePath, "utf8");
+        if (content.includes('<div id="root">')) {
+          return content;
+        }
+      }
+    } catch {
+    }
+  }
+  return null;
+}
+function renderFallbackProductHtml(og, redirectUrl) {
+  const safeRedirect = escapeHtmlAttr(redirectUrl);
+  const jsRedirect = JSON.stringify(redirectUrl).replace(/<\/script/gi, "<\\/script");
+  return `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    ${buildMetaBlock(og)}
+    <meta http-equiv="refresh" content="0;url=${safeRedirect}" />
+  </head>
+  <body>
+    <p><a href="${safeRedirect}">Open ${escapeHtmlAttr(og.imageAlt)} on ${escapeHtmlAttr(og.siteName)}</a></p>
+    <script>window.location.replace(${jsRedirect});</script>
+  </body>
+</html>`;
+}
+
 // server/oauthHelpers.ts
 import crypto6 from "node:crypto";
 var STATE_TTL_MS = 10 * 60 * 1e3;
@@ -8646,7 +9002,7 @@ ${itemLines}`,
         await saveMediaAsset3(mediaId, req.file.mimetype, req.file.buffer);
         const usingSupabase = await canUseSupabase();
         if (!process.env.VERCEL && !usingSupabase) {
-          fs2.writeFileSync(path2.resolve(UPLOADS_DIR, mediaId), req.file.buffer);
+          fs3.writeFileSync(path3.resolve(UPLOADS_DIR, mediaId), req.file.buffer);
         }
         res.json({ url: `/api/media/${mediaId}` });
       } catch (saveErr) {
@@ -8710,12 +9066,12 @@ ${itemLines}`,
     "/api/admin/supabase-schema",
     requireAdmin2,
     asyncHandler(async (_req, res) => {
-      const schemaPath = path2.resolve(process.cwd(), "supabase", "schema.sql");
-      if (!fs2.existsSync(schemaPath)) {
+      const schemaPath = path3.resolve(process.cwd(), "supabase", "schema.sql");
+      if (!fs3.existsSync(schemaPath)) {
         res.status(404).json({ error: "Schema file not found." });
         return;
       }
-      const sql = fs2.readFileSync(schemaPath, "utf8");
+      const sql = fs3.readFileSync(schemaPath, "utf8");
       res.json({ sql });
     })
   );
@@ -8975,7 +9331,7 @@ ${itemLines}`,
       const images = Array.isArray(b.images) ? b.images.map((img) => sanitizeLinkUrl(img, false)).filter(Boolean) : [];
       const stock = Math.max(0, Math.floor(Number(b.stock) || 0));
       const productType = b.product_type === "external" ? "external" : "direct";
-      const externalUrl = productType === "external" ? sanitizeLinkUrl(b.external_url, false) : "";
+      const externalUrl = sanitizeLinkUrl(b.external_url, false);
       const isFeatured = b.is_featured !== false;
       const isActive = b.is_active !== false;
       if (!name || !Number.isFinite(price) || price < 0) {
@@ -9030,7 +9386,7 @@ ${itemLines}`,
       const images = Array.isArray(b.images) ? b.images.map((img) => sanitizeLinkUrl(img, false)).filter(Boolean) : existing.images;
       const stock = b.stock !== void 0 ? Math.max(0, Math.floor(Number(b.stock) || 0)) : existing.stock;
       const productType = b.product_type === "external" ? "external" : "direct";
-      const externalUrl = productType === "external" ? sanitizeLinkUrl(b.external_url, false) : "";
+      const externalUrl = b.external_url !== void 0 ? sanitizeLinkUrl(b.external_url, false) : existing.external_url;
       const isFeatured = b.is_featured !== void 0 ? Boolean(b.is_featured) : existing.is_featured;
       const isActive = b.is_active !== void 0 ? Boolean(b.is_active) : existing.is_active;
       if (!name || !Number.isFinite(price) || price < 0) {
@@ -10003,6 +10359,55 @@ ${itemLines}`,
       res.json({ overview });
     })
   );
+  const handleProductSharePage = async (req, res) => {
+    const rawId = Number(req.params.id ?? req.query.product);
+    const baseHtml = readBuiltIndexHtml();
+    const hostHeader = String(req.headers["x-forwarded-host"] || req.headers.host || "");
+    const protoHeader = String(req.headers["x-forwarded-proto"] || req.protocol || "https").split(",")[0].trim();
+    const origin = resolvePublicOrigin(protoHeader, hostHeader);
+    if (!Number.isInteger(rawId) || rawId <= 0) {
+      if (baseHtml) {
+        res.status(200).type("html").send(baseHtml);
+      } else {
+        res.redirect(302, `${origin}/`);
+      }
+      return;
+    }
+    try {
+      const [product, settings] = await Promise.all([
+        getProductById3(rawId, true),
+        getPublicSettings3()
+      ]);
+      if (!product) {
+        if (baseHtml) {
+          res.status(200).type("html").send(baseHtml);
+        } else {
+          res.redirect(302, `${origin}/`);
+        }
+        return;
+      }
+      const og = buildProductOgMeta(product, settings, origin);
+      res.setHeader("Cache-Control", "public, max-age=120, s-maxage=300");
+      if (baseHtml) {
+        res.status(200).type("html").send(injectOgMetaIntoHtml(baseHtml, og));
+      } else {
+        const safeFallbackUrl = `${origin}/?product=${product.id}&og_skip=1`;
+        res.status(200).type("html").send(renderFallbackProductHtml(og, safeFallbackUrl));
+      }
+    } catch {
+      if (baseHtml) {
+        res.status(200).type("html").send(baseHtml);
+      } else {
+        res.redirect(302, `${origin}/?product=${rawId}&og_skip=1`);
+      }
+    }
+  };
+  app2.get("/api/share-product", asyncHandler(async (req, res) => {
+    await handleProductSharePage(req, res);
+  }));
+  app2.get("/api/share-product/:id", asyncHandler(async (req, res) => {
+    await handleProductSharePage(req, res);
+  }));
   app2.use((err, req, res, next) => {
     if (res.headersSent) {
       next(err);

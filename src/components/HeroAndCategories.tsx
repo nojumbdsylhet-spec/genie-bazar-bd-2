@@ -44,6 +44,7 @@ export function HeroAndCategories({
 
   return (
     <section
+      id="categories-section"
       aria-label="Categories and Featured Showcase"
       className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-8"
     >

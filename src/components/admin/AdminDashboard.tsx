@@ -1252,7 +1252,7 @@ export function AdminDashboard({
                     Products
                   </h1>
                   <p className="text-xs text-[#003B24]/65">
-                    Add unlimited direct or external products. Direct items show "Order Now"; external items show "Shop Now".
+                    Every product shows "Order Now" on top for direct GENIE BAZAR orders. Add an optional partner URL to show a "Shop Now" button below it.
                   </p>
                 </div>
                 <button
@@ -1296,8 +1296,8 @@ export function AdminDashboard({
                       <div className="flex-1 min-w-0">
                         <div className="text-xs text-[#003B24]/60">
                           {p.category_name || 'Uncategorized'} ·{' '}
-                          {p.product_type === 'external'
-                            ? 'External (Shop Now)'
+                          {p.external_url
+                            ? `Order Now + Shop Now (Stock: ${p.stock})`
                             : `Direct (Stock: ${p.stock})`}
                           {!p.is_active ? ' · Hidden' : ''}
                         </div>
@@ -1356,43 +1356,41 @@ export function AdminDashboard({
                           {p.name}
                         </td>
                         <td className="py-3 pr-4 text-xs text-[#003B24]/70">
-                          {p.product_type === 'external' ? 'External' : 'Direct'}
+                          {p.external_url ? 'Order + Shop' : 'Direct'}
                         </td>
                         <td className="py-3 pr-4 font-mono-num font-bold">
-                          {p.product_type === 'external' ? 'N/A' : p.stock}
+                          {p.stock}
                         </td>
                         <td className="py-3 text-right">
-                          {p.product_type === 'direct' ? (
-                            <div className="inline-flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleQuickStockUpdate(p.id, Math.max(0, p.stock - 1))
-                                }
-                                className="px-2.5 py-1 rounded border border-[#003B24]/20 text-xs font-mono-num hover:bg-[#EAF7E8] cursor-pointer"
-                              >
-                                -1
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleQuickStockUpdate(p.id, p.stock + 5)
-                                }
-                                className="px-2.5 py-1 rounded bg-[#EAF7E8] text-[#003B24] text-xs font-mono-num font-semibold hover:bg-[#d5efd1] cursor-pointer"
-                              >
-                                +5
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleQuickStockUpdate(p.id, p.stock + 20)
-                                }
-                                className="px-2.5 py-1 rounded bg-[#008A2E] text-white text-xs font-mono-num font-semibold hover:bg-[#003B24] cursor-pointer"
-                              >
-                                +20
-                              </button>
-                            </div>
-                          ) : null}
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleQuickStockUpdate(p.id, Math.max(0, p.stock - 1))
+                              }
+                              className="px-2.5 py-1 rounded border border-[#003B24]/20 text-xs font-mono-num hover:bg-[#EAF7E8] cursor-pointer"
+                            >
+                              -1
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleQuickStockUpdate(p.id, p.stock + 5)
+                              }
+                              className="px-2.5 py-1 rounded bg-[#EAF7E8] text-[#003B24] text-xs font-mono-num font-semibold hover:bg-[#d5efd1] cursor-pointer"
+                            >
+                              +5
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleQuickStockUpdate(p.id, p.stock + 20)
+                              }
+                              className="px-2.5 py-1 rounded bg-[#008A2E] text-white text-xs font-mono-num font-semibold hover:bg-[#003B24] cursor-pointer"
+                            >
+                              +20
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -2735,9 +2733,14 @@ export function AdminDashboard({
 
             {/* Product Type Rule */}
             <div className="p-4 rounded-xl bg-[#EAF7E8]/50 border border-[#003B24]/10 space-y-3">
-              <label className="block text-xs font-semibold text-[#003B24]">
-                Selling Mode (Controls Product Button)
-              </label>
+              <div>
+                <label className="block text-xs font-semibold text-[#003B24]">
+                  Button Options (Order Now on Top, Shop Now Below)
+                </label>
+                <p className="text-[11px] text-[#003B24]/65 mt-0.5">
+                  "Order Now" always appears first for direct GENIE BAZAR checkout. Add a partner link below to also offer "Shop Now".
+                </p>
+              </div>
               <div className="flex flex-wrap gap-4 text-sm">
                 <label className="inline-flex items-center gap-2 cursor-pointer">
                   <input
@@ -2752,7 +2755,7 @@ export function AdminDashboard({
                     }
                     className="accent-[#008A2E]"
                   />
-                  <span>Direct Website Product (Shows "Order Now")</span>
+                  <span>Direct Product (Optional "Shop Now" Link)</span>
                 </label>
                 <label className="inline-flex items-center gap-2 cursor-pointer">
                   <input
@@ -2767,30 +2770,28 @@ export function AdminDashboard({
                     }
                     className="accent-[#008A2E]"
                   />
-                  <span>External Link Product (Shows "Shop Now")</span>
+                  <span>Dual Button Product (Required "Shop Now" Link)</span>
                 </label>
               </div>
 
-              {editingProduct.product_type === 'external' ? (
-                <div>
-                  <label className="block text-xs font-semibold mb-1">
-                    External Destination URL (https://...) *
-                  </label>
-                  <input
-                    type="url"
-                    required
-                    value={editingProduct.external_url || ''}
-                    onChange={(e) =>
-                      setEditingProduct({
-                        ...editingProduct,
-                        external_url: e.target.value,
-                      })
-                    }
-                    placeholder="https://partner-store.com/product"
-                    className="w-full h-10 px-3 rounded-lg border border-[#003B24]/20 bg-white text-sm"
-                  />
-                </div>
-              ) : null}
+              <div>
+                <label className="block text-xs font-semibold mb-1">
+                  Shop Now Partner URL (https://...){editingProduct.product_type === 'external' ? ' *' : ' — optional'}
+                </label>
+                <input
+                  type="url"
+                  required={editingProduct.product_type === 'external'}
+                  value={editingProduct.external_url || ''}
+                  onChange={(e) =>
+                    setEditingProduct({
+                      ...editingProduct,
+                      external_url: e.target.value,
+                    })
+                  }
+                  placeholder="https://partner-store.com/product"
+                  className="w-full h-10 px-3 rounded-lg border border-[#003B24]/20 bg-white text-sm"
+                />
+              </div>
             </div>
 
             <div>

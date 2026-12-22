@@ -2,7 +2,32 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "buildCommand": "npm run build:vercel",
   "outputDirectory": "dist",
+  "functions": {
+    "api/index.mjs": {
+      "includeFiles": "dist/index.html"
+    }
+  },
   "rewrites": [
+    {
+      "source": "/p/:id",
+      "destination": "/api/share-product/:id"
+    },
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "query",
+          "key": "product"
+        }
+      ],
+      "missing": [
+        {
+          "type": "query",
+          "key": "og_skip"
+        }
+      ],
+      "destination": "/api/share-product"
+    },
     {
       "source": "/api/(.*)",
       "destination": "/api"

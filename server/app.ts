@@ -33,6 +33,13 @@ import {
 } from './githubReleases.ts';
 import * as searchAnalyticsStore from './searchAnalyticsStore.ts';
 import {
+  buildProductOgMeta,
+  injectOgMetaIntoHtml,
+  readBuiltIndexHtml,
+  renderFallbackProductHtml,
+  resolvePublicOrigin,
+} from './ogMeta.ts';
+import {
   OAUTH_STATE_COOKIE_NAME,
   clearOAuthStateCookie,
   consumeOAuthState,
@@ -1299,8 +1306,7 @@ export function createApp(): express.Express {
         : [];
       const stock = Math.max(0, Math.floor(Number(b.stock) || 0));
       const productType = b.product_type === 'external' ? 'external' : 'direct';
-      const externalUrl =
-        productType === 'external' ? sanitizeLinkUrl(b.external_url, false) : '';
+      const externalUrl = sanitizeLinkUrl(b.external_url, false);
       const isFeatured = b.is_featured !== false;
       const isActive = b.is_active !== false;
 
@@ -1389,7 +1395,9 @@ export function createApp(): express.Express {
           : existing.stock;
       const productType = b.product_type === 'external' ? 'external' : 'direct';
       const externalUrl =
-        productType === 'external' ? sanitizeLinkUrl(b.external_url, false) : '';
+        b.external_url !== undefined
+          ? sanitizeLinkUrl(b.external_url, false)
+          : existing.external_url;
       const isFeatured =
         b.is_featured !== undefined ? Boolean(b.is_featured) : existing.is_featured;
       const isActive =
@@ -2561,6 +2569,65 @@ export function createApp(): express.Express {
       res.json({ overview });
     })
   );
+
+  // ================= DYNAMIC PRODUCT SHARE PREVIEW (OG / TWITTER IMAGE) =================
+  const handleProductSharePage = async (req: Request, res: Response) => {
+    const rawId = Number(req.params.id ?? req.query.product);
+    const baseHtml = readBuiltIndexHtml();
+    const hostHeader = String(req.headers['x-forwarded-host'] || req.headers.host || '');
+    const protoHeader = String(req.headers['x-forwarded-proto'] || req.protocol || 'https')
+      .split(',')[0]
+      .trim();
+    const origin = resolvePublicOrigin(protoHeader, hostHeader);
+
+    if (!Number.isInteger(rawId) || rawId <= 0) {
+      if (baseHtml) {
+        res.status(200).type('html').send(baseHtml);
+      } else {
+        res.redirect(302, `${origin}/`);
+      }
+      return;
+    }
+
+    try {
+      const [product, settings] = await Promise.all([
+        dataStore.getProductById(rawId, true),
+        dataStore.getPublicSettings(),
+      ]);
+
+      if (!product) {
+        if (baseHtml) {
+          res.status(200).type('html').send(baseHtml);
+        } else {
+          res.redirect(302, `${origin}/`);
+        }
+        return;
+      }
+
+      const og = buildProductOgMeta(product, settings, origin);
+      res.setHeader('Cache-Control', 'public, max-age=120, s-maxage=300');
+      if (baseHtml) {
+        res.status(200).type('html').send(injectOgMetaIntoHtml(baseHtml, og));
+      } else {
+        const safeFallbackUrl = `${origin}/?product=${product.id}&og_skip=1`;
+        res.status(200).type('html').send(renderFallbackProductHtml(og, safeFallbackUrl));
+      }
+    } catch {
+      if (baseHtml) {
+        res.status(200).type('html').send(baseHtml);
+      } else {
+        res.redirect(302, `${origin}/?product=${rawId}&og_skip=1`);
+      }
+    }
+  };
+
+  app.get('/api/share-product', asyncHandler(async (req, res) => {
+    await handleProductSharePage(req, res);
+  }));
+
+  app.get('/api/share-product/:id', asyncHandler(async (req, res) => {
+    await handleProductSharePage(req, res);
+  }));
 
   // Clean JSON error handler (never leaks raw stack traces to clients)
   app.use((err: unknown, req: Request, res: Response, next: NextFunction) => {

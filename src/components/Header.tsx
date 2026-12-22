@@ -1,5 +1,6 @@
 import {
   BookOpen,
+  ChevronDown,
   Clock,
   CloudSun,
   Gamepad2,
@@ -23,6 +24,7 @@ import type {
   PublicSettings,
   RegisteredCustomer,
 } from '../types.ts';
+import { CategoriesModal } from './CategoriesModal.tsx';
 import { SmartSearchBox } from './SmartSearchBox.tsx';
 import { ShareModalTrigger } from './UniversalShare.tsx';
 
@@ -52,7 +54,8 @@ interface HeaderProps {
   products?: Product[];
   categories?: Category[];
   onSelectProduct?: (product: Product) => void;
-  onSelectCategory?: (categoryId: number) => void;
+  onSelectCategory?: (categoryId: number | null) => void;
+  onJumpToProductsSection?: (sectionId: 'featured-products' | 'shop-now-products') => void;
   onLogoClick: () => void;
   onNavigate: (view: ActiveView, sectionId?: string) => void;
   cartCount: number;
@@ -72,6 +75,7 @@ export function Header({
   categories = [],
   onSelectProduct,
   onSelectCategory,
+  onJumpToProductsSection,
   onLogoClick,
   onNavigate,
   cartCount,
@@ -80,6 +84,7 @@ export function Header({
   customer,
 }: HeaderProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [categoriesOpen, setCategoriesOpen] = useState(false);
   const [logoError, setLogoError] = useState(false);
 
   const resolvedLogo = resolveBrandLogoUrl(settings.site_logo);
@@ -357,10 +362,17 @@ export function Header({
             </button>
             <button
               type="button"
-              onClick={() => handleNavClick('home', 'featured-products')}
-              className="whitespace-nowrap shrink-0 py-1 border-b-2 border-transparent hover:text-[#008A2E] transition-colors cursor-pointer"
+              onClick={() => setCategoriesOpen(true)}
+              aria-expanded={categoriesOpen}
+              className="inline-flex items-center gap-1 whitespace-nowrap shrink-0 py-1 border-b-2 border-transparent hover:text-[#008A2E] transition-colors cursor-pointer"
             >
-              Shop Products
+              <span>Shop Products</span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 transition-transform ${
+                  categoriesOpen ? 'rotate-180 text-[#008A2E]' : ''
+                }`}
+                aria-hidden="true"
+              />
             </button>
             <button
               type="button"
@@ -507,10 +519,14 @@ export function Header({
           </button>
           <button
             type="button"
-            onClick={() => handleNavClick('home', 'featured-products')}
-            className="w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium text-[#003B24] hover:bg-[#EAF7E8] cursor-pointer"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              setCategoriesOpen(true);
+            }}
+            className="w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium text-[#003B24] hover:bg-[#EAF7E8] flex items-center justify-between cursor-pointer"
           >
-            Shop Products
+            <span>Shop Products</span>
+            <ChevronDown className="w-4 h-4 text-[#008A2E]" aria-hidden="true" />
           </button>
           <button
             type="button"
@@ -608,6 +624,28 @@ export function Header({
           </button>
         </nav>
       ) : null}
+      <CategoriesModal
+        open={categoriesOpen}
+        categories={categories}
+        products={products}
+        onClose={() => setCategoriesOpen(false)}
+        onSelectCategory={(categoryId) => {
+          if (onSelectCategory) {
+            onSelectCategory(categoryId);
+          } else {
+            handleNavClick('home', 'featured-products');
+          }
+        }}
+        onJumpSection={(sectionId) => {
+          if (onJumpToProductsSection) {
+            onJumpToProductsSection(sectionId);
+          } else {
+            onSearchChange('');
+            if (onSelectCategory) onSelectCategory(null);
+            handleNavClick('home', sectionId);
+          }
+        }}
+      />
     </header>
   );
 }

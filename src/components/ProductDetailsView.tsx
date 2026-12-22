@@ -9,7 +9,9 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { formatPrice, isSafeHttpOrLocalUrl } from '../lib/format.ts';
+import { getShareOrigin } from '../lib/share.ts';
 import type { Product, PublicSettings } from '../types.ts';
+import { ProductActionModal } from './ProductActionModal.tsx';
 import { ResilientImage } from './ResilientImage.tsx';
 import { ProductShareBar } from './ProductShareBar.tsx';
 
@@ -32,6 +34,7 @@ export function ProductDetailsView({
 }: ProductDetailsViewProps) {
   const [selectedImageIdx, setSelectedImageIdx] = useState(0);
   const [quantity, setQuantity] = useState(1);
+  const [actionProduct, setActionProduct] = useState<Product | null>(null);
 
   useEffect(() => {
     setSelectedImageIdx(0);
@@ -39,13 +42,57 @@ export function ProductDetailsView({
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [product.id]);
 
+  // Keep browser document title & OpenGraph tags synced with the active product
+  useEffect(() => {
+    const prevTitle = document.title;
+    const setMeta = (attr: 'property' | 'name', key: string, content: string) => {
+      let el = document.head.querySelector(`meta[${attr}="${key}"]`);
+      if (!el) {
+        el = document.createElement('meta');
+        el.setAttribute(attr, key);
+        document.head.appendChild(el);
+      }
+      el.setAttribute('content', content);
+    };
+
+    const origin = getShareOrigin();
+    const rawImg = Array.isArray(product.images) ? product.images[0] || '' : '';
+    const absImg = rawImg
+      ? rawImg.startsWith('/') && !rawImg.startsWith('//')
+        ? `${origin}${rawImg}`
+        : rawImg
+      : `${origin}/brand/genie-bazar-logo.png`;
+    const priceLabel = formatPrice(product.price, settings.currency_symbol);
+    const shortName = product.name.replace(/\s+/g, ' ').trim().slice(0, 90);
+    const title = `${shortName} — ${priceLabel} | ${settings.site_name}`;
+    const desc = (product.description || `${shortName} (${priceLabel}) — ${settings.site_name}`)
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 160);
+    const shareUrl = `${origin}/?product=${product.id}`;
+
+    document.title = title;
+    setMeta('property', 'og:type', 'product');
+    setMeta('property', 'og:title', title);
+    setMeta('property', 'og:description', desc);
+    setMeta('property', 'og:image', absImg);
+    setMeta('property', 'og:url', shareUrl);
+    setMeta('name', 'twitter:title', title);
+    setMeta('name', 'twitter:description', desc);
+    setMeta('name', 'twitter:image', absImg);
+
+    return () => {
+      document.title = prevTitle;
+      setMeta('property', 'og:type', 'website');
+      setMeta('property', 'og:image', `${origin}/brand/genie-bazar-logo.png`);
+    };
+  }, [product, settings.currency_symbol, settings.site_name]);
+
   const images = product.images.length > 0 ? product.images : [''];
   const activeImage = images[selectedImageIdx] || images[0] || '';
-  const isOutOfStock = product.product_type === 'direct' && product.stock <= 0;
+  const isOutOfStock = product.stock <= 0;
   const maxQty = Math.max(1, product.stock);
-  const hasSafeExternalUrl =
-    product.product_type === 'external' &&
-    isSafeHttpOrLocalUrl(product.external_url);
+  const hasSafeExternalUrl = isSafeHttpOrLocalUrl(product.external_url);
 
   return (
     <main className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 py-8 lg:py-12">
@@ -128,10 +175,10 @@ export function ProductDetailsView({
                     : 'text-[#008A2E] font-semibold'
                 }
               >
-                {product.product_type === 'external'
-                  ? 'Partner Store Product'
-                  : isOutOfStock
-                  ? 'Out of Stock'
+                {isOutOfStock
+                  ? hasSafeExternalUrl
+                    ? 'Partner Store Product'
+                    : 'Out of Stock'
                   : `In Stock (${product.stock} available)`}
               </span>
             </div>
@@ -181,104 +228,102 @@ export function ProductDetailsView({
             </div>
           ) : null}
 
-          {/* Purchase Controls */}
+          {/* Purchase Controls: Order Now ALWAYS on top, Shop Now BELOW */}
           <div className="pt-5 border-t border-[#003B24]/10 space-y-4">
-            {product.product_type === 'external' ? (
-              hasSafeExternalUrl ? (
+            <div className="flex items-center justify-between gap-4">
+              <span className="text-sm font-medium text-[#003B24]">
+                Quantity
+              </span>
+              <div className="inline-flex items-center border border-[#003B24]/20 rounded-lg bg-white">
+                <button
+                  type="button"
+                  disabled={quantity <= 1 || isOutOfStock}
+                  onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                  className="w-10 h-10 flex items-center justify-center text-[#003B24] hover:bg-[#EAF7E8] disabled:opacity-40 cursor-pointer"
+                  aria-label="Decrease quantity"
+                >
+                  <Minus className="w-4 h-4" />
+                </button>
+                <span className="w-12 text-center font-mono-num text-sm font-semibold text-[#003B24]">
+                  {quantity}
+                </span>
+                <button
+                  type="button"
+                  disabled={quantity >= maxQty || isOutOfStock}
+                  onClick={() => setQuantity((q) => Math.min(maxQty, q + 1))}
+                  className="w-10 h-10 flex items-center justify-center text-[#003B24] hover:bg-[#EAF7E8] disabled:opacity-40 cursor-pointer"
+                  aria-label="Increase quantity"
+                >
+                  <Plus className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Primary TOP Row: Order Now (Direct GENIE BAZAR Product) + Add to Cart */}
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  disabled={isOutOfStock}
+                  onClick={() => onAddToCart(product, quantity, true)}
+                  className={`w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-lg font-bold text-sm sm:text-base transition-colors ${
+                    isOutOfStock
+                      ? 'bg-neutral-200 text-neutral-500 cursor-not-allowed'
+                      : 'bg-[#008A2E] text-white hover:bg-[#003B24] cursor-pointer shadow-sm'
+                  }`}
+                >
+                  <ShoppingBag className="w-4 h-4" aria-hidden="true" />
+                  <span>{isOutOfStock ? 'Out of Stock' : 'Order Now'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isOutOfStock}
+                  onClick={() => onAddToCart(product, quantity, false)}
+                  className={`w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-lg font-semibold text-sm border transition-colors ${
+                    isOutOfStock
+                      ? 'border-neutral-200 text-neutral-400 cursor-not-allowed'
+                      : 'border-[#008A2E] text-[#008A2E] hover:bg-[#EAF7E8] cursor-pointer'
+                  }`}
+                >
+                  <span>Add to Cart</span>
+                </button>
+              </div>
+
+              {/* Secondary BELOW: Shop Now (Partner / External Store Link) */}
+              {hasSafeExternalUrl ? (
                 <a
                   href={product.external_url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="w-full inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-lg bg-[#FFD43B] text-[#003B24] font-semibold text-sm sm:text-base hover:bg-[#f7c824] transition-colors"
+                  className="w-full inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-lg bg-[#FFD43B] text-[#003B24] font-semibold text-sm sm:text-base hover:bg-[#f7c824] transition-colors shadow-sm"
                 >
                   <span>Shop Now</span>
                   <ExternalLink className="w-4 h-4" aria-hidden="true" />
                 </a>
+              ) : null}
+            </div>
+
+            <div className="flex items-start gap-2.5 p-3.5 rounded-lg bg-[#EAF7E8]/70 text-xs text-[#003B24]/85">
+              <Truck className="w-4 h-4 text-[#008A2E] shrink-0 mt-0.5" aria-hidden="true" />
+              {settings.free_delivery_threshold > 0 &&
+              product.price * quantity >= settings.free_delivery_threshold ? (
+                <span>
+                  Free delivery unlocked — no delivery fee will be added for this order.
+                </span>
               ) : (
-                <p className="text-sm text-red-700">External link unavailable.</p>
-              )
-            ) : (
-              <>
-                <div className="flex items-center justify-between gap-4">
-                  <span className="text-sm font-medium text-[#003B24]">
-                    Quantity
-                  </span>
-                  <div className="inline-flex items-center border border-[#003B24]/20 rounded-lg bg-white">
-                    <button
-                      type="button"
-                      disabled={quantity <= 1 || isOutOfStock}
-                      onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-                      className="w-10 h-10 flex items-center justify-center text-[#003B24] hover:bg-[#EAF7E8] disabled:opacity-40 cursor-pointer"
-                      aria-label="Decrease quantity"
-                    >
-                      <Minus className="w-4 h-4" />
-                    </button>
-                    <span className="w-12 text-center font-mono-num text-sm font-semibold text-[#003B24]">
-                      {quantity}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={quantity >= maxQty || isOutOfStock}
-                      onClick={() => setQuantity((q) => Math.min(maxQty, q + 1))}
-                      className="w-10 h-10 flex items-center justify-center text-[#003B24] hover:bg-[#EAF7E8] disabled:opacity-40 cursor-pointer"
-                      aria-label="Increase quantity"
-                    >
-                      <Plus className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <button
-                    type="button"
-                    disabled={isOutOfStock}
-                    onClick={() => onAddToCart(product, quantity, true)}
-                    className={`w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-lg font-semibold text-sm transition-colors ${
-                      isOutOfStock
-                        ? 'bg-neutral-200 text-neutral-500 cursor-not-allowed'
-                        : 'bg-[#008A2E] text-white hover:bg-[#003B24] cursor-pointer'
-                    }`}
-                  >
-                    <ShoppingBag className="w-4 h-4" aria-hidden="true" />
-                    <span>{isOutOfStock ? 'Out of Stock' : 'Order Now'}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={isOutOfStock}
-                    onClick={() => onAddToCart(product, quantity, false)}
-                    className={`w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-lg font-semibold text-sm border transition-colors ${
-                      isOutOfStock
-                        ? 'border-neutral-200 text-neutral-400 cursor-not-allowed'
-                        : 'border-[#008A2E] text-[#008A2E] hover:bg-[#EAF7E8] cursor-pointer'
-                    }`}
-                  >
-                    <span>Add to Cart</span>
-                  </button>
-                </div>
-
-                <div className="flex items-start gap-2.5 p-3.5 rounded-lg bg-[#EAF7E8]/70 text-xs text-[#003B24]/85">
-                  <Truck className="w-4 h-4 text-[#008A2E] shrink-0 mt-0.5" aria-hidden="true" />
-                  {settings.free_delivery_threshold > 0 &&
-                  product.price * quantity >= settings.free_delivery_threshold ? (
-                    <span>
-                      Free delivery unlocked — no delivery fee will be added for this order.
-                    </span>
-                  ) : (
-                    <span>
-                      Standard delivery fee{' '}
-                      {formatPrice(settings.delivery_fee, settings.currency_symbol)}.
-                      {settings.free_delivery_threshold > 0
-                        ? ` Free delivery on orders above ${formatPrice(
-                            settings.free_delivery_threshold,
-                            settings.currency_symbol
-                          )}.`
-                        : ''}
-                    </span>
-                  )}
-                </div>
-              </>
-            )}
+                <span>
+                  Standard delivery fee{' '}
+                  {formatPrice(settings.delivery_fee, settings.currency_symbol)}.
+                  {settings.free_delivery_threshold > 0
+                    ? ` Free delivery on orders above ${formatPrice(
+                        settings.free_delivery_threshold,
+                        settings.currency_symbol
+                      )}.`
+                    : ''}
+                </span>
+              )}
+            </div>
           </div>
 
           <ProductShareBar
@@ -297,9 +342,8 @@ export function ProductDetailsView({
           </h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
             {relatedProducts.map((rel) => {
-              const relOut = rel.product_type === 'direct' && rel.stock <= 0;
-              const relExternal =
-                rel.product_type === 'external' && isSafeHttpOrLocalUrl(rel.external_url);
+              const relOut = rel.stock <= 0;
+              const relExternal = isSafeHttpOrLocalUrl(rel.external_url);
 
               return (
                 <article
@@ -337,32 +381,24 @@ export function ProductDetailsView({
                       <span className="font-mono-num font-bold text-sm text-[#003B24]">
                         {formatPrice(rel.price, settings.currency_symbol)}
                       </span>
-                      {rel.product_type === 'external' ? (
-                        relExternal ? (
-                          <a
-                            href={rel.external_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#FFD43B] text-[#003B24] font-semibold text-xs hover:bg-[#f7c824]"
-                          >
-                            <span>Shop Now</span>
-                            <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                          </a>
-                        ) : null
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={relOut}
-                          onClick={() => onAddToCart(rel, 1, true)}
-                          className={`px-3 py-1.5 rounded-lg font-semibold text-xs ${
-                            relOut
-                              ? 'bg-neutral-200 text-neutral-500 cursor-not-allowed'
-                              : 'bg-[#008A2E] text-white hover:bg-[#003B24] cursor-pointer'
-                          }`}
-                        >
-                          {relOut ? 'Out of Stock' : 'Order Now'}
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        disabled={relOut && !relExternal}
+                        onClick={() => {
+                          if (relExternal) {
+                            setActionProduct(rel);
+                          } else {
+                            onAddToCart(rel, 1, true);
+                          }
+                        }}
+                        className={`px-3 py-1.5 rounded-lg font-semibold text-xs ${
+                          relOut && !relExternal
+                            ? 'bg-neutral-200 text-neutral-500 cursor-not-allowed'
+                            : 'bg-[#008A2E] text-white hover:bg-[#003B24] cursor-pointer'
+                        }`}
+                      >
+                        {relOut && !relExternal ? 'Out of Stock' : 'Order Now'}
+                      </button>
                     </div>
                   </div>
                 </article>
@@ -371,6 +407,13 @@ export function ProductDetailsView({
           </div>
         </section>
       ) : null}
+
+      <ProductActionModal
+        product={actionProduct}
+        currencySymbol={settings.currency_symbol}
+        onClose={() => setActionProduct(null)}
+        onOrderNow={(p) => onAddToCart(p, 1, true)}
+      />
     </main>
   );
 }

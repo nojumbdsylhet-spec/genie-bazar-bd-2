@@ -1,7 +1,9 @@
-import { ExternalLink, ShoppingBag } from 'lucide-react';
+import { ShoppingBag } from 'lucide-react';
+import { useState } from 'react';
 import { formatPrice, isSafeHttpOrLocalUrl } from '../lib/format.ts';
 import { buildShareUrl } from '../lib/share.ts';
 import type { Category, Product } from '../types.ts';
+import { ProductActionModal } from './ProductActionModal.tsx';
 import { ResilientImage } from './ResilientImage.tsx';
 import { ProductQuickShareTrigger } from './ProductShareBar.tsx';
 import { ShareModalTrigger } from './UniversalShare.tsx';
@@ -18,6 +20,13 @@ interface ProductGridProps {
   currencySymbol: string;
   onOpenProduct: (product: Product) => void;
   onOrderNow: (product: Product) => void;
+  sectionId?: string;
+  title?: string;
+  subtitle?: string;
+  eyebrow?: string;
+  accent?: 'order' | 'shop';
+  showSortSelect?: boolean;
+  hideIfEmpty?: boolean;
 }
 
 export function ProductGrid({
@@ -32,24 +41,54 @@ export function ProductGrid({
   currencySymbol,
   onOpenProduct,
   onOrderNow,
+  sectionId = 'featured-products',
+  title,
+  subtitle,
+  eyebrow,
+  accent = 'order',
+  showSortSelect = true,
+  hideIfEmpty = false,
 }: ProductGridProps) {
+  const [actionProduct, setActionProduct] = useState<Product | null>(null);
   const activeCategoryName =
     selectedCategoryId === null
       ? 'All Products'
       : categories.find((c) => c.id === selectedCategoryId)?.name || 'Products';
+  const headingText = title || activeCategoryName;
+  const sortSelectId = `gb-sort-select-${sectionId}`;
+
+  if (hideIfEmpty && products.length === 0) {
+    return null;
+  }
 
   return (
     <section
-      id="featured-products"
-      aria-label="Featured Products"
-      className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 pb-16"
+      id={sectionId}
+      aria-label={headingText}
+      className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 pb-12"
     >
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 mb-8 border-b border-[#003B24]/10">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 mb-7 border-b border-[#003B24]/10">
         <div>
+          {eyebrow ? (
+            <span
+              className={`inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider mb-1.5 ${
+                accent === 'shop' ? 'text-[#003B24]/80' : 'text-[#008A2E]'
+              }`}
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  accent === 'shop' ? 'bg-[#FFD43B] ring-1 ring-[#003B24]/25' : 'bg-[#008A2E]'
+                }`}
+                aria-hidden="true"
+              />
+              {eyebrow}
+            </span>
+          ) : null}
           <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#003B24] tracking-tight">
-            {activeCategoryName}
+            {headingText}
           </h2>
           <p className="text-sm text-[#003B24]/70 mt-1">
+            {subtitle ? `${subtitle} · ` : ''}
             {products.length} {products.length === 1 ? 'item' : 'items'} available
             {searchQuery.trim() ? ` matching "${searchQuery.trim()}"` : ''}
           </p>
@@ -69,39 +108,45 @@ export function ProductGrid({
             </button>
           ) : null}
 
-          <label htmlFor="gb-sort-select" className="sr-only">
-            Sort products
-          </label>
-          <select
-            id="gb-sort-select"
-            value={sortBy}
-            onChange={(e) =>
-              onSortChange(e.target.value as 'featured' | 'price-asc' | 'price-desc')
-            }
-            className="h-10 px-3 text-sm bg-white border border-[#003B24]/15 rounded-lg text-[#003B24] focus:border-[#008A2E] focus:outline-none cursor-pointer"
-          >
-            <option value="featured">Featured First</option>
-            <option value="price-asc">Price: Low to High</option>
-            <option value="price-desc">Price: High to Low</option>
-          </select>
+          {showSortSelect ? (
+            <>
+              <label htmlFor={sortSelectId} className="sr-only">
+                Sort products
+              </label>
+              <select
+                id={sortSelectId}
+                value={sortBy}
+                onChange={(e) =>
+                  onSortChange(e.target.value as 'featured' | 'price-asc' | 'price-desc')
+                }
+                className="h-10 px-3 text-sm bg-white border border-[#003B24]/15 rounded-lg text-[#003B24] focus:border-[#008A2E] focus:outline-none cursor-pointer"
+              >
+                <option value="featured">Featured First</option>
+                <option value="price-asc">Price: Low to High</option>
+                <option value="price-desc">Price: High to Low</option>
+              </select>
+            </>
+          ) : null}
 
           <ShareModalTrigger
             url={buildShareUrl({
               categoryId: selectedCategoryId,
-              section: 'featured-products',
+              section: sectionId,
             })}
-            title={`${activeCategoryName} — GENIE BAZAR`}
-            text={`GENIE BAZAR-এ "${activeCategoryName}" কালেকশন দেখুন:`}
+            title={`${headingText} — GENIE BAZAR`}
+            text={`GENIE BAZAR-এ "${headingText}" কালেকশন দেখুন:`}
             label="Share"
             modalTag={
               selectedCategoryId !== null
                 ? 'ক্যাটাগরি শেয়ার করুন'
-                : 'শপ শেয়ার করুন'
+                : accent === 'shop'
+                ? 'শপ নাও কালেকশন শেয়ার'
+                : 'অর্ডার নাও কালেকশন শেয়ার'
             }
             variant="outline"
             size="sm"
             className="h-10"
-            ariaLabel={`Share ${activeCategoryName} collection`}
+            ariaLabel={`Share ${headingText} collection`}
           />
         </div>
       </div>
@@ -166,10 +211,8 @@ export function ProductGrid({
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
           {products.map((product) => {
             const primaryImage = Array.isArray(product.images) ? product.images[0] || '' : '';
-            const isOutOfStock = product.product_type === 'direct' && product.stock <= 0;
-            const hasSafeExternalUrl =
-              product.product_type === 'external' &&
-              isSafeHttpOrLocalUrl(product.external_url);
+            const isOutOfStock = product.stock <= 0;
+            const hasSafeExternalUrl = isSafeHttpOrLocalUrl(product.external_url);
 
             return (
               <article
@@ -207,7 +250,9 @@ export function ProductGrid({
                             : 'text-[#008A2E] font-medium'
                         }
                       >
-                        {product.product_type === 'external'
+                        {hasSafeExternalUrl && !isOutOfStock
+                          ? 'Order & Shop'
+                          : product.product_type === 'external'
                           ? 'Partner Store'
                           : isOutOfStock
                           ? 'Out of Stock'
@@ -250,35 +295,29 @@ export function ProductGrid({
                         product={product}
                         currencySymbol={currencySymbol}
                       />
-                      {product.product_type === 'external' ? (
-                        hasSafeExternalUrl ? (
-                          <a
-                            href={product.external_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-lg bg-[#FFD43B] text-[#003B24] font-semibold text-xs sm:text-sm hover:bg-[#f7c824] transition-colors whitespace-nowrap shrink-0"
-                          >
-                            <span>Shop Now</span>
-                            <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-                          </a>
-                        ) : (
-                          <span className="text-xs text-[#003B24]/50">Unavailable</span>
-                        )
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={isOutOfStock}
-                          onClick={() => onOrderNow(product)}
-                          className={`inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-lg font-semibold text-xs sm:text-sm transition-colors whitespace-nowrap shrink-0 ${
-                            isOutOfStock
-                              ? 'bg-neutral-200 text-neutral-500 cursor-not-allowed'
-                              : 'bg-[#008A2E] text-white hover:bg-[#003B24] cursor-pointer'
-                          }`}
-                        >
-                          <ShoppingBag className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>{isOutOfStock ? 'Out of Stock' : 'Order Now'}</span>
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        disabled={isOutOfStock && !hasSafeExternalUrl}
+                        onClick={() => {
+                          if (hasSafeExternalUrl) {
+                            setActionProduct(product);
+                          } else {
+                            onOrderNow(product);
+                          }
+                        }}
+                        className={`inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-lg font-semibold text-xs sm:text-sm transition-colors whitespace-nowrap shrink-0 ${
+                          isOutOfStock && !hasSafeExternalUrl
+                            ? 'bg-neutral-200 text-neutral-500 cursor-not-allowed'
+                            : 'bg-[#008A2E] text-white hover:bg-[#003B24] cursor-pointer'
+                        }`}
+                      >
+                        <ShoppingBag className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>
+                          {isOutOfStock && !hasSafeExternalUrl
+                            ? 'Out of Stock'
+                            : 'Order Now'}
+                        </span>
+                      </button>
                     </div>
                   </div>
                 </div>
@@ -287,6 +326,13 @@ export function ProductGrid({
           })}
         </div>
       )}
+
+      <ProductActionModal
+        product={actionProduct}
+        currencySymbol={currencySymbol}
+        onClose={() => setActionProduct(null)}
+        onOrderNow={(p) => onOrderNow(p)}
+      />
     </section>
   );
 }

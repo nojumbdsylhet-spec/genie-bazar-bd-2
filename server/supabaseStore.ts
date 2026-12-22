@@ -854,7 +854,253 @@ export async function createOrder(input: {
   });
 
   if (error) {
-    throw new Error(error.message || 'Unable to place order.');
+    const errMsg = String(error.message || '');
+    if (!/external partner link/i.test(errMsg)) {
+      throw new Error(errMsg || 'Unable to place order.');
+    }
+
+    // Fallback for existing products tagged 'external' that customers order directly via Order Now.
+    // Re-verifies product state, stock, and totals strictly server-side with optimistic conditional stock updates.
+    const qtyByProduct = new Map<number, number>();
+    for (const rawItem of input.items) {
+      const pid = Number(rawItem.product_id);
+      const qty = Math.floor(Number(rawItem.quantity));
+      if (!Number.isFinite(pid) || pid <= 0 || !Number.isFinite(qty) || qty <= 0 || qty > 99) {
+        throw new Error('Invalid cart item quantity.');
+      }
+      const nextQty = (qtyByProduct.get(pid) || 0) + qty;
+      if (nextQty > 99) {
+        throw new Error('Invalid cart item quantity.');
+      }
+      qtyByProduct.set(pid, nextQty);
+    }
+
+    if (qtyByProduct.size === 0) {
+      throw new Error('Your cart is empty.');
+    }
+
+    const nowIso = new Date().toISOString();
+    const productIds = Array.from(qtyByProduct.keys());
+    const { data: fetchedProducts, error: productsErr } = await client
+      .from('products')
+      .select('id, name, price, stock, is_active, images')
+      .in('id', productIds);
+    if (productsErr) throwSupabaseError('createOrder.fallbackProducts', productsErr);
+
+    const productMap = new Map<number, Record<string, unknown>>();
+    for (const row of (fetchedProducts || []) as Array<Record<string, unknown>>) {
+      productMap.set(Number(row.id), row);
+    }
+
+    let subtotal = 0;
+    const lineItems: Array<{
+      product_id: number;
+      product_name: string;
+      product_image: string;
+      unit_price: number;
+      quantity: number;
+      line_total: number;
+      expected_stock: number;
+    }> = [];
+
+    for (const [productId, qty] of qtyByProduct.entries()) {
+      const prod = productMap.get(productId);
+      if (!prod || !prod.is_active) {
+        throw new Error('One of the selected products is no longer available.');
+      }
+      const name = String(prod.name || 'Product');
+      const price = Number(prod.price);
+      const stock = Number(prod.stock);
+      if (!Number.isFinite(price) || price < 0) {
+        throw new Error(`Invalid price for "${name}".`);
+      }
+      if (!Number.isFinite(stock) || stock < qty) {
+        throw new Error(`Only ${Math.max(0, stock)} unit(s) left in stock for "${name}".`);
+      }
+      const imagesArr = Array.isArray(prod.images) ? prod.images : [];
+      const firstImage = typeof imagesArr[0] === 'string' ? imagesArr[0] : '';
+      const lineTotal = Number((price * qty).toFixed(2));
+      subtotal += lineTotal;
+      lineItems.push({
+        product_id: productId,
+        product_name: name,
+        product_image: firstImage,
+        unit_price: price,
+        quantity: qty,
+        line_total: lineTotal,
+        expected_stock: stock,
+      });
+    }
+
+    subtotal = Number(subtotal.toFixed(2));
+    const qualifiesFree =
+      input.freeDeliveryThreshold > 0 && subtotal >= input.freeDeliveryThreshold;
+    const deliveryFee = qualifiesFree ? 0 : Math.max(0, Number(input.deliveryFee || 0));
+    const totalAmount = Number((subtotal + deliveryFee).toFixed(2));
+
+    const decremented: Array<{ product_id: number; quantity: number; new_stock: number }> = [];
+    const rollbackStock = async () => {
+      for (const dec of decremented) {
+        const { data: latest } = await client
+          .from('products')
+          .select('stock')
+          .eq('id', dec.product_id)
+          .maybeSingle();
+        if (latest) {
+          await client
+            .from('products')
+            .update({ stock: Number(latest.stock) + dec.quantity, updated_at: new Date().toISOString() })
+            .eq('id', dec.product_id);
+        }
+      }
+    };
+
+    try {
+      // Optimistically decrement stock for each item with a concurrency guard
+      for (const item of lineItems) {
+        let updated = false;
+        let currentExpected = item.expected_stock;
+        for (let retry = 0; retry < 2; retry += 1) {
+          if (currentExpected < item.quantity) {
+            throw new Error(
+              `Only ${Math.max(0, currentExpected)} unit(s) left in stock for "${item.product_name}".`
+            );
+          }
+          const nextStock = currentExpected - item.quantity;
+          const { data: updatedRows, error: decErr } = await client
+            .from('products')
+            .update({ stock: nextStock, updated_at: nowIso })
+            .eq('id', item.product_id)
+            .eq('stock', currentExpected)
+            .select('id, stock');
+          if (decErr) throwSupabaseError('createOrder.decrementStock', decErr);
+          if (updatedRows && updatedRows.length > 0) {
+            decremented.push({
+              product_id: item.product_id,
+              quantity: item.quantity,
+              new_stock: nextStock,
+            });
+            updated = true;
+            break;
+          }
+          // Re-read current stock once if another checkout modified it concurrently
+          const { data: fresh } = await client
+            .from('products')
+            .select('stock')
+            .eq('id', item.product_id)
+            .maybeSingle();
+          if (!fresh) {
+            throw new Error('One of the selected products is no longer available.');
+          }
+          currentExpected = Number(fresh.stock);
+        }
+        if (!updated) {
+          throw new Error(
+            `Stock changed while placing your order for "${item.product_name}". Please try again.`
+          );
+        }
+      }
+
+      // Upsert customer
+      const { data: existingCust, error: custLookupErr } = await client
+        .from('customers')
+        .select('id, order_count, total_spent')
+        .eq('customer_phone_normalized', input.normalizedPhone)
+        .maybeSingle();
+      if (custLookupErr) throwSupabaseError('createOrder.custLookup', custLookupErr);
+
+      let customerId: number;
+      if (existingCust) {
+        customerId = Number(existingCust.id);
+        const { error: custUpdateErr } = await client
+          .from('customers')
+          .update({
+            customer_name: input.customerName,
+            customer_phone: input.customerPhone,
+            delivery_address: input.deliveryAddress,
+            order_count: Number(existingCust.order_count || 0) + 1,
+            total_spent: Number((Number(existingCust.total_spent || 0) + totalAmount).toFixed(2)),
+            last_order_at: nowIso,
+            updated_at: nowIso,
+          })
+          .eq('id', customerId);
+        if (custUpdateErr) throwSupabaseError('createOrder.custUpdate', custUpdateErr);
+      } else {
+        const { data: newCust, error: custInsertErr } = await client
+          .from('customers')
+          .insert({
+            customer_name: input.customerName,
+            customer_phone: input.customerPhone,
+            customer_phone_normalized: input.normalizedPhone,
+            delivery_address: input.deliveryAddress,
+            order_count: 1,
+            total_spent: totalAmount,
+            last_order_at: nowIso,
+            created_at: nowIso,
+            updated_at: nowIso,
+          })
+          .select('id')
+          .single();
+        if (custInsertErr) throwSupabaseError('createOrder.custInsert', custInsertErr);
+        customerId = Number(newCust.id);
+      }
+
+      // Insert order header
+      const { data: newOrder, error: orderInsertErr } = await client
+        .from('orders')
+        .insert({
+          order_code: orderCode,
+          customer_id: customerId,
+          customer_name: input.customerName,
+          customer_phone: input.customerPhone,
+          customer_phone_normalized: input.normalizedPhone,
+          delivery_address: input.deliveryAddress,
+          order_notes: input.orderNotes || '',
+          subtotal,
+          delivery_fee: deliveryFee,
+          total_amount: totalAmount,
+          status: 'Pending',
+          created_at: nowIso,
+          updated_at: nowIso,
+        })
+        .select('id')
+        .single();
+      if (orderInsertErr) throwSupabaseError('createOrder.orderInsert', orderInsertErr);
+
+      const fallbackOrderId = Number(newOrder.id);
+
+      const { error: itemsInsertErr } = await client.from('order_items').insert(
+        lineItems.map((item) => ({
+          order_id: fallbackOrderId,
+          product_id: item.product_id,
+          product_name: item.product_name,
+          product_image: item.product_image,
+          unit_price: item.unit_price,
+          quantity: item.quantity,
+          line_total: item.line_total,
+        }))
+      );
+      if (itemsInsertErr) {
+        await client.from('orders').delete().eq('id', fallbackOrderId);
+        throwSupabaseError('createOrder.itemsInsert', itemsInsertErr);
+      }
+
+      await client.from('order_status_history').insert({
+        order_id: fallbackOrderId,
+        status: 'Pending',
+        note: 'Order placed on website checkout',
+        changed_at: nowIso,
+      });
+
+      const created = await getOrderRecord(fallbackOrderId);
+      if (!created) {
+        throw new Error('Order created but could not be loaded.');
+      }
+      return created;
+    } catch (fallbackErr) {
+      await rollbackStock();
+      throw fallbackErr;
+    }
   }
 
   const created = await getOrderRecord(Number(orderId));

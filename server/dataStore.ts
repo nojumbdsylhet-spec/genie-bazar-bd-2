@@ -565,11 +565,6 @@ export async function createOrder(input: {
       if (!product || !product.is_active) {
         throw new Error('One of the selected products is no longer available.');
       }
-      if (product.product_type !== 'direct') {
-        throw new Error(
-          `"${product.name}" must be purchased via its external partner link.`
-        );
-      }
       if (product.stock < reqItem.quantity) {
         throw new Error(
           `Only ${product.stock} unit(s) left in stock for "${product.name}".`

@@ -437,7 +437,7 @@ export default function App() {
       prev
         .map((item) => {
           const fresh = storefront.products.find((p) => p.id === item.product.id);
-          if (!fresh || !fresh.is_active || fresh.product_type !== 'direct') {
+          if (!fresh || !fresh.is_active) {
             return null;
           }
           const clampedQty = Math.min(item.quantity, Math.max(1, fresh.stock));
@@ -565,7 +565,7 @@ export default function App() {
     quantity: number,
     openCheckoutDirectly: boolean
   ) => {
-    if (product.product_type !== 'direct' || product.stock <= 0) return;
+    if (!product.is_active || product.stock <= 0) return;
 
     setCart((prev) => {
       const existing = prev.find((i) => i.product.id === product.id);
@@ -614,6 +614,38 @@ export default function App() {
       sortBy,
     }).results;
   }, [storefront, selectedCategoryId, searchQuery, sortBy]);
+
+  const orderNowProducts = useMemo(
+    () => filteredProducts.filter((p) => p.product_type !== 'external'),
+    [filteredProducts]
+  );
+
+  const shopNowProducts = useMemo(
+    () =>
+      filteredProducts.filter(
+        (p) => p.product_type === 'external' || isSafeHttpOrLocalUrl(p.external_url)
+      ),
+    [filteredProducts]
+  );
+
+  const selectedCategoryName = useMemo(() => {
+    if (!storefront || selectedCategoryId === null) return null;
+    return storefront.categories.find((c) => c.id === selectedCategoryId)?.name || null;
+  }, [storefront, selectedCategoryId]);
+
+  const scrollToProductsForCategory = (catId: number | null) => {
+    if (!storefront) return;
+    const pool =
+      catId === null
+        ? storefront.products
+        : storefront.products.filter((p) => p.category_id === catId);
+    const hasOrderNow = pool.some((p) => p.product_type !== 'external');
+    const targetId = hasOrderNow || pool.length === 0 ? 'featured-products' : 'shop-now-products';
+    window.setTimeout(() => {
+      const el = document.getElementById(targetId);
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+  };
 
   const selectedProduct = useMemo(() => {
     if (!storefront || selectedProductId === null) return null;
@@ -722,7 +754,13 @@ export default function App() {
         onSelectCategory={(catId) => {
           setSearchQuery('');
           setSelectedCategoryId(catId);
-          handleNavigate('home', 'featured-products');
+          handleNavigate('home');
+          scrollToProductsForCategory(catId);
+        }}
+        onJumpToProductsSection={(sectionId) => {
+          setSearchQuery('');
+          setSelectedCategoryId(null);
+          handleNavigate('home', sectionId);
         }}
         onLogoClick={handleLogoClick}
         onNavigate={handleNavigate}
@@ -742,41 +780,102 @@ export default function App() {
               selectedCategoryId={selectedCategoryId}
               onSelectCategory={(id) => {
                 setSelectedCategoryId(id);
-                const el = document.getElementById('featured-products');
-                if (el) el.scrollIntoView({ behavior: 'smooth' });
+                scrollToProductsForCategory(id);
               }}
               heroSlides={storefront.heroSlides}
               onSlideLink={handleSlideLink}
             />
 
-            {/* 6. Separate Promotional Offer Slider Banner */}
+            {/* 6. Order Now Products (Directly Below Main Hero Slider) */}
+            {filteredProducts.length === 0 ? (
+              <ProductGrid
+                sectionId="featured-products"
+                products={[]}
+                categories={storefront.categories}
+                selectedCategoryId={selectedCategoryId}
+                onSelectCategory={setSelectedCategoryId}
+                searchQuery={searchQuery}
+                onClearSearch={() => setSearchQuery('')}
+                sortBy={sortBy}
+                onSortChange={setSortBy}
+                currencySymbol={storefront.settings.currency_symbol}
+                onOpenProduct={(product) => {
+                  setSelectedProductId(product.id);
+                  handleNavigate('product');
+                }}
+                onOrderNow={(product) => handleAddToCart(product, 1, false)}
+              />
+            ) : (
+              <ProductGrid
+                sectionId="featured-products"
+                eyebrow="Order Now"
+                title={
+                  selectedCategoryName
+                    ? `${selectedCategoryName} — Order Now`
+                    : 'Order Now Products'
+                }
+                subtitle="GENIE BAZAR Direct Delivery"
+                accent="order"
+                products={orderNowProducts}
+                categories={storefront.categories}
+                selectedCategoryId={selectedCategoryId}
+                onSelectCategory={setSelectedCategoryId}
+                searchQuery={searchQuery}
+                onClearSearch={() => setSearchQuery('')}
+                sortBy={sortBy}
+                onSortChange={setSortBy}
+                currencySymbol={storefront.settings.currency_symbol}
+                onOpenProduct={(product) => {
+                  setSelectedProductId(product.id);
+                  handleNavigate('product');
+                }}
+                onOrderNow={(product) => handleAddToCart(product, 1, false)}
+                showSortSelect={true}
+                hideIfEmpty={shopNowProducts.length > 0}
+              />
+            )}
+
+            {/* 7. Separate Promotional Offer Slider Banner */}
             <PromoBanner
               promoSlides={storefront.promoSlides}
               onSlideLink={handleSlideLink}
             />
 
-            {/* 7. Featured / All Products */}
-            <ProductGrid
-              products={filteredProducts}
-              categories={storefront.categories}
-              selectedCategoryId={selectedCategoryId}
-              onSelectCategory={setSelectedCategoryId}
-              searchQuery={searchQuery}
-              onClearSearch={() => setSearchQuery('')}
-              sortBy={sortBy}
-              onSortChange={setSortBy}
-              currencySymbol={storefront.settings.currency_symbol}
-              onOpenProduct={(product) => {
-                setSelectedProductId(product.id);
-                handleNavigate('product');
-              }}
-              onOrderNow={(product) => handleAddToCart(product, 1, false)}
-            />
+            {/* 8. Shop Now Products (Directly Below Promotional Offer Banner) */}
+            {filteredProducts.length > 0 ? (
+              <ProductGrid
+                sectionId="shop-now-products"
+                eyebrow="Shop Now"
+                title={
+                  selectedCategoryName
+                    ? `${selectedCategoryName} — Shop Now`
+                    : 'Shop Now Products'
+                }
+                subtitle="Partner Store & Direct Order Options"
+                accent="shop"
+                products={shopNowProducts}
+                categories={storefront.categories}
+                selectedCategoryId={selectedCategoryId}
+                onSelectCategory={setSelectedCategoryId}
+                searchQuery={searchQuery}
+                onClearSearch={() => setSearchQuery('')}
+                sortBy={sortBy}
+                onSortChange={setSortBy}
+                currencySymbol={storefront.settings.currency_symbol}
+                onOpenProduct={(product) => {
+                  setSelectedProductId(product.id);
+                  handleNavigate('product');
+                }}
+                onOrderNow={(product) => handleAddToCart(product, 1, false)}
+                showSortSelect={orderNowProducts.length === 0}
+                hideIfEmpty={true}
+              />
+            ) : null}
 
-            {/* 8. Dedicated Advertisement Video Tab at Bottom Below Products */}
+            {/* 9. Dedicated Advertisement Video Tab at Bottom Below Products */}
             <PromoVideoSection />
 
-            {/* 9. Newsletter Subscribe Directly Below Advertisement */}
+            {/* 10. Newsletter Subscribe Directly Below Advertisement */}
             <NewsletterSubscribeSection siteName={storefront.settings.site_name} />
           </main>
         ) : null}
