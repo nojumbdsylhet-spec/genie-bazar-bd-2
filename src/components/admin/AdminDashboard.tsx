@@ -6,7 +6,9 @@ import {
   Box,
   Edit3,
   FolderTree,
+  Film,
   Gamepad2,
+  Gift,
   Image as ImageIcon,
   LayoutDashboard,
   Loader2,
@@ -22,8 +24,10 @@ import {
   Shield,
   ShoppingCart,
   Sparkles,
+  Star,
   Store,
   Trash2,
+  TrendingUp,
   Unlock,
   Users,
   X,
@@ -56,7 +60,11 @@ import { ResilientImage } from '../ResilientImage.tsx';
 import { AdminAnalyticsPanel } from './AdminAnalyticsPanel.tsx';
 import { AdminCommunityPanel } from './AdminCommunityPanel.tsx';
 import { AdminSearchAnalyticsPanel } from './AdminSearchAnalyticsPanel.tsx';
+import { GrowthCenterTab } from './GrowthCenterTab.tsx';
 import { ImageUploadField } from './ImageUploadField.tsx';
+import { LoyaltyReferralTab } from './LoyaltyReferralTab.tsx';
+import { ReelsManagerTab } from './ReelsManagerTab.tsx';
+import { ReviewsModerationTab } from './ReviewsModerationTab.tsx';
 
 interface AdminDashboardProps {
   token: string;
@@ -71,8 +79,12 @@ interface AdminDashboardProps {
 
 type AdminTab =
   | 'overview'
+  | 'growth-center'
   | 'analytics'
   | 'search-analytics'
+  | 'reels'
+  | 'reviews'
+  | 'rewards'
   | 'features'
   | 'orders'
   | 'products'
@@ -739,8 +751,12 @@ export function AdminDashboard({
 
   const navItems: Array<{ id: AdminTab; label: string; icon: typeof LayoutDashboard }> = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+    { id: 'growth-center', label: 'Growth Center', icon: TrendingUp },
     { id: 'analytics', label: 'Analytics', icon: Activity },
     { id: 'search-analytics', label: 'Search Analytics', icon: Search },
+    { id: 'reels', label: 'Shopping Reels', icon: Film },
+    { id: 'reviews', label: 'Reviews', icon: Star },
+    { id: 'rewards', label: 'Rewards & Refer', icon: Gift },
     { id: 'features', label: 'Daily Features', icon: Sparkles },
     { id: 'orders', label: 'Orders', icon: ShoppingCart },
     { id: 'products', label: 'Products', icon: Package },
@@ -1134,6 +1150,26 @@ export function AdminDashboard({
               onUnauthorized={onLogout}
               onNotify={showMsg}
             />
+          ) : null}
+
+          {/* GROWTH CENTER TAB */}
+          {!loading && tab === 'growth-center' ? (
+            <GrowthCenterTab token={token} currencySymbol={currency} />
+          ) : null}
+
+          {/* SHOPPING REELS TAB */}
+          {!loading && tab === 'reels' ? (
+            <ReelsManagerTab token={token} products={products} />
+          ) : null}
+
+          {/* VERIFIED REVIEWS MODERATION TAB */}
+          {!loading && tab === 'reviews' ? (
+            <ReviewsModerationTab token={token} />
+          ) : null}
+
+          {/* REWARDS, REFERRALS & WISHLIST ANALYTICS TAB */}
+          {!loading && tab === 'rewards' ? (
+            <LoyaltyReferralTab token={token} currencySymbol={currency} />
           ) : null}
 
           {/* ORDERS TAB */}

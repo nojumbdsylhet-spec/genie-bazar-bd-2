@@ -12,7 +12,9 @@ export interface ShareTarget {
     | 'weather'
     | 'puzzle'
     | 'news'
-    | 'download';
+    | 'download'
+    | 'reels'
+    | 'wishlist';
   productId?: number | null;
   categoryId?: number | null;
   gameId?: string | null;

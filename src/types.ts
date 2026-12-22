@@ -762,5 +762,233 @@ export interface AdminSearchAnalyticsPayload {
   events: SearchEventRecord[];
 }
 
+// ================= PLATFORM UPGRADE V2 TYPES =================
+
+export interface WishlistItemRecord {
+  product_id: number;
+  saved_price: number;
+  last_known_stock: number;
+  created_at: string;
+}
+
+export interface HydratedWishlistItem {
+  product_id: number;
+  saved_price: number;
+  last_known_stock: number;
+  created_at: string;
+  product: Product | null;
+  price_dropped: boolean;
+  price_drop_amount: number;
+  became_unavailable: boolean;
+  back_in_stock: boolean;
+  alert_message: string;
+}
+
+export interface AdminWishlistAnalyticsItem {
+  product_id: number;
+  product_name: string;
+  category_name: string;
+  image_url: string;
+  current_price: number;
+  stock: number;
+  wishlist_count: number;
+}
+
+export interface LoyaltyConfig {
+  enabled: boolean;
+  earn_per_amount: number;
+  earn_points: number;
+  point_value_amount: number;
+  min_redeem_points: number;
+  max_redeem_percent: number;
+  expiry_days: number;
+}
+
+export type LoyaltyTxType = 'earn' | 'redeem' | 'revoke' | 'adjust' | 'referral' | 'expire';
+
+export interface LoyaltyTransaction {
+  id: number;
+  customer_id: number;
+  tx_type: LoyaltyTxType;
+  points: number;
+  order_id: number | null;
+  order_code: string;
+  note: string;
+  expires_at: string | null;
+  idempotency_key: string;
+  created_at: string;
+}
+
+export interface LoyaltyAccountSummary {
+  config: LoyaltyConfig;
+  balance_points: number;
+  redeemable_value: number;
+  lifetime_earned: number;
+  lifetime_redeemed: number;
+  expiring_soon_points: number;
+  transactions: LoyaltyTransaction[];
+}
+
+export type ReelSourceType = 'upload' | 'youtube';
+
+export interface ShoppingReel {
+  id: number;
+  title: string;
+  description: string;
+  source_type: ReelSourceType;
+  video_url: string;
+  youtube_id: string;
+  thumbnail_url: string;
+  product_id: number | null;
+  likes_count: number;
+  shares_count: number;
+  sort_order: number;
+  is_published: boolean;
+  created_at: string;
+  updated_at: string;
+  liked_by_me?: boolean;
+  product?: Product | null;
+}
+
+export type ReviewStatus = 'published' | 'hidden';
+
+export interface ProductReview {
+  id: number;
+  product_id: number;
+  order_id: number;
+  order_code: string;
+  customer_id: number;
+  reviewer_name: string;
+  rating: number;
+  title: string;
+  comment: string;
+  photos: string[];
+  verified_purchase: boolean;
+  status: ReviewStatus;
+  reports_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProductReviewSummary {
+  average_rating: number;
+  total_reviews: number;
+  breakdown: Record<1 | 2 | 3 | 4 | 5, number>;
+}
+
+export interface EligibleReviewOrder {
+  order_id: number;
+  order_code: string;
+  delivered_at: string;
+}
+
+export interface ReferralConfig {
+  enabled: boolean;
+  referrer_reward_points: number;
+  referred_reward_points: number;
+  min_order_amount: number;
+  max_referrals_per_customer: number;
+}
+
+export type ReferralStatus = 'pending' | 'rewarded' | 'voided';
+
+export interface ReferralRecord {
+  id: number;
+  referrer_customer_id: number;
+  referred_customer_id: number | null;
+  referred_display_name: string;
+  referred_email_norm: string;
+  referral_code: string;
+  qualifying_order_id: number | null;
+  qualifying_order_code: string;
+  qualifying_order_amount: number;
+  status: ReferralStatus;
+  referrer_reward_points: number;
+  referred_reward_points: number;
+  created_at: string;
+  rewarded_at: string | null;
+}
+
+export interface CustomerReferralSummary {
+  config: ReferralConfig;
+  referral_code: string;
+  total_referrals: number;
+  rewarded_count: number;
+  pending_count: number;
+  total_points_earned: number;
+  history: Array<{
+    id: number;
+    referred_display_name: string;
+    order_code: string;
+    status: ReferralStatus;
+    reward_points: number;
+    created_at: string;
+    rewarded_at: string | null;
+  }>;
+}
+
+export interface GrowthTopProductStat {
+  product_id: number;
+  product_name: string;
+  category_name: string;
+  image_url: string;
+  price: number;
+  stock: number;
+  count: number;
+  revenue?: number;
+}
+
+export interface AdminGrowthCenterPayload {
+  visitors: {
+    online_visitors: number;
+    total_unique_visitors: number;
+    new_visitors_7d: number;
+    returning_visitors_7d: number;
+    today_visitors: number;
+    weekly_visitors: number;
+    monthly_visitors: number;
+    total_page_views: number;
+  };
+  products: {
+    total_product_views: number;
+    total_cart_additions: number;
+    total_wishlist_saves: number;
+    most_viewed_products: GrowthTopProductStat[];
+    best_selling_products: GrowthTopProductStat[];
+    most_wishlisted_products: AdminWishlistAnalyticsItem[];
+    top_cart_added_products: GrowthTopProductStat[];
+  };
+  search: AdminSearchAnalyticsPayload;
+  engagement: {
+    total_reels: number;
+    published_reels: number;
+    total_reel_likes: number;
+    total_reel_shares: number;
+    total_published_reviews: number;
+    reported_reviews_count: number;
+    avg_store_rating: number;
+    total_loyalty_points_outstanding: number;
+    total_referrals: number;
+    rewarded_referrals: number;
+  };
+}
+
+export interface AdminLoyaltyOverviewPayload {
+  config: LoyaltyConfig;
+  referral_config: ReferralConfig;
+  totals: {
+    total_accounts: number;
+    outstanding_points: number;
+    lifetime_earned: number;
+    lifetime_redeemed: number;
+    total_referrals: number;
+    rewarded_referrals: number;
+    pending_referrals: number;
+  };
+  recent_transactions: Array<LoyaltyTransaction & { customer_label: string }>;
+  referrals: ReferralRecord[];
+  wishlist_analytics: AdminWishlistAnalyticsItem[];
+}
+
 
 

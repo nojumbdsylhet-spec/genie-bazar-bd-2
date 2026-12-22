@@ -3,7 +3,9 @@ import {
   ChevronDown,
   Clock,
   CloudSun,
+  Film,
   Gamepad2,
+  Heart,
   Menu,
   Newspaper,
   Puzzle,
@@ -42,6 +44,8 @@ export type ActiveView =
   | 'puzzle'
   | 'news'
   | 'download'
+  | 'reels'
+  | 'wishlist'
   | 'admin';
 
 interface HeaderProps {
@@ -59,6 +63,7 @@ interface HeaderProps {
   onLogoClick: () => void;
   onNavigate: (view: ActiveView, sectionId?: string) => void;
   cartCount: number;
+  wishlistCount?: number;
   onOpenCart: () => void;
   isAdminLoggedIn: boolean;
   customer?: RegisteredCustomer | null;
@@ -79,6 +84,7 @@ export function Header({
   onLogoClick,
   onNavigate,
   cartCount,
+  wishlistCount = 0,
   onOpenCart,
   isAdminLoggedIn,
   customer,
@@ -376,6 +382,30 @@ export function Header({
             </button>
             <button
               type="button"
+              onClick={() => handleNavClick('reels')}
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
+                activeView === 'reels'
+                  ? 'border-[#008A2E] text-[#008A2E] font-semibold'
+                  : 'border-transparent hover:text-[#008A2E]'
+              }`}
+            >
+              <Film className="w-4 h-4" aria-hidden="true" />
+              <span>Reels</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleNavClick('wishlist')}
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
+                activeView === 'wishlist'
+                  ? 'border-[#008A2E] text-[#008A2E] font-semibold'
+                  : 'border-transparent hover:text-[#008A2E]'
+              }`}
+            >
+              <Heart className="w-4 h-4" aria-hidden="true" />
+              <span>Wishlist{wishlistCount > 0 ? ` (${wishlistCount})` : ''}</span>
+            </button>
+            <button
+              type="button"
               onClick={() => handleNavClick('gaming')}
               className={`inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
                 activeView === 'gaming'
@@ -527,6 +557,22 @@ export function Header({
           >
             <span>Shop Products</span>
             <ChevronDown className="w-4 h-4 text-[#008A2E]" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={() => handleNavClick('reels')}
+            className="w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium text-[#008A2E] hover:bg-[#EAF7E8] flex items-center gap-2 cursor-pointer"
+          >
+            <Film className="w-4 h-4" aria-hidden="true" />
+            <span>Shopping Reels</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleNavClick('wishlist')}
+            className="w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium text-[#003B24] hover:bg-[#EAF7E8] flex items-center gap-2 cursor-pointer"
+          >
+            <Heart className="w-4 h-4 text-red-500" aria-hidden="true" />
+            <span>Wishlist{wishlistCount > 0 ? ` (${wishlistCount})` : ''}</span>
           </button>
           <button
             type="button"

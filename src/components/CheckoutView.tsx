@@ -10,8 +10,10 @@ import {
 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { formatDateTime, formatPrice } from '../lib/format.ts';
+import { clearStoredReferralCode, getStoredReferralCode } from '../lib/growth.ts';
 import type {
   CartItem,
+  LoyaltyAccountSummary,
   OrderCreationResponse,
   PublicSettings,
   RegisteredCustomer,
@@ -43,6 +45,10 @@ export function CheckoutView({
   const [customerPhone, setCustomerPhone] = useState(customer?.phone || '');
   const [deliveryAddress, setDeliveryAddress] = useState(customer?.delivery_address || '');
   const [orderNotes, setOrderNotes] = useState('');
+  const [referralCode, setReferralCode] = useState(() => getStoredReferralCode());
+  const [loyaltySummary, setLoyaltySummary] = useState<LoyaltyAccountSummary | null>(null);
+  const [redeemPoints, setRedeemPoints] = useState<number>(0);
+  const [redeemPreviewDiscount, setRedeemPreviewDiscount] = useState<number>(0);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [confirmation, setConfirmation] = useState<OrderCreationResponse | null>(
@@ -54,6 +60,12 @@ export function CheckoutView({
     setCustomerName((prev) => prev || customer.full_name || '');
     setCustomerPhone((prev) => prev || customer.phone || '');
     setDeliveryAddress((prev) => prev || customer.delivery_address || '');
+    fetch('/api/customer/rewards', { credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d) setLoyaltySummary(d as LoyaltyAccountSummary);
+      })
+      .catch(() => {});
   }, [customer]);
 
   const subtotal = items.reduce(
@@ -64,7 +76,32 @@ export function CheckoutView({
     settings.free_delivery_threshold > 0 &&
     subtotal >= settings.free_delivery_threshold;
   const deliveryFee = items.length === 0 ? 0 : qualifiesFree ? 0 : settings.delivery_fee;
-  const total = subtotal + deliveryFee;
+
+  useEffect(() => {
+    if (!customer || redeemPoints <= 0 || subtotal <= 0) {
+      setRedeemPreviewDiscount(0);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      fetch('/api/customer/rewards/preview', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+        body: JSON.stringify({ points: redeemPoints, subtotal }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          setRedeemPreviewDiscount(d?.eligible ? Number(d.discount_amount || 0) : 0);
+        })
+        .catch(() => setRedeemPreviewDiscount(0));
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [customer, redeemPoints, subtotal]);
+
+  const total = Math.max(0, subtotal + deliveryFee - redeemPreviewDiscount);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -84,6 +121,8 @@ export function CheckoutView({
           customer_phone: customerPhone,
           delivery_address: deliveryAddress,
           order_notes: orderNotes,
+          redeem_points: redeemPreviewDiscount > 0 ? redeemPoints : 0,
+          referral_code: referralCode.trim().toUpperCase(),
           items: items.map((i) => ({
             product_id: i.product.id,
             quantity: i.quantity,
@@ -95,6 +134,7 @@ export function CheckoutView({
         setError(data.error || 'Could not complete checkout. Please check your details.');
         return;
       }
+      clearStoredReferralCode();
       setConfirmation(data as OrderCreationResponse);
       onOrderCreated();
     } catch {
@@ -365,6 +405,51 @@ export function CheckoutView({
                 placeholder="Color preference, preferred delivery window, or landmark"
                 className="w-full p-3.5 rounded-lg border border-[#003B24]/20 text-sm focus:border-[#008A2E] focus:outline-none"
               />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label
+                  htmlFor="checkout-ref-code"
+                  className="block text-sm font-medium text-[#003B24] mb-1.5"
+                >
+                  Referral Code (Optional)
+                </label>
+                <input
+                  id="checkout-ref-code"
+                  type="text"
+                  value={referralCode}
+                  onChange={(e) => setReferralCode(e.target.value.toUpperCase())}
+                  placeholder="e.g. GB7K9M2P"
+                  className="w-full h-11 px-3.5 rounded-lg border border-[#003B24]/20 text-sm font-mono-num focus:border-[#008A2E] focus:outline-none"
+                />
+              </div>
+
+              {customer && loyaltySummary && loyaltySummary.config.enabled && loyaltySummary.balance_points >= loyaltySummary.config.min_redeem_points ? (
+                <div>
+                  <label
+                    htmlFor="checkout-redeem-pts"
+                    className="block text-sm font-medium text-[#003B24] mb-1.5"
+                  >
+                    Redeem Points (Avail: {loyaltySummary.balance_points} pts)
+                  </label>
+                  <input
+                    id="checkout-redeem-pts"
+                    type="number"
+                    min={0}
+                    max={loyaltySummary.balance_points}
+                    value={redeemPoints || ''}
+                    onChange={(e) => setRedeemPoints(Math.max(0, Math.floor(Number(e.target.value) || 0)))}
+                    placeholder={`Min ${loyaltySummary.config.min_redeem_points} pts`}
+                    className="w-full h-11 px-3.5 rounded-lg border border-[#003B24]/20 text-sm font-mono-num focus:border-[#008A2E] focus:outline-none"
+                  />
+                  {redeemPreviewDiscount > 0 ? (
+                    <p className="text-[11px] font-semibold text-[#008A2E] mt-1">
+                      Discount applied: -{formatPrice(redeemPreviewDiscount, settings.currency_symbol)}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
 
             <button

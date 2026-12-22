@@ -5,6 +5,8 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
+  Gift,
+  Heart,
   KeyRound,
   Loader2,
   LogOut,
@@ -18,19 +20,27 @@ import {
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { formatDateTime, formatPrice } from '../lib/format.ts';
 import type {
+  HydratedWishlistItem,
   NewsletterSubscriber,
   OrderRecord,
+  Product,
   PublicSettings,
   RegisteredCustomer,
 } from '../types.ts';
+import { RewardsAndReferralsPanel } from './RewardsAndReferralsPanel.tsx';
+import { WishlistView } from './WishlistView.tsx';
 
 type AuthMode = 'login' | 'signup' | 'verify-pending' | 'forgot' | 'reset';
-type AccountTab = 'profile' | 'orders' | 'newsletter';
+type AccountTab = 'profile' | 'orders' | 'wishlist' | 'rewards' | 'newsletter';
 
 interface CustomerAuthAndAccountViewProps {
   customer: RegisteredCustomer | null;
   subscriber: NewsletterSubscriber | null;
   settings: PublicSettings;
+  wishlistItems?: HydratedWishlistItem[];
+  onOpenProduct?: (product: Product) => void;
+  onOrderNow?: (product: Product) => void;
+  onRemoveWishlist?: (productId: number) => void;
   initialMode?: 'login' | 'signup';
   onAuthSuccess: (customer: RegisteredCustomer, subscriber: NewsletterSubscriber | null) => void;
   onProfileUpdated: (customer: RegisteredCustomer, subscriber: NewsletterSubscriber | null) => void;
@@ -67,6 +77,10 @@ export function CustomerAuthAndAccountView({
   customer,
   subscriber,
   settings,
+  wishlistItems = [],
+  onOpenProduct,
+  onOrderNow,
+  onRemoveWishlist,
   initialMode = 'login',
   onAuthSuccess,
   onProfileUpdated,
@@ -719,6 +733,8 @@ export function CustomerAuthAndAccountView({
             [
               { id: 'profile', label: 'My Profile', icon: User },
               { id: 'orders', label: 'My Orders', icon: Package },
+              { id: 'wishlist', label: `Wishlist (${wishlistItems.length})`, icon: Heart },
+              { id: 'rewards', label: 'Rewards & Refer', icon: Gift },
               { id: 'newsletter', label: 'Newsletter Status', icon: Mail },
             ] as const
           ).map((t) => {
@@ -745,6 +761,24 @@ export function CustomerAuthAndAccountView({
             );
           })}
         </div>
+
+        {/* Wishlist Tab */}
+        {accountTab === 'wishlist' ? (
+          <WishlistView
+            compact
+            items={wishlistItems}
+            currencySymbol={settings.currency_symbol}
+            isSignedIn={Boolean(customer)}
+            onOpenProduct={(p) => onOpenProduct?.(p)}
+            onOrderNow={(p) => onOrderNow?.(p)}
+            onRemove={(id) => onRemoveWishlist?.(id)}
+          />
+        ) : null}
+
+        {/* Rewards & Refer Tab */}
+        {accountTab === 'rewards' ? (
+          <RewardsAndReferralsPanel currencySymbol={settings.currency_symbol} />
+        ) : null}
 
         {/* Profile Tab */}
         {accountTab === 'profile' ? (

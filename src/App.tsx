@@ -25,6 +25,8 @@ import { PuzzleZoneView } from './components/features/PuzzleZoneView.tsx';
 import { WeatherUpdateView } from './components/features/WeatherUpdateView.tsx';
 import { GamingZoneView } from './components/gaming/GamingZoneView.tsx';
 import { PrayerTimesView } from './components/PrayerTimesView.tsx';
+import { ShoppingReelsView } from './components/ShoppingReelsView.tsx';
+import { WishlistView } from './components/WishlistView.tsx';
 import {
   postGamePlay,
   postHeartbeat,
@@ -32,10 +34,19 @@ import {
   sendOfflineBeacon,
 } from './lib/analytics.ts';
 import { isSafeHttpOrLocalUrl } from './lib/format.ts';
+import { captureReferralCodeFromUrl, trackGrowthEvent } from './lib/growth.ts';
 import { searchProductsSmart } from './lib/smartSearch.ts';
+import {
+  clearGuestWishlist,
+  hydrateGuestWishlist,
+  readGuestWishlist,
+  toggleGuestWishlistItem,
+  writeGuestWishlist,
+} from './lib/wishlist.ts';
 import type {
   CartItem,
   CommunityFeatureFlags,
+  HydratedWishlistItem,
   NewsletterSubscriber,
   Product,
   PublicAnalyticsSummary,
@@ -92,6 +103,8 @@ export default function App() {
       v === 'checkout' ||
       v === 'account' ||
       v === 'unsubscribe' ||
+      v === 'reels' ||
+      v === 'wishlist' ||
       v === 'admin'
     ) {
       return v;
@@ -161,6 +174,16 @@ export default function App() {
   const [customer, setCustomer] = useState<RegisteredCustomer | null>(null);
   const [customerSubscriber, setCustomerSubscriber] =
     useState<NewsletterSubscriber | null>(null);
+
+  // Wishlist (synced for logged-in customers, localStorage for guests) & Genuine Review Ratings
+  const [wishlistItems, setWishlistItems] = useState<HydratedWishlistItem[]>([]);
+  const [ratingsMap, setRatingsMap] = useState<
+    Record<number, { average_rating: number; total_reviews: number }>
+  >({});
+  const wishlistProductIds = useMemo(
+    () => new Set(wishlistItems.map((i) => i.product_id)),
+    [wishlistItems]
+  );
 
   // Real-Time Visitor & Game Analytics State
   const [analyticsSummary, setAnalyticsSummary] =
@@ -392,10 +415,64 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    captureReferralCodeFromUrl();
     fetchStorefront();
     fetchFeatureFlags();
     fetchCustomerSession();
+    fetch('/api/reviews/ratings-map')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { ratings?: Record<number, { average_rating: number; total_reviews: number }> } | null) => {
+        if (data?.ratings) setRatingsMap(data.ratings);
+      })
+      .catch(() => {});
   }, [fetchStorefront, fetchFeatureFlags, fetchCustomerSession]);
+
+  // Synchronize Wishlist across guest localStorage and signed-in customer account
+  useEffect(() => {
+    let alive = true;
+    const syncWishlist = async () => {
+      if (customer) {
+        const guestEntries = readGuestWishlist();
+        try {
+          if (guestEntries.length > 0) {
+            const res = await fetch('/api/customer/wishlist/sync', {
+              method: 'POST',
+              credentials: 'include',
+              headers: {
+                'Content-Type': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+              },
+              body: JSON.stringify({
+                product_ids: guestEntries.map((entry) => entry.product_id),
+              }),
+            });
+            if (res.ok) {
+              clearGuestWishlist();
+              const data = (await res.json()) as { items?: HydratedWishlistItem[] };
+              if (alive && Array.isArray(data.items)) setWishlistItems(data.items);
+              return;
+            }
+          }
+          const res = await fetch('/api/customer/wishlist', {
+            credentials: 'include',
+          });
+          if (res.ok) {
+            const data = (await res.json()) as { items?: HydratedWishlistItem[] };
+            if (alive && Array.isArray(data.items)) setWishlistItems(data.items);
+          }
+        } catch {
+          // keep current wishlist state if offline
+        }
+      } else if (storefront?.products) {
+        const entries = readGuestWishlist();
+        if (alive) setWishlistItems(hydrateGuestWishlist(entries, storefront.products));
+      }
+    };
+    syncWishlist();
+    return () => {
+      alive = false;
+    };
+  }, [customer, storefront?.products]);
 
   // Open ?product=<id> deep links (e.g. from shared links or Product Launch Notification emails)
   useEffect(() => {
@@ -466,7 +543,9 @@ export default function App() {
             view === 'weather' ||
             view === 'puzzle' ||
             view === 'news' ||
-            view === 'track'
+            view === 'track' ||
+            view === 'reels' ||
+            view === 'wishlist'
           ) {
             const params = new URLSearchParams();
             params.set('view', view);
@@ -581,6 +660,11 @@ export default function App() {
       ];
     });
 
+    trackGrowthEvent('cart_add', {
+      productId: product.id,
+      categoryName: product.category_name || '',
+    });
+
     if (openCheckoutDirectly) {
       setCartOpen(false);
       handleNavigate('checkout');
@@ -588,6 +672,80 @@ export default function App() {
       setCartOpen(true);
     }
   };
+
+  const handleToggleWishlist = useCallback(
+    async (product: Product) => {
+      if (customer) {
+        try {
+          const res = await fetch('/api/customer/wishlist/toggle', {
+            method: 'POST',
+            credentials: 'include',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Requested-With': 'XMLHttpRequest',
+            },
+            body: JSON.stringify({ product_id: product.id }),
+          });
+          if (res.ok) {
+            const data = (await res.json()) as {
+              saved?: boolean;
+              items?: HydratedWishlistItem[];
+            };
+            if (Array.isArray(data.items)) setWishlistItems(data.items);
+            if (data.saved) {
+              trackGrowthEvent('wishlist_add', {
+                productId: product.id,
+                categoryName: product.category_name || '',
+              });
+            }
+          }
+        } catch {
+          // ignore transient errors
+        }
+        return;
+      }
+
+      const result = toggleGuestWishlistItem(product);
+      if (storefront?.products) {
+        setWishlistItems(hydrateGuestWishlist(result.items, storefront.products));
+      }
+      if (result.saved) {
+        trackGrowthEvent('wishlist_add', {
+          productId: product.id,
+          categoryName: product.category_name || '',
+        });
+      }
+    },
+    [customer, storefront?.products]
+  );
+
+  const handleRemoveWishlist = useCallback(
+    async (productId: number) => {
+      if (customer) {
+        try {
+          const res = await fetch(`/api/customer/wishlist/${productId}`, {
+            method: 'DELETE',
+            credentials: 'include',
+            headers: { 'X-Requested-With': 'XMLHttpRequest' },
+          });
+          if (res.ok) {
+            const data = (await res.json()) as { items?: HydratedWishlistItem[] };
+            if (Array.isArray(data.items)) setWishlistItems(data.items);
+          }
+        } catch {
+          // ignore transient errors
+        }
+        return;
+      }
+
+      const next = readGuestWishlist().filter((entry) => entry.product_id !== productId);
+      writeGuestWishlist(next);
+      if (storefront?.products) {
+        setWishlistItems(hydrateGuestWishlist(next, storefront.products));
+      }
+    },
+    [customer, storefront?.products]
+  );
 
   const handleUpdateCartQuantity = (productId: number, quantity: number) => {
     if (quantity <= 0) {
@@ -765,6 +923,7 @@ export default function App() {
         onLogoClick={handleLogoClick}
         onNavigate={handleNavigate}
         cartCount={cartCount}
+        wishlistCount={wishlistItems.length}
         onOpenCart={() => setCartOpen(true)}
         isAdminLoggedIn={Boolean(adminToken)}
         customer={customer}
@@ -832,6 +991,9 @@ export default function App() {
                 onOrderNow={(product) => handleAddToCart(product, 1, false)}
                 showSortSelect={true}
                 hideIfEmpty={shopNowProducts.length > 0}
+                wishlistProductIds={wishlistProductIds}
+                onToggleWishlist={handleToggleWishlist}
+                ratingsMap={ratingsMap}
               />
             )}
 
@@ -869,6 +1031,9 @@ export default function App() {
                 onOrderNow={(product) => handleAddToCart(product, 1, false)}
                 showSortSelect={orderNowProducts.length === 0}
                 hideIfEmpty={true}
+                wishlistProductIds={wishlistProductIds}
+                onToggleWishlist={handleToggleWishlist}
+                ratingsMap={ratingsMap}
               />
             ) : null}
 
@@ -885,6 +1050,10 @@ export default function App() {
             product={selectedProduct}
             relatedProducts={relatedProducts}
             settings={storefront.settings}
+            customer={customer}
+            isWishlisted={wishlistProductIds.has(selectedProduct.id)}
+            onToggleWishlist={handleToggleWishlist}
+            onRequireSignIn={() => handleNavigate('account')}
             onBack={() => handleNavigate('home', 'featured-products')}
             onSelectProduct={(p) => {
               setSelectedProductId(p.id);
@@ -941,6 +1110,13 @@ export default function App() {
               setTrackPrefill({ orderCode, phone });
               handleNavigate('track');
             }}
+            wishlistItems={wishlistItems}
+            onOpenProduct={(p) => {
+              setSelectedProductId(p.id);
+              handleNavigate('product');
+            }}
+            onOrderNow={(p) => handleAddToCart(p, 1, false)}
+            onRemoveWishlist={handleRemoveWishlist}
           />
         ) : null}
 
@@ -1004,6 +1180,33 @@ export default function App() {
         {activeView === 'download' ? (
           <DownloadAppView
             onBackToStore={() => handleNavigate('home', 'featured-products')}
+          />
+        ) : null}
+
+        {activeView === 'reels' ? (
+          <ShoppingReelsView
+            settings={storefront.settings}
+            onBack={() => handleNavigate('home', 'featured-products')}
+            onViewProduct={(p) => {
+              setSelectedProductId(p.id);
+              handleNavigate('product');
+            }}
+          />
+        ) : null}
+
+        {activeView === 'wishlist' ? (
+          <WishlistView
+            items={wishlistItems}
+            currencySymbol={storefront.settings.currency_symbol}
+            isSignedIn={Boolean(customer)}
+            onBack={() => handleNavigate('home', 'featured-products')}
+            onOpenProduct={(p) => {
+              setSelectedProductId(p.id);
+              handleNavigate('product');
+            }}
+            onOrderNow={(p) => handleAddToCart(p, 1, false)}
+            onRemove={handleRemoveWishlist}
+            onSignInClick={() => handleNavigate('account')}
           />
         ) : null}
       </div>

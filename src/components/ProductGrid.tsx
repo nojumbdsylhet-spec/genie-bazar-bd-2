@@ -1,4 +1,4 @@
-import { ShoppingBag } from 'lucide-react';
+import { Heart, ShoppingBag, Star } from 'lucide-react';
 import { useState } from 'react';
 import { formatPrice, isSafeHttpOrLocalUrl } from '../lib/format.ts';
 import { buildShareUrl } from '../lib/share.ts';
@@ -20,6 +20,9 @@ interface ProductGridProps {
   currencySymbol: string;
   onOpenProduct: (product: Product) => void;
   onOrderNow: (product: Product) => void;
+  wishlistProductIds?: Set<number>;
+  onToggleWishlist?: (product: Product) => void;
+  ratingsMap?: Record<number, { average_rating: number; total_reviews: number }>;
   sectionId?: string;
   title?: string;
   subtitle?: string;
@@ -41,6 +44,9 @@ export function ProductGrid({
   currencySymbol,
   onOpenProduct,
   onOrderNow,
+  wishlistProductIds,
+  onToggleWishlist,
+  ratingsMap,
   sectionId = 'featured-products',
   title,
   subtitle,
@@ -220,19 +226,45 @@ export function ProductGrid({
                 className="group bg-white border border-[#003B24]/12 rounded-xl overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
               >
                 {/* Product Image */}
-                <button
-                  type="button"
-                  onClick={() => onOpenProduct(product)}
-                  className="relative aspect-[4/3] w-full bg-[#EAF7E8]/45 overflow-hidden text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-[#008A2E]"
-                  aria-label={`View details for ${product.name}`}
-                >
-                  <ResilientImage
-                    src={primaryImage}
-                    alt={product.name}
-                    className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                    fallbackLabel={product.name}
-                  />
-                </button>
+                <div className="relative aspect-[4/3] w-full bg-[#EAF7E8]/45 overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => onOpenProduct(product)}
+                    className="w-full h-full block text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-[#008A2E]"
+                    aria-label={`View details for ${product.name}`}
+                  >
+                    <ResilientImage
+                      src={primaryImage}
+                      alt={product.name}
+                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                      fallbackLabel={product.name}
+                    />
+                  </button>
+                  {onToggleWishlist ? (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onToggleWishlist(product);
+                      }}
+                      aria-label={
+                        wishlistProductIds?.has(product.id)
+                          ? `Remove ${product.name} from wishlist`
+                          : `Save ${product.name} to wishlist`
+                      }
+                      className="absolute top-2.5 right-2.5 w-8 h-8 rounded-full bg-white/95 border border-[#003B24]/10 shadow-sm flex items-center justify-center hover:scale-105 transition-transform cursor-pointer z-10"
+                    >
+                      <Heart
+                        className={`w-4 h-4 ${
+                          wishlistProductIds?.has(product.id)
+                            ? 'fill-red-500 text-red-500'
+                            : 'text-[#003B24]/70'
+                        }`}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  ) : null}
+                </div>
 
                 {/* Product Body */}
                 <div className="p-4 flex-1 flex flex-col justify-between gap-4">
@@ -258,6 +290,12 @@ export function ProductGrid({
                           ? 'Out of Stock'
                           : 'In Stock'}
                       </span>
+                      {ratingsMap?.[product.id] ? (
+                        <span className="ml-auto inline-flex items-center gap-0.5 text-[11px] font-mono-num font-semibold text-[#003B24] shrink-0">
+                          <Star className="w-3 h-3 fill-[#FFD43B] text-[#d9a700]" aria-hidden="true" />
+                          {ratingsMap[product.id].average_rating.toFixed(1)}
+                        </span>
+                      ) : null}
                     </div>
 
                     <button

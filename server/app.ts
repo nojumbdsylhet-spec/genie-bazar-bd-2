@@ -31,6 +31,8 @@ import {
   normalizeGitHubRepo,
   streamLatestApkDownload,
 } from './githubReleases.ts';
+import { registerPlatformUpgradeRoutes } from './platformUpgradeRoutes.ts';
+import * as upgradeStore from './platformUpgradeStore.ts';
 import * as searchAnalyticsStore from './searchAnalyticsStore.ts';
 import {
   buildProductOgMeta,
@@ -192,13 +194,33 @@ export function createApp(): express.Express {
         res.status(404).json({ error: 'Image not found' });
         return;
       }
-      if (!isValidImageBuffer(asset.data)) {
+      if (!isValidImageBuffer(asset.data) && !upgradeStore.isValidVideoBuffer(asset.data)) {
         res.setHeader('Cache-Control', 'no-store');
-        res.status(404).json({ error: 'Corrupted or invalid image asset' });
+        res.status(404).json({ error: 'Corrupted or invalid media asset' });
         return;
       }
       res.setHeader('Content-Type', asset.mimeType);
       res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      if (upgradeStore.isValidVideoBuffer(asset.data)) {
+        const totalSize = asset.data.length;
+        res.setHeader('Accept-Ranges', 'bytes');
+        const range = req.headers.range;
+        if (range) {
+          const match = /bytes=(\d+)-(\d*)/.exec(range);
+          if (match) {
+            const start = Math.min(Number(match[1]), totalSize - 1);
+            const end = match[2] ? Math.min(Number(match[2]), totalSize - 1) : totalSize - 1;
+            if (start <= end && start >= 0) {
+              res.status(206);
+              res.setHeader('Content-Range', `bytes ${start}-${end}/${totalSize}`);
+              res.setHeader('Content-Length', String(end - start + 1));
+              res.send(asset.data.subarray(start, end + 1));
+              return;
+            }
+          }
+        }
+        res.setHeader('Content-Length', String(totalSize));
+      }
       res.send(asset.data);
     })
   );
@@ -523,21 +545,71 @@ export function createApp(): express.Express {
 
       try {
         const settings = await dataStore.getPublicSettings();
+        const signedInCustomer = await customerStore.getAuthenticatedCustomerState(req);
+        const requestedRedeemPoints = Math.floor(Number(body.redeem_points || 0));
+        const referralCode =
+          typeof body.referral_code === 'string' ? body.referral_code.trim().toUpperCase() : '';
+
+        // Compute server-verified loyalty redemption preview before creating order
+        let approvedRedeem = { eligible: false, usable_points: 0, discount_amount: 0 };
+        let finalNotes = orderNotes;
+        if (requestedRedeemPoints > 0) {
+          if (!signedInCustomer?.customer) {
+            res.status(401).json({ error: 'Sign in required to redeem GENIE REWARDS points.' });
+            return;
+          }
+          const allProducts = await dataStore.listProducts(true);
+          const prodMap = new Map(allProducts.map((p) => [p.id, p]));
+          let estSubtotal = 0;
+          for (const item of parsedItems) {
+            const p = prodMap.get(item.product_id);
+            if (p) estSubtotal += Number(p.price || 0) * item.quantity;
+          }
+          const preview = await upgradeStore.previewPointsRedemption(
+            signedInCustomer.customer.id,
+            requestedRedeemPoints,
+            estSubtotal
+          );
+          if (!preview.eligible) {
+            res.status(400).json({ error: preview.reason || 'Unable to redeem points for this order.' });
+            return;
+          }
+          approvedRedeem = preview;
+          const redeemNote = `[GENIE REWARDS: -${preview.usable_points} pts = -${settings.currency_symbol}${preview.discount_amount.toFixed(2)} discount]`;
+          finalNotes = finalNotes ? `${finalNotes}\n${redeemNote}` : redeemNote;
+        }
+
         const order = await dataStore.createOrder({
           orderCodeGenerator: generateOrderCode,
           customerName,
           customerPhone,
           normalizedPhone: normalized,
           deliveryAddress,
-          orderNotes,
+          orderNotes: finalNotes,
           items: parsedItems,
           deliveryFee: settings.delivery_fee,
           freeDeliveryThreshold: settings.free_delivery_threshold,
         });
 
-        const signedInCustomer = await customerStore.getAuthenticatedCustomerState(req);
         if (signedInCustomer?.customer) {
           await customerStore.linkOrderToCustomer(order.id, signedInCustomer.customer);
+          if (approvedRedeem.eligible && approvedRedeem.usable_points > 0) {
+            await upgradeStore.commitOrderPointsRedemption(
+              signedInCustomer.customer,
+              order,
+              approvedRedeem.usable_points,
+              approvedRedeem.discount_amount
+            );
+          }
+        }
+
+        let referralStatus: { attached: boolean; reason?: string } | null = null;
+        if (referralCode) {
+          referralStatus = await upgradeStore.attachReferralToOrder(
+            order,
+            signedInCustomer?.customer || null,
+            referralCode
+          );
         }
 
         const whatsappRaw = await dataStore.getWhatsAppNumber();
@@ -551,6 +623,9 @@ export function createApp(): express.Express {
                 `- ${i.product_name} x${i.quantity} (${settings.currency_symbol}${i.line_total})`
             )
             .join('\n');
+          const payableAfterPts = approvedRedeem.eligible
+            ? Math.max(0, order.total_amount - approvedRedeem.discount_amount)
+            : order.total_amount;
           const message = [
             `Hello ${settings.site_name}, I have placed an order:`,
             `Order ID: ${order.order_code}`,
@@ -558,8 +633,13 @@ export function createApp(): express.Express {
             `Phone: ${order.customer_phone}`,
             `Address: ${order.delivery_address}`,
             `Items:\n${itemLines}`,
-            `Total: ${settings.currency_symbol}${order.total_amount}`,
-          ].join('\n\n');
+            approvedRedeem.eligible
+              ? `GENIE REWARDS Discount: -${settings.currency_symbol}${approvedRedeem.discount_amount.toFixed(2)} (${approvedRedeem.usable_points} pts)`
+              : '',
+            `Total: ${settings.currency_symbol}${payableAfterPts.toFixed(2)}`,
+          ]
+            .filter(Boolean)
+            .join('\n\n');
           whatsappUrl = `https://wa.me/${whatsappDigits}?text=${encodeURIComponent(
             message
           )}`;
@@ -569,6 +649,8 @@ export function createApp(): express.Express {
           order,
           whatsapp_number: whatsappRaw,
           whatsapp_url: whatsappUrl,
+          rewards_redeemed: approvedRedeem.eligible ? approvedRedeem : null,
+          referral_status: referralStatus,
         });
       } catch (err) {
         const message =
@@ -1490,6 +1572,7 @@ export function createApp(): express.Express {
 
       try {
         const result = await dataStore.updateOrderStatus(id, status, note);
+        await upgradeStore.handleOrderStatusSideEffects(result.order);
         res.json(result);
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Unable to update order status.';
@@ -2628,6 +2711,8 @@ export function createApp(): express.Express {
   app.get('/api/share-product/:id', asyncHandler(async (req, res) => {
     await handleProductSharePage(req, res);
   }));
+
+  registerPlatformUpgradeRoutes(app);
 
   // Clean JSON error handler (never leaks raw stack traces to clients)
   app.use((err: unknown, req: Request, res: Response, next: NextFunction) => {

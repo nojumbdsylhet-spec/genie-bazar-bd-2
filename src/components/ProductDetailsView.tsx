@@ -2,6 +2,7 @@ import {
   ArrowLeft,
   Check,
   ExternalLink,
+  Heart,
   Minus,
   Plus,
   ShoppingBag,
@@ -9,9 +10,11 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { formatPrice, isSafeHttpOrLocalUrl } from '../lib/format.ts';
+import { trackGrowthEvent } from '../lib/growth.ts';
 import { getShareOrigin } from '../lib/share.ts';
-import type { Product, PublicSettings } from '../types.ts';
+import type { Product, PublicSettings, RegisteredCustomer } from '../types.ts';
 import { ProductActionModal } from './ProductActionModal.tsx';
+import { ProductReviewsSection } from './ProductReviewsSection.tsx';
 import { ResilientImage } from './ResilientImage.tsx';
 import { ProductShareBar } from './ProductShareBar.tsx';
 
@@ -19,6 +22,10 @@ interface ProductDetailsViewProps {
   product: Product;
   relatedProducts: Product[];
   settings: PublicSettings;
+  customer?: RegisteredCustomer | null;
+  isWishlisted?: boolean;
+  onToggleWishlist?: (product: Product) => void;
+  onRequireSignIn?: () => void;
   onBack: () => void;
   onSelectProduct: (product: Product) => void;
   onAddToCart: (product: Product, quantity: number, openCheckout: boolean) => void;
@@ -28,6 +35,10 @@ export function ProductDetailsView({
   product,
   relatedProducts,
   settings,
+  customer = null,
+  isWishlisted = false,
+  onToggleWishlist,
+  onRequireSignIn,
   onBack,
   onSelectProduct,
   onAddToCart,
@@ -40,7 +51,11 @@ export function ProductDetailsView({
     setSelectedImageIdx(0);
     setQuantity(1);
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [product.id]);
+    trackGrowthEvent('product_view', {
+      productId: product.id,
+      categoryName: product.category_name || '',
+    });
+  }, [product.id, product.category_name]);
 
   // Keep browser document title & OpenGraph tags synced with the active product
   useEffect(() => {
@@ -407,6 +422,32 @@ export function ProductDetailsView({
           </div>
         </section>
       ) : null}
+
+      <div className="mt-6 flex flex-wrap gap-3">
+        {onToggleWishlist ? (
+          <button
+            type="button"
+            onClick={() => onToggleWishlist(product)}
+            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border text-sm font-semibold transition-colors cursor-pointer ${
+              isWishlisted
+                ? 'border-red-200 bg-red-50 text-red-600'
+                : 'border-[#003B24]/15 bg-white text-[#003B24] hover:bg-[#EAF7E8]'
+            }`}
+          >
+            <Heart
+              className={`w-4 h-4 ${isWishlisted ? 'fill-red-500 text-red-500' : ''}`}
+              aria-hidden="true"
+            />
+            <span>{isWishlisted ? 'Saved in Wishlist' : 'Save to Wishlist'}</span>
+          </button>
+        ) : null}
+      </div>
+
+      <ProductReviewsSection
+        productId={product.id}
+        customer={customer}
+        onRequireSignIn={onRequireSignIn}
+      />
 
       <ProductActionModal
         product={actionProduct}

@@ -1,11 +1,11 @@
 // server/app.ts
-import crypto7 from "crypto";
+import crypto9 from "crypto";
 import "dotenv/config";
 import { EventEmitter } from "events";
 import express from "express";
-import fs3 from "fs";
-import multer from "multer";
-import path3 from "path";
+import fs4 from "fs";
+import multer2 from "multer";
+import path4 from "path";
 
 // src/lib/smartSearch.ts
 function normalizeSearchText(input) {
@@ -7389,6 +7389,15 @@ async function streamLatestApkDownload(configuredRepo, res) {
   nodeStream.pipe(res);
 }
 
+// server/platformUpgradeRoutes.ts
+import crypto7 from "crypto";
+import fs2 from "fs";
+import multer from "multer";
+import path2 from "path";
+
+// server/platformUpgradeStore.ts
+import crypto6 from "crypto";
+
 // server/searchAnalyticsStore.ts
 var COMPAT_SETTINGS_KEY = "_gb_search_analytics_v1";
 var MAX_COMPAT_EVENTS = 1500;
@@ -8016,9 +8025,1799 @@ function buildSearchAnalyticsCsv(payload) {
   return [header, ...lines].join("\r\n");
 }
 
+// server/platformUpgradeStore.ts
+var STORE_KEYS = {
+  wishlists: "_gb_up_wishlist_v1",
+  loyalty: "_gb_up_loyalty_v1",
+  reels: "_gb_up_reels_v1",
+  reviews: "_gb_up_reviews_v1",
+  referrals: "_gb_up_referrals_v1",
+  growth: "_gb_up_growth_v1"
+};
+var MAX_GROWTH_EVENTS = 4e3;
+var DAY_MS2 = 24 * 60 * 60 * 1e3;
+var DEFAULT_LOYALTY_CONFIG = {
+  enabled: true,
+  earn_per_amount: 100,
+  earn_points: 1,
+  point_value_amount: 1,
+  min_redeem_points: 50,
+  max_redeem_percent: 30,
+  expiry_days: 365
+};
+var DEFAULT_REFERRAL_CONFIG = {
+  enabled: true,
+  referrer_reward_points: 50,
+  referred_reward_points: 25,
+  min_order_amount: 500,
+  max_referrals_per_customer: 50
+};
+function extractYouTubeId(rawUrl) {
+  const trimmed = String(rawUrl || "").trim();
+  if (!trimmed) return "";
+  if (/^[a-zA-Z0-9_-]{11}$/.test(trimmed)) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+    if (host === "youtu.be") {
+      const seg = parsed.pathname.split("/").filter(Boolean)[0] || "";
+      return /^[a-zA-Z0-9_-]{11}$/.test(seg) ? seg : "";
+    }
+    if (host === "youtube.com" || host === "m.youtube.com" || host === "youtube-nocookie.com") {
+      const v = parsed.searchParams.get("v") || "";
+      if (/^[a-zA-Z0-9_-]{11}$/.test(v)) return v;
+      const parts = parsed.pathname.split("/").filter(Boolean);
+      const markerIdx = parts.findIndex((p) => p === "shorts" || p === "embed" || p === "live");
+      if (markerIdx >= 0 && parts[markerIdx + 1] && /^[a-zA-Z0-9_-]{11}$/.test(parts[markerIdx + 1])) {
+        return parts[markerIdx + 1];
+      }
+    }
+  } catch {
+    return "";
+  }
+  return "";
+}
+function sanitizeSafeMediaUrl(rawUrl) {
+  const trimmed = String(rawUrl || "").trim();
+  if (!trimmed) return "";
+  if (trimmed.startsWith("/api/media/") && !trimmed.includes("..") && !trimmed.includes("//")) {
+    return trimmed;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return parsed.toString();
+    }
+  } catch {
+    return "";
+  }
+  return "";
+}
+function isValidVideoBuffer(buf) {
+  if (!buf || buf.length < 12) return false;
+  if (buf.subarray(4, 8).toString("ascii") === "ftyp") return true;
+  if (buf[0] === 26 && buf[1] === 69 && buf[2] === 223 && buf[3] === 163) return true;
+  if (buf.subarray(0, 4).toString("ascii") === "OggS") return true;
+  return false;
+}
+function maskNameForDisplay(fullName) {
+  const clean = String(fullName || "").trim();
+  if (!clean) return "Customer";
+  const parts = clean.split(/\s+/);
+  return parts.map((p, idx) => {
+    if (idx === 0) return p;
+    return `${p.charAt(0).toUpperCase()}.`;
+  }).join(" ");
+}
+function clampText(raw, maxLen) {
+  if (typeof raw !== "string") return "";
+  return raw.replace(/\r\n/g, "\n").trim().slice(0, maxLen);
+}
+async function readStoreJson(key, fallback) {
+  try {
+    if (await canUseSupabase()) {
+      const admin = getSupabaseAdmin();
+      const { data, error } = await admin.from("store_settings").select("value").eq("key", key).maybeSingle();
+      if (!error && data?.value) {
+        return JSON.parse(String(data.value));
+      }
+      return fallback;
+    }
+    const row = getDb().prepare("SELECT value FROM settings WHERE key = ?").get(key);
+    if (row?.value) {
+      return JSON.parse(row.value);
+    }
+    return fallback;
+  } catch {
+    return fallback;
+  }
+}
+async function writeStoreJson(key, value) {
+  const serialized = JSON.stringify(value);
+  if (await canUseSupabase()) {
+    const admin = getSupabaseAdmin();
+    const { error } = await admin.from("store_settings").upsert(
+      {
+        key,
+        value: serialized,
+        updated_at: (/* @__PURE__ */ new Date()).toISOString()
+      },
+      { onConflict: "key" }
+    );
+    if (error) {
+      throw new Error(error.message || `Unable to persist ${key}.`);
+    }
+    return;
+  }
+  getDb().prepare(
+    "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+  ).run(key, serialized);
+  await persistDbAfterWrite();
+}
+async function readWishlistBlob() {
+  const blob = await readStoreJson(STORE_KEYS.wishlists, {});
+  return {
+    byCustomer: blob && typeof blob.byCustomer === "object" && blob.byCustomer !== null ? blob.byCustomer : {}
+  };
+}
+function hydrateWishlistItem(rec, productMap) {
+  const product = productMap.get(rec.product_id) || null;
+  const savedPrice = Number(rec.saved_price || 0);
+  const currentPrice = product ? Number(product.price || 0) : savedPrice;
+  const priceDropped = Boolean(product && savedPrice > 0 && currentPrice < savedPrice);
+  const priceDropAmount = priceDropped ? Number((savedPrice - currentPrice).toFixed(2)) : 0;
+  const becameUnavailable = Boolean(
+    !product || !product.is_active || rec.last_known_stock > 0 && product.stock <= 0 && product.product_type !== "external"
+  );
+  const backInStock = Boolean(
+    product && product.is_active && rec.last_known_stock <= 0 && product.stock > 0
+  );
+  let alertMessage = "";
+  if (!product || !product.is_active) {
+    alertMessage = "This product is currently unavailable.";
+  } else if (becameUnavailable) {
+    alertMessage = "Out of stock since you saved it.";
+  } else if (priceDropped) {
+    alertMessage = `Price dropped by ${priceDropAmount.toFixed(2)}!`;
+  } else if (backInStock) {
+    alertMessage = "Back in stock now!";
+  }
+  return {
+    product_id: rec.product_id,
+    saved_price: savedPrice,
+    last_known_stock: rec.last_known_stock,
+    created_at: rec.created_at,
+    product,
+    price_dropped: priceDropped,
+    price_drop_amount: priceDropAmount,
+    became_unavailable: becameUnavailable,
+    back_in_stock: backInStock,
+    alert_message: alertMessage
+  };
+}
+async function getCustomerWishlist(customerId) {
+  const [blob, products] = await Promise.all([
+    readWishlistBlob(),
+    listProducts3(false)
+  ]);
+  const productMap = new Map(products.map((p) => [p.id, p]));
+  const items = blob.byCustomer[String(customerId)] || [];
+  return items.map((rec) => hydrateWishlistItem(rec, productMap)).sort((a, b) => b.created_at.localeCompare(a.created_at));
+}
+async function toggleCustomerWishlist(customerId, productId) {
+  const product = await getProductById3(productId);
+  if (!product) {
+    throw new Error("Product not found.");
+  }
+  const blob = await readWishlistBlob();
+  const key = String(customerId);
+  const current = Array.isArray(blob.byCustomer[key]) ? blob.byCustomer[key] : [];
+  const existsIdx = current.findIndex((i) => i.product_id === productId);
+  let saved = false;
+  if (existsIdx >= 0) {
+    current.splice(existsIdx, 1);
+  } else {
+    current.unshift({
+      product_id: product.id,
+      saved_price: Number(product.price || 0),
+      last_known_stock: Number(product.stock || 0),
+      created_at: (/* @__PURE__ */ new Date()).toISOString()
+    });
+    saved = true;
+    void recordGrowthEvent({
+      event_type: "wishlist_add",
+      product_id: product.id,
+      category_name: product.category_name || "",
+      visitor_id: `cust_${customerId}`,
+      session_id: ""
+    });
+  }
+  blob.byCustomer[key] = current.slice(0, 200);
+  await writeStoreJson(STORE_KEYS.wishlists, blob);
+  const items = await getCustomerWishlist(customerId);
+  return { saved, items };
+}
+async function removeCustomerWishlistItem(customerId, productId) {
+  const blob = await readWishlistBlob();
+  const key = String(customerId);
+  const current = Array.isArray(blob.byCustomer[key]) ? blob.byCustomer[key] : [];
+  blob.byCustomer[key] = current.filter((i) => i.product_id !== productId);
+  await writeStoreJson(STORE_KEYS.wishlists, blob);
+  return getCustomerWishlist(customerId);
+}
+async function syncGuestWishlistToCustomer(customerId, productIds) {
+  const cleanIds = Array.from(
+    new Set(
+      productIds.map((id) => Number(id)).filter((id) => Number.isInteger(id) && id > 0)
+    )
+  ).slice(0, 100);
+  if (cleanIds.length === 0) {
+    return getCustomerWishlist(customerId);
+  }
+  const [blob, products] = await Promise.all([
+    readWishlistBlob(),
+    listProducts3(true)
+  ]);
+  const productMap = new Map(products.map((p) => [p.id, p]));
+  const key = String(customerId);
+  const current = Array.isArray(blob.byCustomer[key]) ? blob.byCustomer[key] : [];
+  const existingSet = new Set(current.map((i) => i.product_id));
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  for (const pid of cleanIds) {
+    if (existingSet.has(pid)) continue;
+    const prod = productMap.get(pid);
+    if (!prod) continue;
+    current.push({
+      product_id: prod.id,
+      saved_price: Number(prod.price || 0),
+      last_known_stock: Number(prod.stock || 0),
+      created_at: nowIso
+    });
+    existingSet.add(pid);
+  }
+  blob.byCustomer[key] = current.slice(0, 200);
+  await writeStoreJson(STORE_KEYS.wishlists, blob);
+  return getCustomerWishlist(customerId);
+}
+async function getAdminWishlistAnalytics() {
+  const [blob, products] = await Promise.all([
+    readWishlistBlob(),
+    listProducts3(false)
+  ]);
+  const productMap = new Map(products.map((p) => [p.id, p]));
+  const counts = /* @__PURE__ */ new Map();
+  let totalSaves = 0;
+  for (const list of Object.values(blob.byCustomer)) {
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      totalSaves += 1;
+      counts.set(item.product_id, (counts.get(item.product_id) || 0) + 1);
+    }
+  }
+  const items = Array.from(counts.entries()).map(([pid, count]) => {
+    const p = productMap.get(pid);
+    return {
+      product_id: pid,
+      product_name: p?.name || `Product #${pid}`,
+      category_name: p?.category_name || "General",
+      image_url: p?.images?.[0] || "",
+      current_price: Number(p?.price || 0),
+      stock: Number(p?.stock || 0),
+      wishlist_count: count
+    };
+  }).sort((a, b) => b.wishlist_count - a.wishlist_count);
+  return { total_saves: totalSaves, items };
+}
+async function readLoyaltyBlob() {
+  const raw = await readStoreJson(STORE_KEYS.loyalty, {});
+  return {
+    config: {
+      ...DEFAULT_LOYALTY_CONFIG,
+      ...raw.config || {}
+    },
+    nextTxId: Number(raw.nextTxId || 1),
+    accounts: raw.accounts && typeof raw.accounts === "object" ? raw.accounts : {},
+    transactions: Array.isArray(raw.transactions) ? raw.transactions : []
+  };
+}
+function sanitizeLoyaltyConfig(input) {
+  const num = (v, fallback, min, max) => {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.min(max, Math.max(min, n));
+  };
+  return {
+    enabled: input.enabled !== void 0 ? Boolean(input.enabled) : DEFAULT_LOYALTY_CONFIG.enabled,
+    earn_per_amount: Math.round(num(input.earn_per_amount, 100, 1, 1e5)),
+    earn_points: Math.round(num(input.earn_points, 1, 0, 1e4)),
+    point_value_amount: Number(num(input.point_value_amount, 1, 0.01, 1e3).toFixed(2)),
+    min_redeem_points: Math.round(num(input.min_redeem_points, 50, 1, 1e5)),
+    max_redeem_percent: Math.round(num(input.max_redeem_percent, 30, 1, 100)),
+    expiry_days: Math.round(num(input.expiry_days, 365, 0, 3650))
+  };
+}
+function applyLoyaltyLedgerEntry(blob, input) {
+  if (!input.idempotency_key) {
+    throw new Error("Missing idempotency key for loyalty entry.");
+  }
+  const existing = blob.transactions.find((t) => t.idempotency_key === input.idempotency_key);
+  if (existing) {
+    return { applied: false, transaction: existing };
+  }
+  const pts = Math.round(input.points);
+  if (pts === 0) {
+    return { applied: false, transaction: null };
+  }
+  const key = String(input.customer_id);
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  const acc = blob.accounts[key] || {
+    customer_id: input.customer_id,
+    customer_label: input.customer_label || `Customer #${input.customer_id}`,
+    balance_points: 0,
+    lifetime_earned: 0,
+    lifetime_redeemed: 0,
+    updated_at: nowIso
+  };
+  if (input.customer_label) acc.customer_label = input.customer_label;
+  const nextBalance = acc.balance_points + pts;
+  if (nextBalance < 0) {
+    if (input.tx_type === "redeem") {
+      throw new Error("Insufficient GENIE REWARDS points balance.");
+    }
+    acc.balance_points = 0;
+  } else {
+    acc.balance_points = nextBalance;
+  }
+  if (pts > 0 && (input.tx_type === "earn" || input.tx_type === "referral" || input.tx_type === "adjust")) {
+    acc.lifetime_earned += pts;
+  }
+  if (pts < 0 && input.tx_type === "redeem") {
+    acc.lifetime_redeemed += Math.abs(pts);
+  }
+  acc.updated_at = nowIso;
+  blob.accounts[key] = acc;
+  const tx = {
+    id: blob.nextTxId++,
+    customer_id: input.customer_id,
+    tx_type: input.tx_type,
+    points: pts,
+    order_id: input.order_id ?? null,
+    order_code: input.order_code || "",
+    note: clampText(input.note, 220),
+    expires_at: input.expires_at ?? null,
+    idempotency_key: input.idempotency_key,
+    created_at: nowIso
+  };
+  blob.transactions.unshift(tx);
+  if (blob.transactions.length > 5e3) {
+    blob.transactions = blob.transactions.slice(0, 5e3);
+  }
+  return { applied: true, transaction: tx };
+}
+async function getCustomerLoyaltySummary(customerId) {
+  const blob = await readLoyaltyBlob();
+  const acc = blob.accounts[String(customerId)];
+  const now = Date.now();
+  const soon = now + 30 * DAY_MS2;
+  const txs = blob.transactions.filter((t) => t.customer_id === customerId).sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 50);
+  const expiringSoon = txs.filter(
+    (t) => t.points > 0 && t.expires_at && new Date(t.expires_at).getTime() > now && new Date(t.expires_at).getTime() <= soon
+  ).reduce((sum, t) => sum + t.points, 0);
+  const balance = acc ? Math.max(0, acc.balance_points) : 0;
+  return {
+    config: blob.config,
+    balance_points: balance,
+    redeemable_value: Number((balance * blob.config.point_value_amount).toFixed(2)),
+    lifetime_earned: acc ? acc.lifetime_earned : 0,
+    lifetime_redeemed: acc ? acc.lifetime_redeemed : 0,
+    expiring_soon_points: expiringSoon,
+    transactions: txs
+  };
+}
+async function previewPointsRedemption(customerId, pointsRequested, subtotal) {
+  const blob = await readLoyaltyBlob();
+  const cfg = blob.config;
+  if (!cfg.enabled) {
+    return { eligible: false, usable_points: 0, discount_amount: 0, reason: "Rewards program is currently paused." };
+  }
+  const balance = blob.accounts[String(customerId)]?.balance_points || 0;
+  const reqPts = Math.floor(Number(pointsRequested) || 0);
+  if (reqPts <= 0) {
+    return { eligible: false, usable_points: 0, discount_amount: 0 };
+  }
+  if (reqPts < cfg.min_redeem_points) {
+    return {
+      eligible: false,
+      usable_points: 0,
+      discount_amount: 0,
+      reason: `Minimum ${cfg.min_redeem_points} points required to redeem.`
+    };
+  }
+  if (reqPts > balance) {
+    return {
+      eligible: false,
+      usable_points: 0,
+      discount_amount: 0,
+      reason: "Requested points exceed your available balance."
+    };
+  }
+  const maxDiscount = Number((Math.max(0, subtotal) * cfg.max_redeem_percent / 100).toFixed(2));
+  const rawDiscount = Number((reqPts * cfg.point_value_amount).toFixed(2));
+  const discount = Math.min(rawDiscount, maxDiscount, Math.max(0, subtotal));
+  const usablePoints = Math.min(reqPts, Math.floor(discount / cfg.point_value_amount));
+  const finalDiscount = Number((usablePoints * cfg.point_value_amount).toFixed(2));
+  if (usablePoints < cfg.min_redeem_points) {
+    return {
+      eligible: false,
+      usable_points: 0,
+      discount_amount: 0,
+      reason: `Order subtotal allows up to ${usablePoints} points (minimum is ${cfg.min_redeem_points}).`
+    };
+  }
+  return {
+    eligible: true,
+    usable_points: usablePoints,
+    discount_amount: finalDiscount
+  };
+}
+async function commitOrderPointsRedemption(customer, order, usablePoints, discountAmount) {
+  if (usablePoints <= 0 || discountAmount <= 0) return;
+  const blob = await readLoyaltyBlob();
+  applyLoyaltyLedgerEntry(blob, {
+    customer_id: customer.id,
+    customer_label: `${customer.full_name} (${customer.email})`,
+    tx_type: "redeem",
+    points: -Math.abs(usablePoints),
+    order_id: order.id,
+    order_code: order.order_code,
+    note: `Redeemed for order ${order.order_code} (-${discountAmount.toFixed(2)})`,
+    idempotency_key: `redeem:order:${order.id}`
+  });
+  await writeStoreJson(STORE_KEYS.loyalty, blob);
+}
+async function resolveRegisteredCustomerForOrder(order) {
+  const { registeredCustomers } = await getAdminRegisteredCustomersAndSubscribers();
+  const orderPhoneNorm = normalizePhone(order.customer_phone || "");
+  for (const rc of registeredCustomers) {
+    const orders = await listOrdersForCustomer(rc);
+    if (orders.some((o) => o.id === order.id)) {
+      return rc;
+    }
+  }
+  if (orderPhoneNorm.length >= 6) {
+    const byPhone = registeredCustomers.find(
+      (rc) => normalizePhone(rc.phone || "") === orderPhoneNorm
+    );
+    if (byPhone) return byPhone;
+  }
+  return null;
+}
+async function handleOrderStatusSideEffects(order) {
+  try {
+    if (order.status === "Delivered") {
+      const loyaltyBlob = await readLoyaltyBlob();
+      const ownerCustomer = await resolveRegisteredCustomerForOrder(order);
+      if (ownerCustomer && loyaltyBlob.config.enabled && loyaltyBlob.config.earn_points > 0) {
+        const earned = Math.floor(
+          Math.max(0, order.subtotal) / loyaltyBlob.config.earn_per_amount * loyaltyBlob.config.earn_points
+        );
+        if (earned > 0) {
+          const expiresAt = loyaltyBlob.config.expiry_days > 0 ? new Date(Date.now() + loyaltyBlob.config.expiry_days * DAY_MS2).toISOString() : null;
+          const res = applyLoyaltyLedgerEntry(loyaltyBlob, {
+            customer_id: ownerCustomer.id,
+            customer_label: `${ownerCustomer.full_name} (${ownerCustomer.email})`,
+            tx_type: "earn",
+            points: earned,
+            order_id: order.id,
+            order_code: order.order_code,
+            note: `Earned from delivered order ${order.order_code}`,
+            idempotency_key: `earn:order:${order.id}`,
+            expires_at: expiresAt
+          });
+          if (res.applied) {
+            await writeStoreJson(STORE_KEYS.loyalty, loyaltyBlob);
+          }
+        }
+      }
+      await processReferralRewardOnOrderDelivered(order);
+    } else if (order.status === "Cancelled") {
+      const loyaltyBlob = await readLoyaltyBlob();
+      const earnTx = loyaltyBlob.transactions.find(
+        (t) => t.idempotency_key === `earn:order:${order.id}` && t.points > 0
+      );
+      if (earnTx) {
+        const res = applyLoyaltyLedgerEntry(loyaltyBlob, {
+          customer_id: earnTx.customer_id,
+          tx_type: "revoke",
+          points: -earnTx.points,
+          order_id: order.id,
+          order_code: order.order_code,
+          note: `Reversed points for cancelled order ${order.order_code}`,
+          idempotency_key: `revoke:order:${order.id}`
+        });
+        if (res.applied) {
+          await writeStoreJson(STORE_KEYS.loyalty, loyaltyBlob);
+        }
+      }
+      const refBlob = await readReferralBlob();
+      let refChanged = false;
+      for (const ref of refBlob.referrals) {
+        if (ref.qualifying_order_id === order.id && ref.status === "pending") {
+          ref.status = "voided";
+          refChanged = true;
+        }
+      }
+      if (refChanged) {
+        await writeStoreJson(STORE_KEYS.referrals, refBlob);
+      }
+    }
+  } catch (err) {
+    console.warn("[UpgradeSideEffects] Non-fatal order status hook warning:", err);
+  }
+}
+async function updateLoyaltyConfig(input) {
+  const blob = await readLoyaltyBlob();
+  blob.config = sanitizeLoyaltyConfig({ ...blob.config, ...input });
+  await writeStoreJson(STORE_KEYS.loyalty, blob);
+  return blob.config;
+}
+async function adminAdjustCustomerPoints(input) {
+  const pts = Math.round(Number(input.points));
+  if (!Number.isFinite(pts) || pts === 0 || Math.abs(pts) > 1e5) {
+    throw new Error("Adjustment points must be a non-zero integer within \xB1100,000.");
+  }
+  const blob = await readLoyaltyBlob();
+  applyLoyaltyLedgerEntry(blob, {
+    customer_id: input.customer_id,
+    tx_type: "adjust",
+    points: pts,
+    note: clampText(input.note, 200) || "Admin manual adjustment",
+    idempotency_key: `admin:adjust:${input.customer_id}:${crypto6.randomUUID()}`
+  });
+  await writeStoreJson(STORE_KEYS.loyalty, blob);
+  return getCustomerLoyaltySummary(input.customer_id);
+}
+async function readReelsBlob() {
+  const raw = await readStoreJson(STORE_KEYS.reels, {});
+  return {
+    nextId: Number(raw.nextId || 1),
+    reels: Array.isArray(raw.reels) ? raw.reels : [],
+    likesByReel: raw.likesByReel && typeof raw.likesByReel === "object" ? raw.likesByReel : {}
+  };
+}
+async function listShoppingReels(publishedOnly = true, viewerKey = "") {
+  const [blob, products] = await Promise.all([
+    readReelsBlob(),
+    listProducts3(publishedOnly)
+  ]);
+  const productMap = new Map(products.map((p) => [p.id, p]));
+  return blob.reels.filter((r) => publishedOnly ? r.is_published : true).sort((a, b) => a.sort_order - b.sort_order || b.id - a.id).map((r) => {
+    const likes = blob.likesByReel[String(r.id)] || [];
+    return {
+      ...r,
+      likes_count: likes.length,
+      liked_by_me: Boolean(viewerKey && likes.includes(viewerKey)),
+      product: r.product_id ? productMap.get(r.product_id) || null : null
+    };
+  });
+}
+async function createShoppingReel(input) {
+  const title = clampText(input.title, 120);
+  if (title.length < 2) throw new Error("Reel title is required.");
+  const sourceType = input.source_type === "youtube" ? "youtube" : "upload";
+  let videoUrl = "";
+  let youtubeId = "";
+  let thumbnailUrl = sanitizeSafeMediaUrl(input.thumbnail_url || "");
+  if (sourceType === "youtube") {
+    youtubeId = extractYouTubeId(input.video_url);
+    if (!youtubeId) {
+      throw new Error("Please enter a valid YouTube video or YouTube Shorts link.");
+    }
+    videoUrl = `https://www.youtube.com/watch?v=${youtubeId}`;
+    if (!thumbnailUrl) {
+      thumbnailUrl = `https://i.ytimg.com/vi/${youtubeId}/hqdefault.jpg`;
+    }
+  } else {
+    videoUrl = sanitizeSafeMediaUrl(input.video_url);
+    if (!videoUrl) {
+      throw new Error("Please upload a valid MP4/WebM video or provide a valid https:// video URL.");
+    }
+  }
+  let productId = null;
+  if (input.product_id !== null && input.product_id !== void 0 && Number(input.product_id) > 0) {
+    const product = await getProductById3(Number(input.product_id));
+    if (!product) throw new Error("Linked product does not exist in your store.");
+    productId = product.id;
+  }
+  const blob = await readReelsBlob();
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  const reel = {
+    id: blob.nextId++,
+    title,
+    description: clampText(input.description, 400),
+    source_type: sourceType,
+    video_url: videoUrl,
+    youtube_id: youtubeId,
+    thumbnail_url: thumbnailUrl,
+    product_id: productId,
+    likes_count: 0,
+    shares_count: 0,
+    sort_order: Number.isFinite(Number(input.sort_order)) ? Number(input.sort_order) : blob.reels.length,
+    is_published: input.is_published !== false,
+    created_at: nowIso,
+    updated_at: nowIso
+  };
+  blob.reels.push(reel);
+  await writeStoreJson(STORE_KEYS.reels, blob);
+  return reel;
+}
+async function updateShoppingReel(id, input) {
+  const blob = await readReelsBlob();
+  const reel = blob.reels.find((r) => r.id === id);
+  if (!reel) throw new Error("Reel not found.");
+  if (input.title !== void 0) {
+    const t = clampText(input.title, 120);
+    if (t.length < 2) throw new Error("Reel title is required.");
+    reel.title = t;
+  }
+  if (input.description !== void 0) {
+    reel.description = clampText(input.description, 400);
+  }
+  if (input.source_type !== void 0 || input.video_url !== void 0) {
+    const nextType = (input.source_type ?? reel.source_type) === "youtube" ? "youtube" : "upload";
+    const nextRawUrl = input.video_url ?? reel.video_url;
+    if (nextType === "youtube") {
+      const yt = extractYouTubeId(nextRawUrl);
+      if (!yt) throw new Error("Please enter a valid YouTube link.");
+      reel.source_type = "youtube";
+      reel.youtube_id = yt;
+      reel.video_url = `https://www.youtube.com/watch?v=${yt}`;
+      if (!input.thumbnail_url && !reel.thumbnail_url) {
+        reel.thumbnail_url = `https://i.ytimg.com/vi/${yt}/hqdefault.jpg`;
+      }
+    } else {
+      const safe = sanitizeSafeMediaUrl(nextRawUrl);
+      if (!safe) throw new Error("Please provide a valid video URL.");
+      reel.source_type = "upload";
+      reel.youtube_id = "";
+      reel.video_url = safe;
+    }
+  }
+  if (input.thumbnail_url !== void 0) {
+    reel.thumbnail_url = sanitizeSafeMediaUrl(input.thumbnail_url);
+  }
+  if (input.product_id !== void 0) {
+    if (input.product_id === null || Number(input.product_id) <= 0) {
+      reel.product_id = null;
+    } else {
+      const prod = await getProductById3(Number(input.product_id));
+      if (!prod) throw new Error("Linked product does not exist in your store.");
+      reel.product_id = prod.id;
+    }
+  }
+  if (input.sort_order !== void 0 && Number.isFinite(Number(input.sort_order))) {
+    reel.sort_order = Math.round(Number(input.sort_order));
+  }
+  if (input.is_published !== void 0) {
+    reel.is_published = Boolean(input.is_published);
+  }
+  reel.updated_at = (/* @__PURE__ */ new Date()).toISOString();
+  await writeStoreJson(STORE_KEYS.reels, blob);
+  return reel;
+}
+async function deleteShoppingReel(id) {
+  const blob = await readReelsBlob();
+  blob.reels = blob.reels.filter((r) => r.id !== id);
+  delete blob.likesByReel[String(id)];
+  await writeStoreJson(STORE_KEYS.reels, blob);
+}
+async function toggleReelLike(reelId, viewerKey) {
+  const cleanKey = clampText(viewerKey, 80);
+  if (!cleanKey) throw new Error("Viewer identifier required.");
+  const blob = await readReelsBlob();
+  const reel = blob.reels.find((r) => r.id === reelId && r.is_published);
+  if (!reel) throw new Error("Reel not found.");
+  const key = String(reelId);
+  const current = Array.isArray(blob.likesByReel[key]) ? blob.likesByReel[key] : [];
+  const idx = current.indexOf(cleanKey);
+  let liked = false;
+  if (idx >= 0) {
+    current.splice(idx, 1);
+  } else {
+    current.push(cleanKey);
+    liked = true;
+    void recordGrowthEvent({
+      event_type: "reel_like",
+      product_id: reel.product_id,
+      category_name: "",
+      visitor_id: cleanKey,
+      session_id: ""
+    });
+  }
+  blob.likesByReel[key] = current;
+  reel.likes_count = current.length;
+  await writeStoreJson(STORE_KEYS.reels, blob);
+  return { liked, likes_count: current.length };
+}
+async function incrementReelShare(reelId) {
+  const blob = await readReelsBlob();
+  const reel = blob.reels.find((r) => r.id === reelId && r.is_published);
+  if (!reel) return 0;
+  reel.shares_count = (reel.shares_count || 0) + 1;
+  await writeStoreJson(STORE_KEYS.reels, blob);
+  void recordGrowthEvent({
+    event_type: "share_click",
+    product_id: reel.product_id,
+    category_name: "Reels",
+    visitor_id: "reel_share",
+    session_id: ""
+  });
+  return reel.shares_count;
+}
+async function readReviewsBlob() {
+  const raw = await readStoreJson(STORE_KEYS.reviews, {});
+  return {
+    nextId: Number(raw.nextId || 1),
+    reviews: Array.isArray(raw.reviews) ? raw.reviews : [],
+    reports: Array.isArray(raw.reports) ? raw.reports : []
+  };
+}
+function summarizeReviews(reviews) {
+  const breakdown = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+  let total = 0;
+  let sum = 0;
+  for (const r of reviews) {
+    if (r.status !== "published") continue;
+    const star = Math.min(5, Math.max(1, Math.round(r.rating)));
+    breakdown[star] += 1;
+    total += 1;
+    sum += star;
+  }
+  return {
+    average_rating: total > 0 ? Number((sum / total).toFixed(2)) : 0,
+    total_reviews: total,
+    breakdown
+  };
+}
+async function getProductReviewsPublic(productId) {
+  const blob = await readReviewsBlob();
+  const productReviews = blob.reviews.filter((r) => r.product_id === productId && r.status === "published").sort((a, b) => b.created_at.localeCompare(a.created_at));
+  return {
+    summary: summarizeReviews(productReviews),
+    reviews: productReviews.map(({ customer_id: _cid, ...pub }) => pub)
+  };
+}
+async function getRatingsMapForProducts() {
+  const blob = await readReviewsBlob();
+  const map = /* @__PURE__ */ new Map();
+  for (const r of blob.reviews) {
+    if (r.status !== "published") continue;
+    const prev = map.get(r.product_id) || { sum: 0, count: 0 };
+    prev.sum += Math.min(5, Math.max(1, Math.round(r.rating)));
+    prev.count += 1;
+    map.set(r.product_id, prev);
+  }
+  const out = {};
+  for (const [pid, stats] of map.entries()) {
+    out[pid] = {
+      average_rating: Number((stats.sum / stats.count).toFixed(1)),
+      total_reviews: stats.count
+    };
+  }
+  return out;
+}
+async function getEligibleReviewOrders(customer, productId) {
+  const [orders, blob] = await Promise.all([
+    listOrdersForCustomer(customer),
+    readReviewsBlob()
+  ]);
+  const reviewedKeys = new Set(
+    blob.reviews.filter((r) => r.customer_id === customer.id && r.product_id === productId).map((r) => r.order_id)
+  );
+  return orders.filter(
+    (o) => o.status === "Delivered" && !reviewedKeys.has(o.id) && o.items.some((i) => Number(i.product_id) === productId)
+  ).map((o) => ({
+    order_id: o.id,
+    order_code: o.order_code,
+    delivered_at: o.updated_at || o.created_at
+  }));
+}
+async function submitVerifiedReview(customer, input) {
+  const rating = Math.round(Number(input.rating));
+  if (!Number.isFinite(rating) || rating < 1 || rating > 5) {
+    throw new Error("Rating must be between 1 and 5 stars.");
+  }
+  const comment = clampText(input.comment, 1500);
+  if (comment.length < 5) {
+    throw new Error("Please write at least 5 characters for your review.");
+  }
+  const eligible = await getEligibleReviewOrders(customer, input.product_id);
+  const match = eligible.find((o) => o.order_id === Number(input.order_id));
+  if (!match) {
+    throw new Error(
+      "Only customers with a delivered purchase of this product (not yet reviewed) can submit a Verified Purchase review."
+    );
+  }
+  const safePhotos = Array.isArray(input.photos) ? input.photos.map((p) => sanitizeSafeMediaUrl(String(p))).filter((u) => u.startsWith("/api/media/")).slice(0, 3) : [];
+  const blob = await readReviewsBlob();
+  const dup = blob.reviews.find(
+    (r) => r.customer_id === customer.id && r.product_id === input.product_id && r.order_id === match.order_id
+  );
+  if (dup) {
+    throw new Error("You have already submitted a review for this delivered purchase.");
+  }
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  const review = {
+    id: blob.nextId++,
+    product_id: input.product_id,
+    order_id: match.order_id,
+    order_code: match.order_code,
+    customer_id: customer.id,
+    reviewer_name: maskNameForDisplay(customer.full_name),
+    rating,
+    title: clampText(input.title, 100),
+    comment,
+    photos: safePhotos,
+    verified_purchase: true,
+    status: "published",
+    reports_count: 0,
+    created_at: nowIso,
+    updated_at: nowIso
+  };
+  blob.reviews.unshift(review);
+  await writeStoreJson(STORE_KEYS.reviews, blob);
+  return review;
+}
+async function reportProductReview(reviewId, reporterKey, reason) {
+  const cleanKey = clampText(reporterKey, 80);
+  if (!cleanKey) throw new Error("Reporter identifier required.");
+  const blob = await readReviewsBlob();
+  const review = blob.reviews.find((r) => r.id === reviewId);
+  if (!review) throw new Error("Review not found.");
+  const already = blob.reports.some(
+    (rep) => rep.review_id === reviewId && rep.reporter_key === cleanKey
+  );
+  if (!already) {
+    blob.reports.push({
+      review_id: reviewId,
+      reporter_key: cleanKey,
+      reason: clampText(reason, 250) || "Suspicious or inappropriate content",
+      created_at: (/* @__PURE__ */ new Date()).toISOString()
+    });
+    review.reports_count = blob.reports.filter((rep) => rep.review_id === reviewId).length;
+    await writeStoreJson(STORE_KEYS.reviews, blob);
+    return { reported: true, reports_count: review.reports_count };
+  }
+  return { reported: false, reports_count: review.reports_count };
+}
+async function listAdminReviews() {
+  const [blob, products] = await Promise.all([
+    readReviewsBlob(),
+    listProducts3(false)
+  ]);
+  const productMap = new Map(products.map((p) => [p.id, p]));
+  return blob.reviews.sort((a, b) => b.reports_count - a.reports_count || b.created_at.localeCompare(a.created_at)).map((r) => ({
+    ...r,
+    product_name: productMap.get(r.product_id)?.name || `Product #${r.product_id}`
+  }));
+}
+async function moderateReview(reviewId, status) {
+  const blob = await readReviewsBlob();
+  if (status === "delete") {
+    blob.reviews = blob.reviews.filter((r) => r.id !== reviewId);
+    blob.reports = blob.reports.filter((rep) => rep.review_id !== reviewId);
+  } else {
+    const rev = blob.reviews.find((r) => r.id === reviewId);
+    if (!rev) throw new Error("Review not found.");
+    rev.status = status === "hidden" ? "hidden" : "published";
+    rev.updated_at = (/* @__PURE__ */ new Date()).toISOString();
+  }
+  await writeStoreJson(STORE_KEYS.reviews, blob);
+}
+async function readReferralBlob() {
+  const raw = await readStoreJson(STORE_KEYS.referrals, {});
+  return {
+    config: {
+      ...DEFAULT_REFERRAL_CONFIG,
+      ...raw.config || {}
+    },
+    nextId: Number(raw.nextId || 1),
+    codesByCustomer: raw.codesByCustomer && typeof raw.codesByCustomer === "object" ? raw.codesByCustomer : {},
+    referrals: Array.isArray(raw.referrals) ? raw.referrals : []
+  };
+}
+function sanitizeReferralConfig(input) {
+  const num = (v, fallback, min, max) => {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.min(max, Math.max(min, n));
+  };
+  return {
+    enabled: input.enabled !== void 0 ? Boolean(input.enabled) : DEFAULT_REFERRAL_CONFIG.enabled,
+    referrer_reward_points: Math.round(num(input.referrer_reward_points, 50, 0, 5e4)),
+    referred_reward_points: Math.round(num(input.referred_reward_points, 25, 0, 5e4)),
+    min_order_amount: Math.round(num(input.min_order_amount, 500, 0, 1e5)),
+    max_referrals_per_customer: Math.round(num(input.max_referrals_per_customer, 50, 1, 1e4))
+  };
+}
+async function ensureCustomerReferralCode(customerId, blob) {
+  const working = blob || await readReferralBlob();
+  const key = String(customerId);
+  if (working.codesByCustomer[key]) {
+    return working.codesByCustomer[key];
+  }
+  const existingCodes = new Set(Object.values(working.codesByCustomer));
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let code = "";
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const bytes = crypto6.randomBytes(6);
+    let suffix = "";
+    for (let i = 0; i < 6; i += 1) {
+      suffix += alphabet[bytes[i] % alphabet.length];
+    }
+    const candidate = `GB${suffix}`;
+    if (!existingCodes.has(candidate)) {
+      code = candidate;
+      break;
+    }
+  }
+  if (!code) {
+    code = `GB${customerId}${crypto6.randomBytes(2).toString("hex").toUpperCase()}`;
+  }
+  working.codesByCustomer[key] = code;
+  if (!blob) {
+    await writeStoreJson(STORE_KEYS.referrals, working);
+  }
+  return code;
+}
+async function getCustomerReferralSummary(customerId) {
+  const blob = await readReferralBlob();
+  const existed = Boolean(blob.codesByCustomer[String(customerId)]);
+  const code = await ensureCustomerReferralCode(customerId, blob);
+  if (!existed) {
+    await writeStoreJson(STORE_KEYS.referrals, blob);
+  }
+  const mine = blob.referrals.filter((r) => r.referrer_customer_id === customerId).sort((a, b) => b.created_at.localeCompare(a.created_at));
+  return {
+    config: blob.config,
+    referral_code: code,
+    total_referrals: mine.length,
+    rewarded_count: mine.filter((r) => r.status === "rewarded").length,
+    pending_count: mine.filter((r) => r.status === "pending").length,
+    total_points_earned: mine.filter((r) => r.status === "rewarded").reduce((sum, r) => sum + r.referrer_reward_points, 0),
+    history: mine.slice(0, 50).map((r) => ({
+      id: r.id,
+      referred_display_name: r.referred_display_name,
+      order_code: r.qualifying_order_code,
+      status: r.status,
+      reward_points: r.referrer_reward_points,
+      created_at: r.created_at,
+      rewarded_at: r.rewarded_at
+    }))
+  };
+}
+async function attachReferralToOrder(order, buyerCustomer, rawCode) {
+  const code = String(rawCode || "").trim().toUpperCase();
+  if (!code || !/^GB[A-Z0-9]{4,12}$/.test(code)) {
+    return { attached: false };
+  }
+  const blob = await readReferralBlob();
+  if (!blob.config.enabled) {
+    return { attached: false, reason: "Referral program is currently disabled." };
+  }
+  const entry = Object.entries(blob.codesByCustomer).find(([, c]) => c === code);
+  if (!entry) {
+    return { attached: false, reason: "Invalid referral code." };
+  }
+  const referrerId = Number(entry[0]);
+  if (buyerCustomer && buyerCustomer.id === referrerId) {
+    return { attached: false, reason: "You cannot use your own referral code." };
+  }
+  const { registeredCustomers } = await getAdminRegisteredCustomersAndSubscribers();
+  const referrer = registeredCustomers.find((rc) => rc.id === referrerId);
+  if (!referrer) {
+    return { attached: false, reason: "Referrer account not found." };
+  }
+  const orderPhoneNorm = normalizePhone(order.customer_phone || "");
+  const referrerPhoneNorm = normalizePhone(referrer.phone || "");
+  if (referrerPhoneNorm.length >= 6 && orderPhoneNorm === referrerPhoneNorm) {
+    return { attached: false, reason: "Self-referrals are not permitted." };
+  }
+  if (buyerCustomer && buyerCustomer.email.toLowerCase() === referrer.email.toLowerCase()) {
+    return { attached: false, reason: "Self-referrals are not permitted." };
+  }
+  const existingForReferrer = blob.referrals.filter(
+    (r) => r.referrer_customer_id === referrerId && r.status !== "voided"
+  ).length;
+  if (existingForReferrer >= blob.config.max_referrals_per_customer) {
+    return { attached: false, reason: "Referral reward limit reached for this code." };
+  }
+  const dupOrder = blob.referrals.some((r) => r.qualifying_order_id === order.id);
+  if (dupOrder) return { attached: false };
+  const referredEmailNorm = buyerCustomer ? buyerCustomer.email.toLowerCase() : "";
+  const dupPerson = blob.referrals.some(
+    (r) => r.status !== "voided" && (buyerCustomer && r.referred_customer_id === buyerCustomer.id || referredEmailNorm && r.referred_email_norm === referredEmailNorm)
+  );
+  if (dupPerson) {
+    return { attached: false, reason: "Referral already applied for this account." };
+  }
+  const rec = {
+    id: blob.nextId++,
+    referrer_customer_id: referrerId,
+    referred_customer_id: buyerCustomer ? buyerCustomer.id : null,
+    referred_display_name: maskNameForDisplay(order.customer_name),
+    referred_email_norm: referredEmailNorm,
+    referral_code: code,
+    qualifying_order_id: order.id,
+    qualifying_order_code: order.order_code,
+    qualifying_order_amount: Number(order.subtotal || 0),
+    status: "pending",
+    referrer_reward_points: blob.config.referrer_reward_points,
+    referred_reward_points: blob.config.referred_reward_points,
+    created_at: (/* @__PURE__ */ new Date()).toISOString(),
+    rewarded_at: null
+  };
+  blob.referrals.unshift(rec);
+  await writeStoreJson(STORE_KEYS.referrals, blob);
+  return { attached: true };
+}
+async function processReferralRewardOnOrderDelivered(order) {
+  const refBlob = await readReferralBlob();
+  const pendingRef = refBlob.referrals.find(
+    (r) => r.qualifying_order_id === order.id && r.status === "pending"
+  );
+  if (!pendingRef) return;
+  if (Number(order.subtotal || 0) < refBlob.config.min_order_amount) {
+    pendingRef.status = "voided";
+    await writeStoreJson(STORE_KEYS.referrals, refBlob);
+    return;
+  }
+  const loyaltyBlob = await readLoyaltyBlob();
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  const expiresAt = loyaltyBlob.config.expiry_days > 0 ? new Date(Date.now() + loyaltyBlob.config.expiry_days * DAY_MS2).toISOString() : null;
+  let changedLoyalty = false;
+  if (pendingRef.referrer_reward_points > 0) {
+    const res1 = applyLoyaltyLedgerEntry(loyaltyBlob, {
+      customer_id: pendingRef.referrer_customer_id,
+      tx_type: "referral",
+      points: pendingRef.referrer_reward_points,
+      order_id: order.id,
+      order_code: order.order_code,
+      note: `Referral reward for order ${order.order_code}`,
+      idempotency_key: `referral:referrer:${pendingRef.id}`,
+      expires_at: expiresAt
+    });
+    changedLoyalty = changedLoyalty || res1.applied;
+  }
+  if (pendingRef.referred_customer_id && pendingRef.referred_reward_points > 0) {
+    const res2 = applyLoyaltyLedgerEntry(loyaltyBlob, {
+      customer_id: pendingRef.referred_customer_id,
+      tx_type: "referral",
+      points: pendingRef.referred_reward_points,
+      order_id: order.id,
+      order_code: order.order_code,
+      note: `Welcome referral bonus for order ${order.order_code}`,
+      idempotency_key: `referral:referred:${pendingRef.id}`,
+      expires_at: expiresAt
+    });
+    changedLoyalty = changedLoyalty || res2.applied;
+  }
+  pendingRef.status = "rewarded";
+  pendingRef.rewarded_at = nowIso;
+  if (changedLoyalty) {
+    await writeStoreJson(STORE_KEYS.loyalty, loyaltyBlob);
+  }
+  await writeStoreJson(STORE_KEYS.referrals, refBlob);
+}
+async function updateReferralConfig(input) {
+  const blob = await readReferralBlob();
+  blob.config = sanitizeReferralConfig({ ...blob.config, ...input });
+  await writeStoreJson(STORE_KEYS.referrals, blob);
+  return blob.config;
+}
+async function getAdminLoyaltyOverview() {
+  const [loyaltyBlob, refBlob, wishlistData] = await Promise.all([
+    readLoyaltyBlob(),
+    readReferralBlob(),
+    getAdminWishlistAnalytics()
+  ]);
+  const accounts = Object.values(loyaltyBlob.accounts);
+  return {
+    config: loyaltyBlob.config,
+    referral_config: refBlob.config,
+    totals: {
+      total_accounts: accounts.length,
+      outstanding_points: accounts.reduce((s, a) => s + Math.max(0, a.balance_points), 0),
+      lifetime_earned: accounts.reduce((s, a) => s + a.lifetime_earned, 0),
+      lifetime_redeemed: accounts.reduce((s, a) => s + a.lifetime_redeemed, 0),
+      total_referrals: refBlob.referrals.length,
+      rewarded_referrals: refBlob.referrals.filter((r) => r.status === "rewarded").length,
+      pending_referrals: refBlob.referrals.filter((r) => r.status === "pending").length
+    },
+    recent_transactions: loyaltyBlob.transactions.slice(0, 80).map((t) => ({
+      ...t,
+      customer_label: loyaltyBlob.accounts[String(t.customer_id)]?.customer_label || `Customer #${t.customer_id}`
+    })),
+    referrals: refBlob.referrals.slice(0, 100),
+    wishlist_analytics: wishlistData.items
+  };
+}
+var ALLOWED_GROWTH_EVENTS = /* @__PURE__ */ new Set([
+  "product_view",
+  "cart_add",
+  "wishlist_add",
+  "reel_view",
+  "reel_like",
+  "share_click"
+]);
+async function recordGrowthEvent(input) {
+  if (!ALLOWED_GROWTH_EVENTS.has(input.event_type)) {
+    return;
+  }
+  const eventType = input.event_type;
+  const pid = input.product_id !== null && input.product_id !== void 0 && Number.isInteger(Number(input.product_id)) && Number(input.product_id) > 0 ? Number(input.product_id) : null;
+  const blob = await readStoreJson(STORE_KEYS.growth, { events: [] });
+  if (!Array.isArray(blob.events)) blob.events = [];
+  blob.events.unshift({
+    event_type: eventType,
+    product_id: pid,
+    category_name: clampText(input.category_name, 80),
+    visitor_id: clampText(input.visitor_id, 64) || "anon",
+    session_id: clampText(input.session_id, 64),
+    created_at: (/* @__PURE__ */ new Date()).toISOString()
+  });
+  if (blob.events.length > MAX_GROWTH_EVENTS) {
+    blob.events = blob.events.slice(0, MAX_GROWTH_EVENTS);
+  }
+  await writeStoreJson(STORE_KEYS.growth, blob);
+}
+async function getAdminGrowthCenter() {
+  const [
+    analyticsPayload,
+    searchPayload,
+    products,
+    orders,
+    wishlistData,
+    reelsBlob,
+    reviewsBlob,
+    loyaltyBlob,
+    refBlob,
+    growthBlob
+  ] = await Promise.all([
+    getAdminAnalytics3(),
+    getAdminSearchAnalytics(),
+    listProducts3(false),
+    listAllOrders3("", ""),
+    getAdminWishlistAnalytics(),
+    readReelsBlob(),
+    readReviewsBlob(),
+    readLoyaltyBlob(),
+    readReferralBlob(),
+    readStoreJson(STORE_KEYS.growth, { events: [] })
+  ]);
+  const productMap = new Map(products.map((p) => [p.id, p]));
+  const events = Array.isArray(growthBlob.events) ? growthBlob.events : [];
+  const visitorFirstSeen = /* @__PURE__ */ new Map();
+  const visitorSessionCount = /* @__PURE__ */ new Map();
+  const sevenDaysAgo = Date.now() - 7 * DAY_MS2;
+  for (const s of analyticsPayload.active_sessions) {
+    const code = s.visitor_code;
+    const seen = new Date(s.first_seen_at).getTime();
+    visitorSessionCount.set(code, (visitorSessionCount.get(code) || 0) + 1);
+    const prev = visitorFirstSeen.get(code);
+    if (!prev || seen < prev) visitorFirstSeen.set(code, seen);
+  }
+  const returningFromSessions = Array.from(visitorSessionCount.values()).filter((c) => c > 1).length;
+  const newFromSessions = Array.from(visitorFirstSeen.values()).filter((ts) => ts >= sevenDaysAgo).length;
+  const totalUnique = analyticsPayload.summary.total_unique_visitors;
+  const weeklyUnique = analyticsPayload.summary.weekly_visitors;
+  const newVisitors7d = Math.max(newFromSessions, Math.min(weeklyUnique, Math.max(0, weeklyUnique - returningFromSessions)));
+  const returningVisitors7d = Math.max(returningFromSessions, Math.max(0, totalUnique - weeklyUnique));
+  const viewCounts = /* @__PURE__ */ new Map();
+  const cartCounts = /* @__PURE__ */ new Map();
+  let totalViews = 0;
+  let totalCartAdds = 0;
+  for (const ev of events) {
+    if (ev.event_type === "product_view") {
+      totalViews += 1;
+      if (ev.product_id) viewCounts.set(ev.product_id, (viewCounts.get(ev.product_id) || 0) + 1);
+    } else if (ev.event_type === "cart_add") {
+      totalCartAdds += 1;
+      if (ev.product_id) cartCounts.set(ev.product_id, (cartCounts.get(ev.product_id) || 0) + 1);
+    }
+  }
+  const salesMap = /* @__PURE__ */ new Map();
+  for (const order of orders) {
+    if (order.status === "Cancelled") continue;
+    for (const item of order.items) {
+      const pid = Number(item.product_id || 0);
+      if (pid <= 0) continue;
+      const prev = salesMap.get(pid) || {
+        qty: 0,
+        revenue: 0,
+        fallbackName: item.product_name,
+        fallbackImg: item.product_image
+      };
+      prev.qty += Number(item.quantity || 0);
+      prev.revenue += Number(item.line_total || 0);
+      salesMap.set(pid, prev);
+    }
+  }
+  const mapTopCount = (counts) => Array.from(counts.entries()).map(([pid, count]) => {
+    const p = productMap.get(pid);
+    return {
+      product_id: pid,
+      product_name: p?.name || `Product #${pid}`,
+      category_name: p?.category_name || "General",
+      image_url: p?.images?.[0] || "",
+      price: Number(p?.price || 0),
+      stock: Number(p?.stock || 0),
+      count
+    };
+  }).sort((a, b) => b.count - a.count).slice(0, 10);
+  const bestSelling = Array.from(salesMap.entries()).map(([pid, info]) => {
+    const p = productMap.get(pid);
+    return {
+      product_id: pid,
+      product_name: p?.name || info.fallbackName || `Product #${pid}`,
+      category_name: p?.category_name || "General",
+      image_url: p?.images?.[0] || info.fallbackImg || "",
+      price: Number(p?.price || 0),
+      stock: Number(p?.stock || 0),
+      count: info.qty,
+      revenue: Number(info.revenue.toFixed(2))
+    };
+  }).sort((a, b) => b.count - a.count || (b.revenue || 0) - (a.revenue || 0)).slice(0, 10);
+  const publishedReviews = reviewsBlob.reviews.filter((r) => r.status === "published");
+  const avgStoreRating = publishedReviews.length > 0 ? Number(
+    (publishedReviews.reduce((s, r) => s + r.rating, 0) / publishedReviews.length).toFixed(2)
+  ) : 0;
+  return {
+    visitors: {
+      online_visitors: analyticsPayload.summary.online_visitors,
+      total_unique_visitors: totalUnique,
+      new_visitors_7d: newVisitors7d,
+      returning_visitors_7d: returningVisitors7d,
+      today_visitors: analyticsPayload.summary.today_visitors,
+      weekly_visitors: weeklyUnique,
+      monthly_visitors: analyticsPayload.summary.monthly_visitors,
+      total_page_views: analyticsPayload.summary.total_page_views
+    },
+    products: {
+      total_product_views: totalViews,
+      total_cart_additions: totalCartAdds,
+      total_wishlist_saves: wishlistData.total_saves,
+      most_viewed_products: mapTopCount(viewCounts),
+      best_selling_products: bestSelling,
+      most_wishlisted_products: wishlistData.items.slice(0, 10),
+      top_cart_added_products: mapTopCount(cartCounts)
+    },
+    search: searchPayload,
+    engagement: {
+      total_reels: reelsBlob.reels.length,
+      published_reels: reelsBlob.reels.filter((r) => r.is_published).length,
+      total_reel_likes: Object.values(reelsBlob.likesByReel).reduce(
+        (s, list) => s + (Array.isArray(list) ? list.length : 0),
+        0
+      ),
+      total_reel_shares: reelsBlob.reels.reduce((s, r) => s + (r.shares_count || 0), 0),
+      total_published_reviews: publishedReviews.length,
+      reported_reviews_count: reviewsBlob.reviews.filter((r) => r.reports_count > 0).length,
+      avg_store_rating: avgStoreRating,
+      total_loyalty_points_outstanding: Object.values(loyaltyBlob.accounts).reduce(
+        (s, a) => s + Math.max(0, a.balance_points),
+        0
+      ),
+      total_referrals: refBlob.referrals.length,
+      rewarded_referrals: refBlob.referrals.filter((r) => r.status === "rewarded").length
+    }
+  };
+}
+
+// server/platformUpgradeRoutes.ts
+function asyncHandler(fn) {
+  return (req, res, next) => {
+    fn(req, res, next).catch(next);
+  };
+}
+var IMAGE_MIME_TO_EXT = {
+  "image/jpeg": ".jpg",
+  "image/png": ".png",
+  "image/webp": ".webp",
+  "image/gif": ".gif"
+};
+var VIDEO_MIME_TO_EXT = {
+  "video/mp4": ".mp4",
+  "video/webm": ".webm",
+  "video/ogg": ".ogg",
+  "video/quicktime": ".mov"
+};
+function isValidImageBufferLocal(buf) {
+  if (!buf || buf.length < 12) return false;
+  if (buf[0] === 255 && buf[1] === 216 && buf[2] === 255) return true;
+  if (buf[0] === 137 && buf[1] === 80 && buf[2] === 78 && buf[3] === 71) return true;
+  if (buf.subarray(0, 6).toString("ascii") === "GIF87a" || buf.subarray(0, 6).toString("ascii") === "GIF89a") return true;
+  if (buf.subarray(0, 4).toString("ascii") === "RIFF" && buf.subarray(8, 12).toString("ascii") === "WEBP") return true;
+  return false;
+}
+var reviewPhotoUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 4 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const allowed = Object.keys(IMAGE_MIME_TO_EXT);
+    if (!allowed.includes(file.mimetype.toLowerCase())) {
+      cb(new Error("Only PNG, JPG, GIF, or WebP images are allowed."));
+      return;
+    }
+    cb(null, true);
+  }
+});
+var reelVideoUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 25 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const allowed = Object.keys(VIDEO_MIME_TO_EXT);
+    if (!allowed.includes(file.mimetype.toLowerCase())) {
+      cb(new Error("Only MP4, WebM, MOV, or OGG video files are allowed (max 25 MB)."));
+      return;
+    }
+    cb(null, true);
+  }
+});
+var growthRateMap = /* @__PURE__ */ new Map();
+function checkGrowthRateLimit(key) {
+  const now = Date.now();
+  const entry = growthRateMap.get(key);
+  if (!entry || entry.resetAt < now) {
+    growthRateMap.set(key, { count: 1, resetAt: now + 6e4 });
+    return true;
+  }
+  if (entry.count >= 60) return false;
+  entry.count += 1;
+  return true;
+}
+function registerPlatformUpgradeRoutes(app2) {
+  app2.get(
+    "/api/customer/wishlist",
+    requireCustomer,
+    asyncHandler(async (req, res) => {
+      const items = await getCustomerWishlist(req.customer.id);
+      res.json({ items });
+    })
+  );
+  app2.post(
+    "/api/customer/wishlist/toggle",
+    requireCustomer,
+    asyncHandler(async (req, res) => {
+      const productId = Number(req.body?.product_id);
+      if (!Number.isInteger(productId) || productId <= 0) {
+        res.status(400).json({ error: "Invalid product ID." });
+        return;
+      }
+      try {
+        const result = await toggleCustomerWishlist(req.customer.id, productId);
+        res.json(result);
+      } catch (err) {
+        res.status(404).json({ error: err instanceof Error ? err.message : "Unable to update wishlist." });
+      }
+    })
+  );
+  app2.delete(
+    "/api/customer/wishlist/:productId",
+    requireCustomer,
+    asyncHandler(async (req, res) => {
+      const productId = Number(req.params.productId);
+      if (!Number.isInteger(productId) || productId <= 0) {
+        res.status(400).json({ error: "Invalid product ID." });
+        return;
+      }
+      const items = await removeCustomerWishlistItem(req.customer.id, productId);
+      res.json({ items });
+    })
+  );
+  app2.post(
+    "/api/customer/wishlist/sync",
+    requireCustomer,
+    asyncHandler(async (req, res) => {
+      const productIds = Array.isArray(req.body?.product_ids) ? req.body.product_ids : [];
+      const items = await syncGuestWishlistToCustomer(req.customer.id, productIds);
+      res.json({ items });
+    })
+  );
+  app2.get(
+    "/api/customer/rewards",
+    requireCustomer,
+    asyncHandler(async (req, res) => {
+      const summary = await getCustomerLoyaltySummary(req.customer.id);
+      res.json(summary);
+    })
+  );
+  app2.post(
+    "/api/customer/rewards/preview",
+    requireCustomer,
+    asyncHandler(async (req, res) => {
+      const pointsRequested = Number(req.body?.points || 0);
+      const subtotal = Number(req.body?.subtotal || 0);
+      const preview = await previewPointsRedemption(
+        req.customer.id,
+        pointsRequested,
+        subtotal
+      );
+      res.json(preview);
+    })
+  );
+  app2.get(
+    "/api/reels",
+    asyncHandler(async (req, res) => {
+      const signedIn = await getAuthenticatedCustomerState(req);
+      const visitorHeader = String(req.headers["x-visitor-id"] || req.query.visitor_id || "").trim();
+      const viewerKey = signedIn?.customer ? `cust_${signedIn.customer.id}` : /^[a-zA-Z0-9_-]{8,64}$/.test(visitorHeader) ? `vis_${visitorHeader}` : "";
+      const reels = await listShoppingReels(true, viewerKey);
+      res.json({ reels });
+    })
+  );
+  app2.post(
+    "/api/reels/:id/like",
+    asyncHandler(async (req, res) => {
+      const reelId = Number(req.params.id);
+      if (!Number.isInteger(reelId) || reelId <= 0) {
+        res.status(400).json({ error: "Invalid reel ID." });
+        return;
+      }
+      const signedIn = await getAuthenticatedCustomerState(req);
+      const rawVisitor = typeof req.body?.visitor_id === "string" ? req.body.visitor_id.trim() : "";
+      const viewerKey = signedIn?.customer ? `cust_${signedIn.customer.id}` : /^[a-zA-Z0-9_-]{8,64}$/.test(rawVisitor) ? `vis_${rawVisitor}` : "";
+      if (!viewerKey) {
+        res.status(400).json({ error: "Visitor ID required to like a reel." });
+        return;
+      }
+      try {
+        const result = await toggleReelLike(reelId, viewerKey);
+        res.json(result);
+      } catch (err) {
+        res.status(404).json({ error: err instanceof Error ? err.message : "Unable to like reel." });
+      }
+    })
+  );
+  app2.post(
+    "/api/reels/:id/share",
+    asyncHandler(async (req, res) => {
+      const reelId = Number(req.params.id);
+      if (!Number.isInteger(reelId) || reelId <= 0) {
+        res.status(400).json({ error: "Invalid reel ID." });
+        return;
+      }
+      const shares = await incrementReelShare(reelId);
+      res.json({ shares_count: shares });
+    })
+  );
+  app2.get(
+    "/api/admin/reels",
+    requireAdmin2,
+    asyncHandler(async (_req, res) => {
+      const reels = await listShoppingReels(false);
+      res.json({ reels });
+    })
+  );
+  app2.post("/api/admin/reels/upload-video", requireAdmin2, (req, res) => {
+    reelVideoUpload.single("video")(req, res, async (err) => {
+      if (err) {
+        res.status(400).json({ error: err.message || "Video upload failed." });
+        return;
+      }
+      if (!req.file) {
+        res.status(400).json({ error: "No video file provided." });
+        return;
+      }
+      if (!isValidVideoBuffer(req.file.buffer)) {
+        res.status(400).json({
+          error: "The selected file is not a valid MP4, WebM, MOV, or OGG video."
+        });
+        return;
+      }
+      try {
+        const ext = VIDEO_MIME_TO_EXT[req.file.mimetype.toLowerCase()] || ".mp4";
+        const mediaId = `${crypto7.randomUUID()}${ext}`;
+        await saveMediaAsset3(mediaId, req.file.mimetype, req.file.buffer);
+        const usingSupabase = await canUseSupabase();
+        if (!process.env.VERCEL && !usingSupabase) {
+          fs2.writeFileSync(path2.resolve(UPLOADS_DIR, mediaId), req.file.buffer);
+        }
+        res.json({ url: `/api/media/${mediaId}` });
+      } catch (saveErr) {
+        res.status(500).json({
+          error: saveErr instanceof Error ? saveErr.message : "Unable to save video."
+        });
+      }
+    });
+  });
+  app2.post(
+    "/api/admin/reels",
+    requireAdmin2,
+    asyncHandler(async (req, res) => {
+      const b = req.body || {};
+      try {
+        const reel = await createShoppingReel({
+          title: String(b.title || ""),
+          description: typeof b.description === "string" ? b.description : "",
+          source_type: b.source_type === "youtube" ? "youtube" : "upload",
+          video_url: String(b.video_url || ""),
+          thumbnail_url: typeof b.thumbnail_url === "string" ? b.thumbnail_url : "",
+          product_id: b.product_id ? Number(b.product_id) : null,
+          sort_order: b.sort_order !== void 0 ? Number(b.sort_order) : void 0,
+          is_published: b.is_published !== false
+        });
+        res.status(201).json({ reel });
+      } catch (err) {
+        res.status(400).json({ error: err instanceof Error ? err.message : "Unable to create reel." });
+      }
+    })
+  );
+  app2.put(
+    "/api/admin/reels/:id",
+    requireAdmin2,
+    asyncHandler(async (req, res) => {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        res.status(400).json({ error: "Invalid reel ID." });
+        return;
+      }
+      const b = req.body || {};
+      try {
+        const reel = await updateShoppingReel(id, {
+          title: typeof b.title === "string" ? b.title : void 0,
+          description: typeof b.description === "string" ? b.description : void 0,
+          source_type: b.source_type === "youtube" || b.source_type === "upload" ? b.source_type : void 0,
+          video_url: typeof b.video_url === "string" ? b.video_url : void 0,
+          thumbnail_url: typeof b.thumbnail_url === "string" ? b.thumbnail_url : void 0,
+          product_id: b.product_id === null ? null : b.product_id !== void 0 ? Number(b.product_id) : void 0,
+          sort_order: b.sort_order !== void 0 ? Number(b.sort_order) : void 0,
+          is_published: b.is_published !== void 0 ? Boolean(b.is_published) : void 0
+        });
+        res.json({ reel });
+      } catch (err) {
+        res.status(400).json({ error: err instanceof Error ? err.message : "Unable to update reel." });
+      }
+    })
+  );
+  app2.delete(
+    "/api/admin/reels/:id",
+    requireAdmin2,
+    asyncHandler(async (req, res) => {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        res.status(400).json({ error: "Invalid reel ID." });
+        return;
+      }
+      await deleteShoppingReel(id);
+      res.json({ ok: true });
+    })
+  );
+  app2.get(
+    "/api/reviews/ratings-map",
+    asyncHandler(async (_req, res) => {
+      const ratings = await getRatingsMapForProducts();
+      res.json({ ratings });
+    })
+  );
+  app2.get(
+    "/api/products/:id/reviews",
+    asyncHandler(async (req, res) => {
+      const productId = Number(req.params.id);
+      if (!Number.isInteger(productId) || productId <= 0) {
+        res.status(400).json({ error: "Invalid product ID." });
+        return;
+      }
+      const [publicData, signedIn] = await Promise.all([
+        getProductReviewsPublic(productId),
+        getAuthenticatedCustomerState(req)
+      ]);
+      const eligibleOrders = signedIn?.customer ? await getEligibleReviewOrders(signedIn.customer, productId) : [];
+      res.json({
+        ...publicData,
+        eligible_orders: eligibleOrders
+      });
+    })
+  );
+  app2.post("/api/customer/reviews/upload-photo", requireCustomer, (req, res) => {
+    reviewPhotoUpload.single("image")(req, res, async (err) => {
+      if (err) {
+        res.status(400).json({ error: err.message || "Image upload failed." });
+        return;
+      }
+      if (!req.file || !isValidImageBufferLocal(req.file.buffer)) {
+        res.status(400).json({ error: "Please select a valid PNG, JPG, GIF, or WebP image." });
+        return;
+      }
+      try {
+        const ext = IMAGE_MIME_TO_EXT[req.file.mimetype.toLowerCase()] || ".jpg";
+        const mediaId = `${crypto7.randomUUID()}${ext}`;
+        await saveMediaAsset3(mediaId, req.file.mimetype, req.file.buffer);
+        const usingSupabase = await canUseSupabase();
+        if (!process.env.VERCEL && !usingSupabase) {
+          fs2.writeFileSync(path2.resolve(UPLOADS_DIR, mediaId), req.file.buffer);
+        }
+        res.json({ url: `/api/media/${mediaId}` });
+      } catch (saveErr) {
+        res.status(500).json({
+          error: saveErr instanceof Error ? saveErr.message : "Unable to save review photo."
+        });
+      }
+    });
+  });
+  app2.post(
+    "/api/products/:id/reviews",
+    requireCustomer,
+    asyncHandler(async (req, res) => {
+      const productId = Number(req.params.id);
+      if (!Number.isInteger(productId) || productId <= 0) {
+        res.status(400).json({ error: "Invalid product ID." });
+        return;
+      }
+      const b = req.body || {};
+      try {
+        const review = await submitVerifiedReview(req.customer, {
+          product_id: productId,
+          order_id: Number(b.order_id),
+          rating: Number(b.rating),
+          title: typeof b.title === "string" ? b.title : "",
+          comment: String(b.comment || ""),
+          photos: Array.isArray(b.photos) ? b.photos : []
+        });
+        res.status(201).json({ review });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "Unable to submit review.";
+        const status = msg.toLowerCase().includes("only customers") ? 403 : 400;
+        res.status(status).json({ error: msg });
+      }
+    })
+  );
+  app2.post(
+    "/api/reviews/:id/report",
+    asyncHandler(async (req, res) => {
+      const reviewId = Number(req.params.id);
+      if (!Number.isInteger(reviewId) || reviewId <= 0) {
+        res.status(400).json({ error: "Invalid review ID." });
+        return;
+      }
+      const signedIn = await getAuthenticatedCustomerState(req);
+      const rawVisitor = typeof req.body?.visitor_id === "string" ? req.body.visitor_id.trim() : "";
+      const reporterKey = signedIn?.customer ? `cust_${signedIn.customer.id}` : /^[a-zA-Z0-9_-]{8,64}$/.test(rawVisitor) ? `vis_${rawVisitor}` : `ip_${String(req.ip || "anon").slice(0, 40)}`;
+      const reason = typeof req.body?.reason === "string" ? req.body.reason : "";
+      try {
+        const result = await reportProductReview(reviewId, reporterKey, reason);
+        res.json(result);
+      } catch (err) {
+        res.status(404).json({ error: err instanceof Error ? err.message : "Review not found." });
+      }
+    })
+  );
+  app2.get(
+    "/api/admin/reviews",
+    requireAdmin2,
+    asyncHandler(async (_req, res) => {
+      const reviews = await listAdminReviews();
+      res.json({ reviews });
+    })
+  );
+  app2.patch(
+    "/api/admin/reviews/:id",
+    requireAdmin2,
+    asyncHandler(async (req, res) => {
+      const id = Number(req.params.id);
+      const action = req.body?.status;
+      if (!Number.isInteger(id) || id <= 0 || !["published", "hidden", "delete"].includes(action)) {
+        res.status(400).json({ error: "Invalid moderation request." });
+        return;
+      }
+      try {
+        await moderateReview(id, action);
+        res.json({ ok: true });
+      } catch (err) {
+        res.status(404).json({ error: err instanceof Error ? err.message : "Review not found." });
+      }
+    })
+  );
+  app2.get(
+    "/api/customer/referrals",
+    requireCustomer,
+    asyncHandler(async (req, res) => {
+      const summary = await getCustomerReferralSummary(req.customer.id);
+      res.json(summary);
+    })
+  );
+  app2.get(
+    "/api/admin/loyalty",
+    requireAdmin2,
+    asyncHandler(async (_req, res) => {
+      const payload = await getAdminLoyaltyOverview();
+      res.json(payload);
+    })
+  );
+  app2.put(
+    "/api/admin/loyalty/config",
+    requireAdmin2,
+    asyncHandler(async (req, res) => {
+      const config = await updateLoyaltyConfig(req.body || {});
+      res.json({ config });
+    })
+  );
+  app2.put(
+    "/api/admin/referrals/config",
+    requireAdmin2,
+    asyncHandler(async (req, res) => {
+      const config = await updateReferralConfig(req.body || {});
+      res.json({ config });
+    })
+  );
+  app2.post(
+    "/api/admin/loyalty/adjust",
+    requireAdmin2,
+    asyncHandler(async (req, res) => {
+      const customerId = Number(req.body?.customer_id);
+      const points = Number(req.body?.points);
+      const note = typeof req.body?.note === "string" ? req.body.note : "";
+      if (!Number.isInteger(customerId) || customerId <= 0) {
+        res.status(400).json({ error: "Valid customer ID required." });
+        return;
+      }
+      try {
+        const summary = await adminAdjustCustomerPoints({
+          customer_id: customerId,
+          points,
+          note
+        });
+        res.json({ summary });
+      } catch (err) {
+        res.status(400).json({ error: err instanceof Error ? err.message : "Unable to adjust points." });
+      }
+    })
+  );
+  app2.post(
+    "/api/growth/event",
+    asyncHandler(async (req, res) => {
+      const b = req.body || {};
+      const visitorId = typeof b.visitor_id === "string" ? b.visitor_id.trim() : "";
+      const rateKey = `${visitorId || req.ip || "anon"}`;
+      if (!checkGrowthRateLimit(rateKey)) {
+        res.status(429).json({ ok: false });
+        return;
+      }
+      await recordGrowthEvent({
+        event_type: String(b.event_type || ""),
+        product_id: b.product_id ? Number(b.product_id) : null,
+        category_name: typeof b.category_name === "string" ? b.category_name : "",
+        visitor_id: visitorId || "anon",
+        session_id: typeof b.session_id === "string" ? b.session_id : ""
+      });
+      res.json({ ok: true });
+    })
+  );
+  app2.get(
+    "/api/admin/growth-center",
+    requireAdmin2,
+    asyncHandler(async (_req, res) => {
+      const payload = await getAdminGrowthCenter();
+      res.json(payload);
+    })
+  );
+  app2.get(
+    "/api/admin/supabase-schema-v2",
+    requireAdmin2,
+    asyncHandler(async (_req, res) => {
+      const schemaPath = path2.resolve(process.cwd(), "supabase", "schema_upgrade_v2.sql");
+      if (!fs2.existsSync(schemaPath)) {
+        res.status(404).json({ error: "Upgrade schema file not found." });
+        return;
+      }
+      res.json({ sql: fs2.readFileSync(schemaPath, "utf8") });
+    })
+  );
+}
+
 // server/ogMeta.ts
-import fs2 from "fs";
-import path2 from "path";
+import fs3 from "fs";
+import path3 from "path";
 var DEFAULT_PUBLIC_ORIGIN = "https://genie-bazar-bd.vercel.app";
 function escapeHtmlAttr(raw) {
   return raw.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -8162,13 +9961,13 @@ function injectOgMetaIntoHtml(html, og) {
 }
 function readBuiltIndexHtml() {
   const candidates = [
-    path2.resolve(process.cwd(), "dist", "index.html"),
-    path2.resolve(process.cwd(), "index.html")
+    path3.resolve(process.cwd(), "dist", "index.html"),
+    path3.resolve(process.cwd(), "index.html")
   ];
   for (const filePath of candidates) {
     try {
-      if (fs2.existsSync(filePath)) {
-        const content = fs2.readFileSync(filePath, "utf8");
+      if (fs3.existsSync(filePath)) {
+        const content = fs3.readFileSync(filePath, "utf8");
         if (content.includes('<div id="root">')) {
           return content;
         }
@@ -8197,7 +9996,7 @@ function renderFallbackProductHtml(og, redirectUrl) {
 }
 
 // server/oauthHelpers.ts
-import crypto6 from "node:crypto";
+import crypto8 from "node:crypto";
 var STATE_TTL_MS = 10 * 60 * 1e3;
 var MAX_PENDING_STATES = 1e3;
 var globalStore = globalThis;
@@ -8211,7 +10010,7 @@ function getOAuthRedirectUri(provider) {
   return `${getOAuthAppUrl()}/auth/${provider}/callback`;
 }
 function sha256Hex2(value) {
-  return crypto6.createHash("sha256").update(value, "utf8").digest("hex");
+  return crypto8.createHash("sha256").update(value, "utf8").digest("hex");
 }
 function isHttpsOAuthRequest(req) {
   if (req.secure) return true;
@@ -8273,8 +10072,8 @@ function createOAuthState(provider) {
     if (!oldestKey) break;
     pendingStates.delete(oldestKey);
   }
-  const state = crypto6.randomBytes(32).toString("hex");
-  const nonce = crypto6.randomBytes(32).toString("hex");
+  const state = crypto8.randomBytes(32).toString("hex");
+  const nonce = crypto8.randomBytes(32).toString("hex");
   pendingStates.set(state, {
     nonceHash: sha256Hex2(nonce),
     provider,
@@ -8291,7 +10090,7 @@ function consumeOAuthState(incomingState, cookieNonce, expectedProvider) {
   if (entry.provider !== expectedProvider) return false;
   const expectedBuf = Buffer.from(entry.nonceHash, "utf8");
   const actualBuf = Buffer.from(sha256Hex2(cookieNonce), "utf8");
-  return expectedBuf.length === actualBuf.length && crypto6.timingSafeEqual(expectedBuf, actualBuf);
+  return expectedBuf.length === actualBuf.length && crypto8.timingSafeEqual(expectedBuf, actualBuf);
 }
 function getOAuthProviderStatus() {
   return {
@@ -8341,7 +10140,7 @@ function renderOAuthCallbackHtml(success, provider, errorMessage) {
 // server/app.ts
 var analyticsEvents = new EventEmitter();
 analyticsEvents.setMaxListeners(100);
-function asyncHandler(fn) {
+function asyncHandler2(fn) {
   return (req, res, next) => {
     Promise.resolve(fn(req, res, next)).catch(next);
   };
@@ -8382,8 +10181,8 @@ var MIME_TO_EXT = {
   "image/webp": ".webp",
   "image/gif": ".gif"
 };
-var upload = multer({
-  storage: multer.memoryStorage(),
+var upload = multer2({
+  storage: multer2.memoryStorage(),
   limits: { fileSize: 4 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
     if (MIME_TO_EXT[file.mimetype.toLowerCase()]) {
@@ -8397,7 +10196,7 @@ function generateOrderCode() {
   const now = /* @__PURE__ */ new Date();
   const yy = String(now.getFullYear()).slice(-2);
   const mm = String(now.getMonth() + 1).padStart(2, "0");
-  const suffix = crypto7.randomInt(1e3, 9999);
+  const suffix = crypto9.randomInt(1e3, 9999);
   return `GB-${yy}${mm}-${suffix}`;
 }
 function createApp() {
@@ -8409,7 +10208,7 @@ function createApp() {
   app2.use("/api/uploads", express.static(UPLOADS_DIR, { maxAge: "7d" }));
   app2.get(
     "/api/health",
-    asyncHandler(async (_req, res) => {
+    asyncHandler2(async (_req, res) => {
       const info = await getPersistenceInfo(true);
       res.json({
         ok: true,
@@ -8439,7 +10238,7 @@ function createApp() {
   };
   app2.get(
     "/api/media/:id",
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const id = String(req.params.id || "").trim();
       if (!/^[a-zA-Z0-9._-]{1,120}$/.test(id)) {
         res.status(400).json({ error: "Invalid media ID" });
@@ -8451,13 +10250,33 @@ function createApp() {
         res.status(404).json({ error: "Image not found" });
         return;
       }
-      if (!isValidImageBuffer(asset.data)) {
+      if (!isValidImageBuffer(asset.data) && !isValidVideoBuffer(asset.data)) {
         res.setHeader("Cache-Control", "no-store");
-        res.status(404).json({ error: "Corrupted or invalid image asset" });
+        res.status(404).json({ error: "Corrupted or invalid media asset" });
         return;
       }
       res.setHeader("Content-Type", asset.mimeType);
       res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+      if (isValidVideoBuffer(asset.data)) {
+        const totalSize = asset.data.length;
+        res.setHeader("Accept-Ranges", "bytes");
+        const range = req.headers.range;
+        if (range) {
+          const match = /bytes=(\d+)-(\d*)/.exec(range);
+          if (match) {
+            const start = Math.min(Number(match[1]), totalSize - 1);
+            const end = match[2] ? Math.min(Number(match[2]), totalSize - 1) : totalSize - 1;
+            if (start <= end && start >= 0) {
+              res.status(206);
+              res.setHeader("Content-Range", `bytes ${start}-${end}/${totalSize}`);
+              res.setHeader("Content-Length", String(end - start + 1));
+              res.send(asset.data.subarray(start, end + 1));
+              return;
+            }
+          }
+        }
+        res.setHeader("Content-Length", String(totalSize));
+      }
       res.send(asset.data);
     })
   );
@@ -8475,7 +10294,7 @@ function createApp() {
   });
   app2.get(
     "/api/app/release",
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const adminSettings = await getAdminSettings3();
       const configuredRepo = adminSettings.github_releases_repo || "";
       const forceRefresh = req.query.refresh === "1";
@@ -8486,7 +10305,7 @@ function createApp() {
   );
   app2.get(
     "/api/app/download",
-    asyncHandler(async (_req, res) => {
+    asyncHandler2(async (_req, res) => {
       const adminSettings = await getAdminSettings3();
       const configuredRepo = adminSettings.github_releases_repo || "";
       await streamLatestApkDownload(configuredRepo, res);
@@ -8501,7 +10320,7 @@ function createApp() {
   };
   app2.get(
     "/api/analytics/public",
-    asyncHandler(async (_req, res) => {
+    asyncHandler2(async (_req, res) => {
       const summary = await getPublicAnalyticsSummary3();
       res.json({ summary });
     })
@@ -8545,7 +10364,7 @@ data: ${JSON.stringify(payload)}
   app2.post(
     "/api/analytics/heartbeat",
     express.text({ type: "text/plain", limit: "32kb" }),
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       let body = {};
       if (typeof req.body === "string") {
         try {
@@ -8584,7 +10403,7 @@ data: ${JSON.stringify(payload)}
   );
   app2.post(
     "/api/analytics/pageview",
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const body = req.body || {};
       const visitorId = cleanAnalyticsId(body.visitor_id);
       const sessionId = cleanAnalyticsId(body.session_id);
@@ -8609,7 +10428,7 @@ data: ${JSON.stringify(payload)}
   );
   app2.post(
     "/api/analytics/gameplay",
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const body = req.body || {};
       const visitorId = cleanAnalyticsId(body.visitor_id);
       const sessionId = cleanAnalyticsId(body.session_id);
@@ -8640,7 +10459,7 @@ data: ${JSON.stringify(payload)}
   );
   app2.get(
     "/api/storefront",
-    asyncHandler(async (_req, res) => {
+    asyncHandler2(async (_req, res) => {
       const [settings, categories, heroSlides, promoSlides, products] = await Promise.all([
         getPublicSettings3(),
         listCategories3(true),
@@ -8659,7 +10478,7 @@ data: ${JSON.stringify(payload)}
   );
   app2.get(
     "/api/products/:id",
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const id = Number(req.params.id);
       if (!Number.isInteger(id) || id <= 0) {
         res.status(400).json({ error: "Invalid product ID" });
@@ -8681,7 +10500,7 @@ data: ${JSON.stringify(payload)}
   );
   app2.post(
     "/api/orders",
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const body = req.body || {};
       const customerName = typeof body.customer_name === "string" ? body.customer_name.trim() : "";
       const customerPhone = typeof body.customer_phone === "string" ? body.customer_phone.trim() : "";
@@ -8725,20 +10544,66 @@ data: ${JSON.stringify(payload)}
       );
       try {
         const settings = await getPublicSettings3();
+        const signedInCustomer = await getAuthenticatedCustomerState(req);
+        const requestedRedeemPoints = Math.floor(Number(body.redeem_points || 0));
+        const referralCode = typeof body.referral_code === "string" ? body.referral_code.trim().toUpperCase() : "";
+        let approvedRedeem = { eligible: false, usable_points: 0, discount_amount: 0 };
+        let finalNotes = orderNotes;
+        if (requestedRedeemPoints > 0) {
+          if (!signedInCustomer?.customer) {
+            res.status(401).json({ error: "Sign in required to redeem GENIE REWARDS points." });
+            return;
+          }
+          const allProducts = await listProducts3(true);
+          const prodMap = new Map(allProducts.map((p) => [p.id, p]));
+          let estSubtotal = 0;
+          for (const item of parsedItems) {
+            const p = prodMap.get(item.product_id);
+            if (p) estSubtotal += Number(p.price || 0) * item.quantity;
+          }
+          const preview = await previewPointsRedemption(
+            signedInCustomer.customer.id,
+            requestedRedeemPoints,
+            estSubtotal
+          );
+          if (!preview.eligible) {
+            res.status(400).json({ error: preview.reason || "Unable to redeem points for this order." });
+            return;
+          }
+          approvedRedeem = preview;
+          const redeemNote = `[GENIE REWARDS: -${preview.usable_points} pts = -${settings.currency_symbol}${preview.discount_amount.toFixed(2)} discount]`;
+          finalNotes = finalNotes ? `${finalNotes}
+${redeemNote}` : redeemNote;
+        }
         const order = await createOrder2({
           orderCodeGenerator: generateOrderCode,
           customerName,
           customerPhone,
           normalizedPhone: normalized,
           deliveryAddress,
-          orderNotes,
+          orderNotes: finalNotes,
           items: parsedItems,
           deliveryFee: settings.delivery_fee,
           freeDeliveryThreshold: settings.free_delivery_threshold
         });
-        const signedInCustomer = await getAuthenticatedCustomerState(req);
         if (signedInCustomer?.customer) {
           await linkOrderToCustomer(order.id, signedInCustomer.customer);
+          if (approvedRedeem.eligible && approvedRedeem.usable_points > 0) {
+            await commitOrderPointsRedemption(
+              signedInCustomer.customer,
+              order,
+              approvedRedeem.usable_points,
+              approvedRedeem.discount_amount
+            );
+          }
+        }
+        let referralStatus = null;
+        if (referralCode) {
+          referralStatus = await attachReferralToOrder(
+            order,
+            signedInCustomer?.customer || null,
+            referralCode
+          );
         }
         const whatsappRaw = await getWhatsAppNumber3();
         const whatsappDigits = whatsappRaw.replace(/[^\d]/g, "");
@@ -8747,6 +10612,7 @@ data: ${JSON.stringify(payload)}
           const itemLines = order.items.map(
             (i) => `- ${i.product_name} x${i.quantity} (${settings.currency_symbol}${i.line_total})`
           ).join("\n");
+          const payableAfterPts = approvedRedeem.eligible ? Math.max(0, order.total_amount - approvedRedeem.discount_amount) : order.total_amount;
           const message = [
             `Hello ${settings.site_name}, I have placed an order:`,
             `Order ID: ${order.order_code}`,
@@ -8755,8 +10621,9 @@ data: ${JSON.stringify(payload)}
             `Address: ${order.delivery_address}`,
             `Items:
 ${itemLines}`,
-            `Total: ${settings.currency_symbol}${order.total_amount}`
-          ].join("\n\n");
+            approvedRedeem.eligible ? `GENIE REWARDS Discount: -${settings.currency_symbol}${approvedRedeem.discount_amount.toFixed(2)} (${approvedRedeem.usable_points} pts)` : "",
+            `Total: ${settings.currency_symbol}${payableAfterPts.toFixed(2)}`
+          ].filter(Boolean).join("\n\n");
           whatsappUrl = `https://wa.me/${whatsappDigits}?text=${encodeURIComponent(
             message
           )}`;
@@ -8764,7 +10631,9 @@ ${itemLines}`,
         res.status(201).json({
           order,
           whatsapp_number: whatsappRaw,
-          whatsapp_url: whatsappUrl
+          whatsapp_url: whatsappUrl,
+          rewards_redeemed: approvedRedeem.eligible ? approvedRedeem : null,
+          referral_status: referralStatus
         });
       } catch (err) {
         const message = err instanceof Error ? err.message : "Unable to place order.";
@@ -8775,7 +10644,7 @@ ${itemLines}`,
   );
   app2.post(
     "/api/orders/track",
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const orderCode = typeof req.body?.order_code === "string" ? req.body.order_code : "";
       const phone = typeof req.body?.phone === "string" ? req.body.phone : "";
       if (!orderCode.trim() || !phone.trim()) {
@@ -8796,7 +10665,7 @@ ${itemLines}`,
   );
   app2.post(
     "/api/gaming/verify-unlock",
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const orderCode = typeof req.body?.order_code === "string" ? req.body.order_code.trim() : "";
       if (orderCode.length < 4) {
         res.status(400).json({
@@ -8826,7 +10695,7 @@ ${itemLines}`,
   );
   app2.get(
     "/api/admin/auth/status",
-    asyncHandler(async (_req, res) => {
+    asyncHandler2(async (_req, res) => {
       const info = await getPersistenceInfo(true);
       const needsBootstrap = await needsAdminBootstrap3();
       res.json({
@@ -8842,7 +10711,7 @@ ${itemLines}`,
   );
   app2.post(
     "/api/admin/bootstrap",
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const allowed = await needsAdminBootstrap3();
       if (!allowed) {
         const info = await getPersistenceInfo(true);
@@ -8872,7 +10741,7 @@ ${itemLines}`,
   );
   app2.post(
     "/api/admin/login",
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const email = typeof req.body?.email === "string" ? req.body.email : "";
       const password = typeof req.body?.password === "string" ? req.body.password : "";
       if (!email.trim() || !password) {
@@ -8889,7 +10758,7 @@ ${itemLines}`,
   );
   app2.post(
     "/api/admin/forgot-password",
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       if (isEnvAdminConfigured()) {
         res.status(400).json({
           error: "Admin credentials are managed via server environment Secrets. Update ADMIN_PASSWORD in your environment settings."
@@ -8912,7 +10781,7 @@ ${itemLines}`,
   );
   app2.post(
     "/api/admin/reset-password",
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       if (isEnvAdminConfigured()) {
         res.status(400).json({ error: "Managed by environment secrets." });
         return;
@@ -8938,7 +10807,7 @@ ${itemLines}`,
   app2.post(
     "/api/admin/change-password",
     requireAdmin2,
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       if (req.admin?.mode === "env") {
         res.status(400).json({
           error: "Credentials managed by server Secrets cannot be changed from UI."
@@ -8967,7 +10836,7 @@ ${itemLines}`,
   app2.post(
     "/api/admin/rotate-recovery-key",
     requireAdmin2,
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       if (req.admin?.mode === "env") {
         res.status(400).json({ error: "Not available in environment-managed mode." });
         return;
@@ -8998,11 +10867,11 @@ ${itemLines}`,
       }
       try {
         const ext = MIME_TO_EXT[req.file.mimetype.toLowerCase()] || ".jpg";
-        const mediaId = `${crypto7.randomUUID()}${ext}`;
+        const mediaId = `${crypto9.randomUUID()}${ext}`;
         await saveMediaAsset3(mediaId, req.file.mimetype, req.file.buffer);
         const usingSupabase = await canUseSupabase();
         if (!process.env.VERCEL && !usingSupabase) {
-          fs3.writeFileSync(path3.resolve(UPLOADS_DIR, mediaId), req.file.buffer);
+          fs4.writeFileSync(path4.resolve(UPLOADS_DIR, mediaId), req.file.buffer);
         }
         res.json({ url: `/api/media/${mediaId}` });
       } catch (saveErr) {
@@ -9015,7 +10884,7 @@ ${itemLines}`,
   app2.get(
     "/api/admin/overview",
     requireAdmin2,
-    asyncHandler(async (_req, res) => {
+    asyncHandler2(async (_req, res) => {
       const [
         stats,
         settings,
@@ -9065,20 +10934,20 @@ ${itemLines}`,
   app2.get(
     "/api/admin/supabase-schema",
     requireAdmin2,
-    asyncHandler(async (_req, res) => {
-      const schemaPath = path3.resolve(process.cwd(), "supabase", "schema.sql");
-      if (!fs3.existsSync(schemaPath)) {
+    asyncHandler2(async (_req, res) => {
+      const schemaPath = path4.resolve(process.cwd(), "supabase", "schema.sql");
+      if (!fs4.existsSync(schemaPath)) {
         res.status(404).json({ error: "Schema file not found." });
         return;
       }
-      const sql = fs3.readFileSync(schemaPath, "utf8");
+      const sql = fs4.readFileSync(schemaPath, "utf8");
       res.json({ sql });
     })
   );
   app2.get(
     "/api/admin/analytics",
     requireAdmin2,
-    asyncHandler(async (_req, res) => {
+    asyncHandler2(async (_req, res) => {
       const payload = await getAdminAnalytics3();
       res.json(payload);
     })
@@ -9086,7 +10955,7 @@ ${itemLines}`,
   app2.get(
     "/api/admin/settings",
     requireAdmin2,
-    asyncHandler(async (_req, res) => {
+    asyncHandler2(async (_req, res) => {
       const settings = await getAdminSettings3();
       res.json({ settings });
     })
@@ -9094,7 +10963,7 @@ ${itemLines}`,
   app2.put(
     "/api/admin/settings",
     requireAdmin2,
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const b = req.body || {};
       if (typeof b.currency_symbol === "string" && /^[\d.,+\-\s]+$/.test(b.currency_symbol.trim()) && b.currency_symbol.trim().length > 0) {
         res.status(400).json({
@@ -9140,7 +11009,7 @@ ${itemLines}`,
   app2.post(
     "/api/admin/categories",
     requireAdmin2,
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
       const description = typeof req.body?.description === "string" ? req.body.description.trim() : "";
       const isActive = req.body?.is_active !== false;
@@ -9155,7 +11024,7 @@ ${itemLines}`,
   app2.put(
     "/api/admin/categories/:id",
     requireAdmin2,
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const id = Number(req.params.id);
       const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
       const description = typeof req.body?.description === "string" ? req.body.description.trim() : "";
@@ -9171,7 +11040,7 @@ ${itemLines}`,
   app2.delete(
     "/api/admin/categories/:id",
     requireAdmin2,
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const id = Number(req.params.id);
       const categories = await deleteCategory2(id);
       res.json({ categories });
@@ -9180,7 +11049,7 @@ ${itemLines}`,
   app2.post(
     "/api/admin/hero-slides",
     requireAdmin2,
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const b = req.body || {};
       const title = typeof b.title === "string" ? b.title.trim() : "";
       const description = typeof b.description === "string" ? b.description.trim() : "";
@@ -9206,7 +11075,7 @@ ${itemLines}`,
   app2.put(
     "/api/admin/hero-slides/:id",
     requireAdmin2,
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const id = Number(req.params.id);
       const b = req.body || {};
       const title = typeof b.title === "string" ? b.title.trim() : "";
@@ -9233,7 +11102,7 @@ ${itemLines}`,
   app2.delete(
     "/api/admin/hero-slides/:id",
     requireAdmin2,
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const heroSlides = await deleteHeroSlide2(Number(req.params.id));
       res.json({ heroSlides });
     })
@@ -9241,7 +11110,7 @@ ${itemLines}`,
   app2.post(
     "/api/admin/hero-slides/reorder",
     requireAdmin2,
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(Number) : [];
       const heroSlides = await reorderHeroSlides2(ids);
       res.json({ heroSlides });
@@ -9250,7 +11119,7 @@ ${itemLines}`,
   app2.post(
     "/api/admin/promo-slides",
     requireAdmin2,
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const b = req.body || {};
       const title = typeof b.title === "string" ? b.title.trim() : "";
       const subtitle = typeof b.subtitle === "string" ? b.subtitle.trim() : "";
@@ -9276,7 +11145,7 @@ ${itemLines}`,
   app2.put(
     "/api/admin/promo-slides/:id",
     requireAdmin2,
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const id = Number(req.params.id);
       const b = req.body || {};
       const title = typeof b.title === "string" ? b.title.trim() : "";
@@ -9303,7 +11172,7 @@ ${itemLines}`,
   app2.delete(
     "/api/admin/promo-slides/:id",
     requireAdmin2,
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const promoSlides = await deletePromoSlide2(Number(req.params.id));
       res.json({ promoSlides });
     })
@@ -9311,7 +11180,7 @@ ${itemLines}`,
   app2.post(
     "/api/admin/promo-slides/reorder",
     requireAdmin2,
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(Number) : [];
       const promoSlides = await reorderPromoSlides2(ids);
       res.json({ promoSlides });
@@ -9320,7 +11189,7 @@ ${itemLines}`,
   app2.post(
     "/api/admin/products",
     requireAdmin2,
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const b = req.body || {};
       const name = typeof b.name === "string" ? b.name.trim() : "";
       const categoryId = b.category_id ? Number(b.category_id) : null;
@@ -9369,7 +11238,7 @@ ${itemLines}`,
   app2.put(
     "/api/admin/products/:id",
     requireAdmin2,
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const id = Number(req.params.id);
       const b = req.body || {};
       const existing = await getProductById3(id, false);
@@ -9422,7 +11291,7 @@ ${itemLines}`,
   app2.patch(
     "/api/admin/products/:id/stock",
     requireAdmin2,
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const id = Number(req.params.id);
       const stock = Math.max(0, Math.floor(Number(req.body?.stock) || 0));
       const result = await updateProductStock2(id, stock);
@@ -9432,7 +11301,7 @@ ${itemLines}`,
   app2.delete(
     "/api/admin/products/:id",
     requireAdmin2,
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const result = await deleteProduct2(Number(req.params.id));
       res.json(result);
     })
@@ -9440,7 +11309,7 @@ ${itemLines}`,
   app2.get(
     "/api/admin/orders",
     requireAdmin2,
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const search = typeof req.query.search === "string" ? req.query.search : "";
       const status = typeof req.query.status === "string" ? req.query.status : "";
       const orders = await listAllOrders3(search, status);
@@ -9450,7 +11319,7 @@ ${itemLines}`,
   app2.patch(
     "/api/admin/orders/:id/status",
     requireAdmin2,
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const id = Number(req.params.id);
       const status = typeof req.body?.status === "string" ? req.body.status : null;
       const note = typeof req.body?.note === "string" ? req.body.note.trim() : "";
@@ -9460,6 +11329,7 @@ ${itemLines}`,
       }
       try {
         const result = await updateOrderStatus2(id, status, note);
+        await handleOrderStatusSideEffects(result.order);
         res.json(result);
       } catch (err) {
         const msg = err instanceof Error ? err.message : "Unable to update order status.";
@@ -9471,7 +11341,7 @@ ${itemLines}`,
   app2.get(
     "/api/admin/customers",
     requireAdmin2,
-    asyncHandler(async (_req, res) => {
+    asyncHandler2(async (_req, res) => {
       const customers = await listCustomers3();
       res.json({ customers });
     })
@@ -9479,7 +11349,7 @@ ${itemLines}`,
   app2.get(
     "/api/admin/registered-customers",
     requireAdmin2,
-    asyncHandler(async (_req, res) => {
+    asyncHandler2(async (_req, res) => {
       const registry = await getAdminRegisteredCustomersAndSubscribers();
       res.json(registry);
     })
@@ -9487,7 +11357,7 @@ ${itemLines}`,
   app2.get(
     "/api/admin/registered-customers/:id/orders",
     requireAdmin2,
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const id = Number(req.params.id);
       if (!Number.isInteger(id) || id <= 0) {
         res.status(400).json({ error: "Invalid customer ID." });
@@ -9505,7 +11375,7 @@ ${itemLines}`,
   );
   app2.get(
     "/api/search",
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const rawQ = typeof req.query.q === "string" ? req.query.q : "";
       const q = cleanSearchKeyword(rawQ);
       const rawCat = req.query.category ? Number(req.query.category) : null;
@@ -9536,7 +11406,7 @@ ${itemLines}`,
   );
   app2.post(
     "/api/search/track",
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const body = req.body || {};
       const keyword = cleanSearchKeyword(typeof body.keyword === "string" ? body.keyword : "");
       const keywordNorm = normalizeSearchText(keyword);
@@ -9583,7 +11453,7 @@ ${itemLines}`,
   app2.get(
     "/api/admin/search-analytics",
     requireAdmin2,
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const from = typeof req.query.from === "string" ? req.query.from : void 0;
       const to = typeof req.query.to === "string" ? req.query.to : void 0;
       const q = typeof req.query.q === "string" ? req.query.q : void 0;
@@ -9600,7 +11470,7 @@ ${itemLines}`,
   app2.get(
     "/api/admin/search-analytics/export",
     requireAdmin2,
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const from = typeof req.query.from === "string" ? req.query.from : void 0;
       const to = typeof req.query.to === "string" ? req.query.to : void 0;
       const q = typeof req.query.q === "string" ? req.query.q : void 0;
@@ -9624,7 +11494,7 @@ ${itemLines}`,
   app2.delete(
     "/api/admin/search-analytics/keyword/:id",
     requireAdmin2,
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const id = Number(req.params.id);
       if (!Number.isInteger(id) || id <= 0) {
         res.status(400).json({ error: "Invalid keyword ID." });
@@ -9637,7 +11507,7 @@ ${itemLines}`,
   app2.delete(
     "/api/admin/search-analytics/event/:id",
     requireAdmin2,
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const id = Number(req.params.id);
       if (!Number.isInteger(id) || id <= 0) {
         res.status(400).json({ error: "Invalid event ID." });
@@ -9650,7 +11520,7 @@ ${itemLines}`,
   app2.post(
     "/api/admin/search-analytics/clear",
     requireAdmin2,
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const requested = req.body?.mode ?? req.body?.scope;
       const mode = requested === "no-result" ? "no-result" : "all";
       await clearAllSearchAnalytics(mode);
@@ -9659,7 +11529,7 @@ ${itemLines}`,
   );
   app2.post(
     "/api/customer/signup",
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const b = req.body || {};
       const appUrl = resolveAppUrl(
         req.headers.origin || `${req.protocol}://${req.headers["x-forwarded-host"] || req.headers.host || ""}`
@@ -9725,7 +11595,7 @@ ${itemLines}`,
   });
   app2.get(
     ["/auth/google/callback", "/auth/google/callback/"],
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const code = typeof req.query.code === "string" ? req.query.code : "";
       const state = typeof req.query.state === "string" ? req.query.state : "";
       const oauthError = typeof req.query.error === "string" ? req.query.error : "";
@@ -9810,7 +11680,7 @@ ${itemLines}`,
   );
   app2.get(
     ["/auth/facebook/callback", "/auth/facebook/callback/"],
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const code = typeof req.query.code === "string" ? req.query.code : "";
       const state = typeof req.query.state === "string" ? req.query.state : "";
       const oauthError = typeof req.query.error === "string" ? req.query.error : "";
@@ -9907,7 +11777,7 @@ ${itemLines}`,
   );
   app2.post(
     "/api/customer/resend-verification",
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const email = typeof req.body?.email === "string" ? req.body.email : "";
       const appUrl = resolveAppUrl(
         req.headers.origin || `${req.protocol}://${req.headers["x-forwarded-host"] || req.headers.host || ""}`
@@ -9924,7 +11794,7 @@ ${itemLines}`,
   );
   app2.post(
     "/api/customer/verify-email",
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const b = req.body || {};
       try {
         const result = await verifyCustomerEmail({
@@ -9950,7 +11820,7 @@ ${itemLines}`,
   );
   app2.post(
     "/api/customer/login",
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const email = typeof req.body?.email === "string" ? req.body.email : "";
       const password = typeof req.body?.password === "string" ? req.body.password : "";
       try {
@@ -9969,7 +11839,7 @@ ${itemLines}`,
   );
   app2.post(
     "/api/customer/forgot-password",
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const email = typeof req.body?.email === "string" ? req.body.email : "";
       const appUrl = resolveAppUrl(
         req.headers.origin || `${req.protocol}://${req.headers["x-forwarded-host"] || req.headers.host || ""}`
@@ -9986,7 +11856,7 @@ ${itemLines}`,
   );
   app2.post(
     "/api/customer/reset-password",
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const b = req.body || {};
       try {
         await completeCustomerPasswordReset({
@@ -10017,7 +11887,7 @@ ${itemLines}`,
   });
   app2.get(
     "/api/customer/me",
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const state = await getAuthenticatedCustomerState(req);
       if (!state) {
         res.json({ authenticated: false, customer: null, subscriber: null });
@@ -10033,7 +11903,7 @@ ${itemLines}`,
   app2.patch(
     "/api/customer/profile",
     requireCustomer,
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const c = req.customer;
       const b = req.body || {};
       try {
@@ -10053,7 +11923,7 @@ ${itemLines}`,
   app2.get(
     "/api/customer/orders",
     requireCustomer,
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const orders = await listOrdersForCustomer(req.customer);
       res.json({ orders });
     })
@@ -10061,7 +11931,7 @@ ${itemLines}`,
   app2.post(
     "/api/customer/newsletter",
     requireCustomer,
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const subscribe = Boolean(req.body?.subscribe);
       try {
         const subscriber = await updateOwnNewsletterStatus(
@@ -10078,7 +11948,7 @@ ${itemLines}`,
   );
   app2.post(
     "/api/newsletter/subscribe",
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const email = typeof req.body?.email === "string" ? req.body.email.trim() : "";
       try {
         const result = await subscribePublicNewsletterEmail(email);
@@ -10092,7 +11962,7 @@ ${itemLines}`,
   );
   app2.get(
     "/api/newsletter/unsubscribe",
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const token = typeof req.query.token === "string" ? req.query.token : "";
       try {
         const result = await unsubscribeByToken(token);
@@ -10106,7 +11976,7 @@ ${itemLines}`,
   );
   app2.post(
     "/api/newsletter/unsubscribe",
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const token = typeof req.body?.token === "string" ? req.body.token : "";
       try {
         const result = await unsubscribeByToken(token);
@@ -10120,35 +11990,35 @@ ${itemLines}`,
   );
   app2.get(
     "/api/features/flags",
-    asyncHandler(async (_req, res) => {
+    asyncHandler2(async (_req, res) => {
       const flags = await getFeatureFlags();
       res.json({ flags });
     })
   );
   app2.get(
     "/api/features/quiz",
-    asyncHandler(async (_req, res) => {
+    asyncHandler2(async (_req, res) => {
       const quiz = await getDailyQuizPublic(false);
       res.json(quiz);
     })
   );
   app2.get(
     "/api/features/puzzle",
-    asyncHandler(async (_req, res) => {
+    asyncHandler2(async (_req, res) => {
       const puzzle = await getDailyPuzzlePublic();
       res.json(puzzle);
     })
   );
   app2.get(
     "/api/features/news",
-    asyncHandler(async (_req, res) => {
+    asyncHandler2(async (_req, res) => {
       const news = await getPublicDailyNews();
       res.json(news);
     })
   );
   app2.get(
     "/api/features/weather",
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const flags = await getFeatureFlags();
       if (!flags.weather_update_enabled) {
         res.status(403).json({ error: "Weather Update is currently disabled by Admin." });
@@ -10188,7 +12058,7 @@ ${itemLines}`,
   );
   app2.get(
     "/api/features/weather/search",
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
       if (q.length < 2) {
         res.json({ results: [] });
@@ -10219,7 +12089,7 @@ ${itemLines}`,
   app2.get(
     "/api/admin/features",
     requireAdmin2,
-    asyncHandler(async (_req, res) => {
+    asyncHandler2(async (_req, res) => {
       const payload = await getAdminCommunityOverview();
       res.json(payload);
     })
@@ -10227,7 +12097,7 @@ ${itemLines}`,
   app2.put(
     "/api/admin/features/flags",
     requireAdmin2,
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const flags = await updateFeatureFlags(req.body || {});
       res.json({ flags });
     })
@@ -10235,7 +12105,7 @@ ${itemLines}`,
   app2.post(
     "/api/admin/features/quiz/refresh",
     requireAdmin2,
-    asyncHandler(async (_req, res) => {
+    asyncHandler2(async (_req, res) => {
       const quiz = await getDailyQuizPublic(true);
       res.json({ quiz });
     })
@@ -10243,7 +12113,7 @@ ${itemLines}`,
   app2.post(
     "/api/admin/features/quiz/question",
     requireAdmin2,
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const b = req.body || {};
       const question = typeof b.question === "string" ? b.question.trim() : "";
       const options = Array.isArray(b.options) ? b.options.map((o) => String(o).trim()).filter(Boolean) : [];
@@ -10267,7 +12137,7 @@ ${itemLines}`,
   app2.post(
     "/api/admin/features/quiz/cleanup",
     requireAdmin2,
-    asyncHandler(async (_req, res) => {
+    asyncHandler2(async (_req, res) => {
       const quiz = await cleanupOldQuizzes();
       res.json({ quiz });
     })
@@ -10275,7 +12145,7 @@ ${itemLines}`,
   app2.post(
     "/api/admin/features/puzzle/cleanup",
     requireAdmin2,
-    asyncHandler(async (_req, res) => {
+    asyncHandler2(async (_req, res) => {
       const puzzle = await cleanupOldPuzzles();
       res.json({ puzzle });
     })
@@ -10283,7 +12153,7 @@ ${itemLines}`,
   app2.put(
     "/api/admin/features/news/config",
     requireAdmin2,
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const config = await updateNewsConfig(req.body || {});
       res.json({ config });
     })
@@ -10291,7 +12161,7 @@ ${itemLines}`,
   app2.post(
     "/api/admin/features/news/sources",
     requireAdmin2,
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const b = req.body || {};
       const url = typeof b.url === "string" ? b.url.trim() : "";
       const name = typeof b.name === "string" ? b.name.trim() : "";
@@ -10316,7 +12186,7 @@ ${itemLines}`,
   app2.patch(
     "/api/admin/features/news/sources/:id",
     requireAdmin2,
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       await toggleNewsSource(String(req.params.id), req.body || {});
       const overview = await getAdminCommunityOverview();
       res.json({ overview });
@@ -10325,7 +12195,7 @@ ${itemLines}`,
   app2.delete(
     "/api/admin/features/news/sources/:id",
     requireAdmin2,
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       await deleteNewsSource(String(req.params.id));
       const overview = await getAdminCommunityOverview();
       res.json({ overview });
@@ -10334,7 +12204,7 @@ ${itemLines}`,
   app2.post(
     "/api/admin/features/news/collect",
     requireAdmin2,
-    asyncHandler(async (_req, res) => {
+    asyncHandler2(async (_req, res) => {
       const result = await collectApprovedNews(true);
       const overview = await getAdminCommunityOverview();
       res.json({
@@ -10348,7 +12218,7 @@ ${itemLines}`,
   app2.patch(
     "/api/admin/features/news/articles/:id",
     requireAdmin2,
-    asyncHandler(async (req, res) => {
+    asyncHandler2(async (req, res) => {
       const action = req.body?.action;
       if (action !== "publish" && action !== "archive" && action !== "delete") {
         res.status(400).json({ error: "Invalid article action." });
@@ -10402,12 +12272,13 @@ ${itemLines}`,
       }
     }
   };
-  app2.get("/api/share-product", asyncHandler(async (req, res) => {
+  app2.get("/api/share-product", asyncHandler2(async (req, res) => {
     await handleProductSharePage(req, res);
   }));
-  app2.get("/api/share-product/:id", asyncHandler(async (req, res) => {
+  app2.get("/api/share-product/:id", asyncHandler2(async (req, res) => {
     await handleProductSharePage(req, res);
   }));
+  registerPlatformUpgradeRoutes(app2);
   app2.use((err, req, res, next) => {
     if (res.headersSent) {
       next(err);
