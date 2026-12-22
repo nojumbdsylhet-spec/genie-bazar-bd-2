@@ -7,17 +7,14 @@
       "includeFiles": "dist/index.html"
     }
   },
-  "rewrites": [
-    {
-      "source": "/p/:id",
-      "destination": "/api/share-product/:id"
-    },
+  "redirects": [
     {
       "source": "/",
       "has": [
         {
           "type": "query",
-          "key": "product"
+          "key": "product",
+          "value": "(?<id>\\d+)"
         }
       ],
       "missing": [
@@ -26,7 +23,14 @@
           "key": "og_skip"
         }
       ],
-      "destination": "/api/share-product"
+      "destination": "/p/:id",
+      "permanent": false
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/p/:id",
+      "destination": "/api"
     },
     {
       "source": "/api/(.*)",
@@ -37,7 +41,7 @@
       "destination": "/api"
     },
     {
-      "source": "/((?!api/|uploads/).*)",
+      "source": "/((?!api/|uploads/|p/).*)",
       "destination": "/index.html"
     }
   ]

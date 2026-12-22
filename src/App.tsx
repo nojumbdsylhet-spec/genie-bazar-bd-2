@@ -122,6 +122,11 @@ export default function App() {
   });
   const [deepLinkProductId, setDeepLinkProductId] = useState<number | null>(() => {
     if (typeof window === 'undefined') return null;
+    const pathMatch = /^\/p\/(\d+)\/?$/i.exec(window.location.pathname || '');
+    if (pathMatch) {
+      const id = Number(pathMatch[1]);
+      if (Number.isInteger(id) && id > 0) return id;
+    }
     const raw = Number(new URLSearchParams(window.location.search).get('product'));
     return Number.isInteger(raw) && raw > 0 ? raw : null;
   });
@@ -474,7 +479,7 @@ export default function App() {
     };
   }, [customer, storefront?.products]);
 
-  // Open ?product=<id> deep links (e.g. from shared links or Product Launch Notification emails)
+  // Open /p/<id> or ?product=<id> deep links (e.g. from shared links or Product Launch Notification emails)
   useEffect(() => {
     if (!storefront || deepLinkProductId === null) return;
     const matched = storefront.products.find((p) => p.id === deepLinkProductId);
@@ -484,6 +489,17 @@ export default function App() {
     }
     setDeepLinkProductId(null);
   }, [storefront, deepLinkProductId]);
+
+  // Keep browser address bar on canonical /p/<id> so copying the URL always shares rich product previews
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (activeView === 'product' && selectedProductId) {
+      const targetPath = `/p/${selectedProductId}`;
+      if (window.location.pathname !== targetPath || window.location.search) {
+        window.history.replaceState(null, '', targetPath);
+      }
+    }
+  }, [activeView, selectedProductId]);
 
   // Open ?category=<id> deep links and initial #<sectionId> anchors from shared links
   useEffect(() => {
@@ -549,9 +565,9 @@ export default function App() {
           ) {
             const params = new URLSearchParams();
             params.set('view', view);
-            window.history.replaceState(null, '', `${window.location.pathname}?${params.toString()}`);
-          } else if (view === 'home' && window.location.search) {
-            window.history.replaceState(null, '', window.location.pathname);
+            window.history.replaceState(null, '', `/?${params.toString()}`);
+          } else if (view === 'home' && (window.location.search || window.location.pathname !== '/')) {
+            window.history.replaceState(null, '', '/');
           }
         }
       }
@@ -608,8 +624,8 @@ export default function App() {
   // - If on any other page: navigate to homepage
   // - If already on homepage: refresh the homepage
   const handleLogoClick = () => {
-    if (typeof window !== 'undefined' && window.location.search) {
-      window.history.replaceState(null, '', window.location.pathname);
+    if (typeof window !== 'undefined' && (window.location.search || window.location.pathname !== '/')) {
+      window.history.replaceState(null, '', '/');
     }
     setInitialGameId(null);
     if (activeView !== 'home') {

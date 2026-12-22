@@ -71,7 +71,9 @@ export function ProductDetailsView({
     };
 
     const origin = getShareOrigin();
-    const rawImg = Array.isArray(product.images) ? product.images[0] || '' : '';
+    const rawImg = Array.isArray(product.images)
+      ? product.images.find((u) => typeof u === 'string' && u.trim().length > 0) || ''
+      : '';
     const absImg = rawImg
       ? rawImg.startsWith('/') && !rawImg.startsWith('//')
         ? `${origin}${rawImg}`
@@ -84,22 +86,47 @@ export function ProductDetailsView({
       .replace(/\s+/g, ' ')
       .trim()
       .slice(0, 160);
-    const shareUrl = `${origin}/?product=${product.id}`;
+    const shareUrl = `${origin}/p/${product.id}`;
+
+    const setCanonical = (href: string) => {
+      let el = document.head.querySelector('link[rel="canonical"]');
+      if (!el) {
+        el = document.createElement('link');
+        el.setAttribute('rel', 'canonical');
+        document.head.appendChild(el);
+      }
+      el.setAttribute('href', href);
+    };
 
     document.title = title;
+    setCanonical(shareUrl);
+    setMeta('name', 'description', desc);
     setMeta('property', 'og:type', 'product');
     setMeta('property', 'og:title', title);
     setMeta('property', 'og:description', desc);
     setMeta('property', 'og:image', absImg);
+    setMeta('property', 'og:image:secure_url', absImg);
     setMeta('property', 'og:url', shareUrl);
+    setMeta('name', 'twitter:card', 'summary_large_image');
     setMeta('name', 'twitter:title', title);
     setMeta('name', 'twitter:description', desc);
     setMeta('name', 'twitter:image', absImg);
 
     return () => {
+      const homeUrl = `${origin}/`;
+      const defaultDesc = `${settings.site_name} — Curated modern e-commerce storefront with seamless checkout, live order tracking, and nationwide delivery.`;
       document.title = prevTitle;
+      setCanonical(homeUrl);
+      setMeta('name', 'description', defaultDesc);
       setMeta('property', 'og:type', 'website');
+      setMeta('property', 'og:title', prevTitle);
+      setMeta('property', 'og:description', defaultDesc);
+      setMeta('property', 'og:url', homeUrl);
       setMeta('property', 'og:image', `${origin}/brand/genie-bazar-logo.png`);
+      setMeta('property', 'og:image:secure_url', `${origin}/brand/genie-bazar-logo.png`);
+      setMeta('name', 'twitter:title', prevTitle);
+      setMeta('name', 'twitter:description', defaultDesc);
+      setMeta('name', 'twitter:image', `${origin}/brand/genie-bazar-logo.png`);
     };
   }, [product, settings.currency_symbol, settings.site_name]);
 

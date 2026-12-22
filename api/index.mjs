@@ -5186,7 +5186,7 @@ async function sendProductLaunchEmail(input) {
   );
   const currency = escapeHtml(input.currencySymbol || "\u09F3");
   const base = input.appUrl.replace(/\/+$/, "");
-  const viewProductUrl = `${base}/?product=${encodeURIComponent(String(input.product.id))}`;
+  const viewProductUrl = `${base}/p/${encodeURIComponent(String(input.product.id))}`;
   const unsubscribeUrl = `${base}/?view=unsubscribe&token=${encodeURIComponent(
     input.unsubscribeToken
   )}`;
@@ -9880,10 +9880,10 @@ function buildProductOgMeta(product, settings, origin) {
   const title = `${shortName} \u2014 ${formattedPrice} | ${siteName}`;
   const descSource = product.description?.trim() ? product.description : `${shortName} (${formattedPrice}) \u2014 Order now or shop online at ${siteName}. Nationwide delivery across Bangladesh.`;
   const description = collapseText(descSource, 160);
-  const primaryImage = Array.isArray(product.images) ? product.images[0] || "" : "";
+  const primaryImage = Array.isArray(product.images) ? product.images.find((u) => typeof u === "string" && u.trim().length > 0) || "" : "";
   const imageUrl = resolveSafeImageUrl(primaryImage, origin);
   const imageType = detectImageMimeType(imageUrl);
-  const canonicalUrl = `${origin}/?product=${product.id}`;
+  const canonicalUrl = `${origin}/p/${product.id}`;
   return {
     title,
     description,
@@ -9952,8 +9952,18 @@ function buildMetaBlock(og) {
 }
 function injectOgMetaIntoHtml(html, og) {
   const stripped = html.replace(/<title>[\s\S]*?<\/title>\s*/gi, "").replace(/<meta\s+name=["']description["'][^>]*>\s*/gi, "").replace(/<link\s+rel=["']canonical["'][^>]*>\s*/gi, "").replace(/<meta\s+property=["']og:[^"']+["'][^>]*>\s*/gi, "").replace(/<meta\s+property=["']product:[^"']+["'][^>]*>\s*/gi, "").replace(/<meta\s+name=["']twitter:[^"']+["'][^>]*>\s*/gi, "");
-  const metaBlock = `    ${buildMetaBlock(og)}
+  const metaBlock = `
+    ${buildMetaBlock(og)}
 `;
+  if (/<meta\s+charset=["'][^"']+["']\s*\/?>/i.test(stripped)) {
+    return stripped.replace(
+      /(<meta\s+charset=["'][^"']+["']\s*\/?>)/i,
+      `$1${metaBlock}`
+    );
+  }
+  if (/<head[^>]*>/i.test(stripped)) {
+    return stripped.replace(/(<head[^>]*>)/i, `$1${metaBlock}`);
+  }
   if (/<\/head>/i.test(stripped)) {
     return stripped.replace(/<\/head>/i, `${metaBlock}  </head>`);
   }
@@ -12230,7 +12240,8 @@ ${itemLines}`,
     })
   );
   const handleProductSharePage = async (req, res) => {
-    const rawId = Number(req.params.id ?? req.query.product);
+    const pathMatch = /^\/p\/(\d+)\/?$/i.exec(req.path || "");
+    const rawId = Number(req.params.id ?? pathMatch?.[1] ?? req.query.product);
     const baseHtml = readBuiltIndexHtml();
     const hostHeader = String(req.headers["x-forwarded-host"] || req.headers.host || "");
     const protoHeader = String(req.headers["x-forwarded-proto"] || req.protocol || "https").split(",")[0].trim();
@@ -12244,6 +12255,7 @@ ${itemLines}`,
       return;
     }
     try {
+      await syncBeforeRead();
       const [product, settings] = await Promise.all([
         getProductById3(rawId, true),
         getPublicSettings3()
@@ -12272,6 +12284,17 @@ ${itemLines}`,
       }
     }
   };
+  app2.get("/p/:id", asyncHandler2(async (req, res) => {
+    await handleProductSharePage(req, res);
+  }));
+  app2.get("/", (req, res, next) => {
+    const productQuery = Number(req.query.product);
+    if (Number.isInteger(productQuery) && productQuery > 0 && !req.query.og_skip) {
+      handleProductSharePage(req, res).catch(next);
+      return;
+    }
+    next();
+  });
   app2.get("/api/share-product", asyncHandler2(async (req, res) => {
     await handleProductSharePage(req, res);
   }));

@@ -53,25 +53,25 @@ export function buildShareUrl(target: ShareTarget = {}): string {
   const origin = getShareOrigin();
   const params = new URLSearchParams();
 
+  const hash = target.section ? `#${target.section.replace(/^#/, '')}` : '';
   if (target.productId && Number.isInteger(target.productId) && target.productId > 0) {
-    params.set('product', String(target.productId));
-  } else {
-    if (target.view && target.view !== 'home' && target.view !== 'product') {
-      params.set('view', target.view);
-    }
-    if (target.categoryId && Number.isInteger(target.categoryId) && target.categoryId > 0) {
-      params.set('category', String(target.categoryId));
-    }
-    if (target.gameId) {
-      params.set('game', target.gameId);
-    }
-    if (target.articleId) {
-      params.set('article', target.articleId);
-    }
+    return `${origin}/p/${target.productId}${hash}`;
+  }
+
+  if (target.view && target.view !== 'home' && target.view !== 'product') {
+    params.set('view', target.view);
+  }
+  if (target.categoryId && Number.isInteger(target.categoryId) && target.categoryId > 0) {
+    params.set('category', String(target.categoryId));
+  }
+  if (target.gameId) {
+    params.set('game', target.gameId);
+  }
+  if (target.articleId) {
+    params.set('article', target.articleId);
   }
 
   const query = params.toString();
-  const hash = target.section ? `#${target.section.replace(/^#/, '')}` : '';
   return `${origin}/${query ? `?${query}` : ''}${hash}`;
 }
 

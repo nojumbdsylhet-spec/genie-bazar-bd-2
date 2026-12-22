@@ -108,10 +108,12 @@ export function buildProductOgMeta(
     : `${shortName} (${formattedPrice}) — Order now or shop online at ${siteName}. Nationwide delivery across Bangladesh.`;
   const description = collapseText(descSource, 160);
 
-  const primaryImage = Array.isArray(product.images) ? product.images[0] || '' : '';
+  const primaryImage = Array.isArray(product.images)
+    ? product.images.find((u) => typeof u === 'string' && u.trim().length > 0) || ''
+    : '';
   const imageUrl = resolveSafeImageUrl(primaryImage, origin);
   const imageType = detectImageMimeType(imageUrl);
-  const canonicalUrl = `${origin}/?product=${product.id}`;
+  const canonicalUrl = `${origin}/p/${product.id}`;
 
   return {
     title,
@@ -199,7 +201,16 @@ export function injectOgMetaIntoHtml(html: string, og: OgMetaPayload): string {
     .replace(/<meta\s+property=["']product:[^"']+["'][^>]*>\s*/gi, '')
     .replace(/<meta\s+name=["']twitter:[^"']+["'][^>]*>\s*/gi, '');
 
-  const metaBlock = `    ${buildMetaBlock(og)}\n`;
+  const metaBlock = `\n    ${buildMetaBlock(og)}\n`;
+  if (/<meta\s+charset=["'][^"']+["']\s*\/?>/i.test(stripped)) {
+    return stripped.replace(
+      /(<meta\s+charset=["'][^"']+["']\s*\/?>)/i,
+      `$1${metaBlock}`
+    );
+  }
+  if (/<head[^>]*>/i.test(stripped)) {
+    return stripped.replace(/(<head[^>]*>)/i, `$1${metaBlock}`);
+  }
   if (/<\/head>/i.test(stripped)) {
     return stripped.replace(/<\/head>/i, `${metaBlock}  </head>`);
   }

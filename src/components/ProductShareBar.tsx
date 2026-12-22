@@ -13,7 +13,7 @@ interface ProductShareBarProps {
 }
 
 export function buildProductShareUrl(productId: number): string {
-  return `${getShareOrigin()}/?product=${productId}`;
+  return `${getShareOrigin()}/p/${productId}`;
 }
 
 function copyTextFallback(text: string): Promise<void> {

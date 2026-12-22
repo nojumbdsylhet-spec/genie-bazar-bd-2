@@ -2655,7 +2655,8 @@ export function createApp(): express.Express {
 
   // ================= DYNAMIC PRODUCT SHARE PREVIEW (OG / TWITTER IMAGE) =================
   const handleProductSharePage = async (req: Request, res: Response) => {
-    const rawId = Number(req.params.id ?? req.query.product);
+    const pathMatch = /^\/p\/(\d+)\/?$/i.exec(req.path || '');
+    const rawId = Number(req.params.id ?? pathMatch?.[1] ?? req.query.product);
     const baseHtml = readBuiltIndexHtml();
     const hostHeader = String(req.headers['x-forwarded-host'] || req.headers.host || '');
     const protoHeader = String(req.headers['x-forwarded-proto'] || req.protocol || 'https')
@@ -2673,6 +2674,7 @@ export function createApp(): express.Express {
     }
 
     try {
+      await dataStore.syncBeforeRead();
       const [product, settings] = await Promise.all([
         dataStore.getProductById(rawId, true),
         dataStore.getPublicSettings(),
@@ -2703,6 +2705,19 @@ export function createApp(): express.Express {
       }
     }
   };
+
+  app.get('/p/:id', asyncHandler(async (req, res) => {
+    await handleProductSharePage(req, res);
+  }));
+
+  app.get('/', (req, res, next) => {
+    const productQuery = Number(req.query.product);
+    if (Number.isInteger(productQuery) && productQuery > 0 && !req.query.og_skip) {
+      handleProductSharePage(req, res).catch(next);
+      return;
+    }
+    next();
+  });
 
   app.get('/api/share-product', asyncHandler(async (req, res) => {
     await handleProductSharePage(req, res);

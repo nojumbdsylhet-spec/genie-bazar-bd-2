@@ -278,7 +278,7 @@ export async function sendProductLaunchEmail(input: {
   );
   const currency = escapeHtml(input.currencySymbol || '৳');
   const base = input.appUrl.replace(/\/+$/, '');
-  const viewProductUrl = `${base}/?product=${encodeURIComponent(String(input.product.id))}`;
+  const viewProductUrl = `${base}/p/${encodeURIComponent(String(input.product.id))}`;
   const unsubscribeUrl = `${base}/?view=unsubscribe&token=${encodeURIComponent(
     input.unsubscribeToken
   )}`;
