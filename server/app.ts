@@ -2414,6 +2414,64 @@ export function createApp(): express.Express {
   );
 
   app.get(
+    '/api/features/news/tts',
+    asyncHandler(async (req, res) => {
+      const rawText = String(req.query.text || '')
+        .replace(/https?:\/\/\S+/gi, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      const rawLang = String(req.query.lang || 'bn').toLowerCase();
+      const lang = rawLang === 'en' ? 'en' : 'bn';
+
+      if (!rawText) {
+        res.status(400).json({ error: 'Text is required.' });
+        return;
+      }
+
+      const text = rawText.slice(0, 200);
+      const encoded = encodeURIComponent(text);
+      const upstreamUrls = [
+        `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=${lang}&q=${encoded}`,
+        `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${lang}&q=${encoded}`,
+      ];
+
+      for (const upstreamUrl of upstreamUrls) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 6000);
+        try {
+          const upstream = await fetch(upstreamUrl, {
+            signal: controller.signal,
+            headers: {
+              'User-Agent':
+                'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36',
+              Referer: 'https://translate.google.com/',
+              Accept: 'audio/mpeg,audio/*;q=0.9,*/*;q=0.8',
+            },
+          });
+          if (!upstream.ok) continue;
+          const ct = (upstream.headers.get('content-type') || '').toLowerCase();
+          if (!ct.includes('audio') && !ct.includes('mpeg') && !ct.includes('octet-stream')) {
+            continue;
+          }
+          const arrayBuf = await upstream.arrayBuffer();
+          if (arrayBuf.byteLength < 256) continue;
+
+          res.setHeader('Content-Type', 'audio/mpeg');
+          res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=604800');
+          res.status(200).send(Buffer.from(arrayBuf));
+          return;
+        } catch {
+          // try fallback endpoint
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+
+      res.status(502).json({ error: 'Voice audio service temporarily unavailable.' });
+    })
+  );
+
+  app.get(
     '/api/features/news/:id',
     asyncHandler(async (req, res) => {
       const articleId = String(req.params.id || '').trim();

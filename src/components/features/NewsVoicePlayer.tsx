@@ -1,4 +1,4 @@
-import { Pause, Play, Square, Volume2 } from 'lucide-react';
+import { Loader2, Pause, Play, Square, Volume2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 interface NewsVoicePlayerProps {
@@ -8,7 +8,7 @@ interface NewsVoicePlayerProps {
   compact?: boolean;
 }
 
-type VoiceState = 'idle' | 'playing' | 'paused';
+type VoiceState = 'idle' | 'loading' | 'playing' | 'paused';
 
 // Shared module-level coordinator so starting a new article immediately stops the previous one
 let activeStopCallback: (() => void) | null = null;
@@ -19,71 +19,22 @@ function scoreBengaliFemaleVoice(voice: SpeechSynthesisVoice): number {
   const name = (voice.name || '').toLowerCase();
   let score = 0;
 
-  // Prefer Bangladeshi Bengali, then Indian Bengali, then any Bengali voice
   if (lang.startsWith('bn-bd') || lang === 'bn_bd') score += 100;
   else if (lang.startsWith('bn-in') || lang === 'bn_in') score += 85;
   else if (lang.startsWith('bn')) score += 75;
   else if (/bangla|bengali/.test(name)) score += 65;
 
-  // Strongly prefer natural female voices
   if (
-    /female|woman|nabanita|tanisha|nushrat|sadia|tanushree|swara|priya|kalpana|neerja|heera|bashkar-?no|zira|samantha|aria|jenny|sonia|natasha|google বাংলা/.test(
+    /female|woman|nabanita|tanisha|nushrat|sadia|tanushree|swara|priya|kalpana|neerja|heera|zira|samantha|aria|jenny|sonia|natasha|google বাংলা/.test(
       name
     )
   ) {
     score += 40;
   }
-
-  // Penalize explicitly male voices
   if (/\bmale\b|pradeep|bashkar|david|mark|george|rishi|daniel|richard|alex/.test(name)) {
     score -= 60;
   }
-
-  // Mild preference for higher quality cloud/natural voices
-  if (/natural|neural|google|microsoft/.test(name)) score += 10;
-
   return score;
-}
-
-function scoreEnglishFemaleVoice(voice: SpeechSynthesisVoice): number {
-  const lang = (voice.lang || '').toLowerCase();
-  const name = (voice.name || '').toLowerCase();
-  let score = 0;
-  if (lang.startsWith('en-gb') || lang.startsWith('en-us') || lang.startsWith('en-in')) score += 50;
-  else if (lang.startsWith('en')) score += 40;
-  if (/female|samantha|aria|jenny|neerja|zira|sonia|karen|moira|google uk english female|google us english/.test(name)) {
-    score += 40;
-  }
-  if (/\bmale\b|david|mark|george|daniel|alex|fred|google uk english male/.test(name)) {
-    score -= 50;
-  }
-  return score;
-}
-
-function pickBestVoices(): {
-  bnVoice: SpeechSynthesisVoice | null;
-  enVoice: SpeechSynthesisVoice | null;
-} {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-    return { bnVoice: null, enVoice: null };
-  }
-  const voices = window.speechSynthesis.getVoices() || [];
-  if (voices.length === 0) return { bnVoice: null, enVoice: null };
-
-  const bnSorted = [...voices]
-    .map((v) => ({ v, s: scoreBengaliFemaleVoice(v) }))
-    .filter((item) => item.s > 30)
-    .sort((a, b) => b.s - a.s);
-
-  const enSorted = [...voices]
-    .map((v) => ({ v, s: scoreEnglishFemaleVoice(v) }))
-    .filter((item) => item.s > 30)
-    .sort((a, b) => b.s - a.s);
-
-  return {
-    bnVoice: bnSorted[0]?.v || null,
-    enVoice: enSorted[0]?.v || null,
-  };
 }
 
 function splitTextIntoSpeechChunks(headline: string, bodyText: string): string[] {
@@ -98,29 +49,42 @@ function splitTextIntoSpeechChunks(headline: string, bodyText: string): string[]
 
   if (!cleaned) return [];
 
-  // Split by Bengali Dari (।), periods, exclamation/question marks, or newlines
   const rawSentences = cleaned
     .split(/(?<=[।.?!])\s+|\n+/)
     .map((s) => s.trim())
     .filter(Boolean);
 
   const chunks: string[] = [];
-  const MAX_CHUNK = 180;
+  const MAX_CHUNK = 160;
 
   for (const sentence of rawSentences) {
     if (sentence.length <= MAX_CHUNK) {
       chunks.push(sentence);
       continue;
     }
-    // Break overly long sentences cleanly at commas or spaces (avoids Chrome 15s cutoff)
-    const words = sentence.split(/\s+/);
+    const clauses = sentence.split(/(?<=[,;:])\s+/);
     let current = '';
-    for (const word of words) {
-      if ((current + ' ' + word).trim().length > MAX_CHUNK && current) {
+    for (const clause of clauses) {
+      if ((current + ' ' + clause).trim().length <= MAX_CHUNK) {
+        current = current ? `${current} ${clause}` : clause;
+        continue;
+      }
+      if (current) {
         chunks.push(current.trim());
-        current = word;
-      } else {
-        current = current ? `${current} ${word}` : word;
+        current = '';
+      }
+      if (clause.length <= MAX_CHUNK) {
+        current = clause;
+        continue;
+      }
+      const words = clause.split(/\s+/);
+      for (const word of words) {
+        if ((current + ' ' + word).trim().length > MAX_CHUNK && current) {
+          chunks.push(current.trim());
+          current = word;
+        } else {
+          current = current ? `${current} ${word}` : word;
+        }
       }
     }
     if (current.trim()) chunks.push(current.trim());
@@ -135,6 +99,15 @@ function isPredominantlyEnglish(text: string): boolean {
   return enChars > 0 && enChars > bnChars * 2;
 }
 
+function buildTtsUrl(text: string): string {
+  const lang = isPredominantlyEnglish(text) ? 'en' : 'bn';
+  return `/api/features/news/tts?lang=${lang}&text=${encodeURIComponent(text)}`;
+}
+
+function hasSpeechSynthesisSupport(): boolean {
+  return typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined';
+}
+
 export function NewsVoicePlayer({
   articleId,
   headline,
@@ -143,9 +116,12 @@ export function NewsVoicePlayer({
 }: NewsVoicePlayerProps) {
   const [voiceState, setVoiceState] = useState<VoiceState>('idle');
   const [chunkIndex, setChunkIndex] = useState(0);
-  const [unsupportedMsg, setUnsupportedMsg] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
 
   const sessionTokenRef = useRef(0);
+  const modeRef = useRef<'audio' | 'speech'>('audio');
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const preloadRef = useRef<HTMLAudioElement | null>(null);
   const isPausedRef = useRef(false);
   const chunksRef = useRef<string[]>([]);
 
@@ -155,23 +131,56 @@ export function NewsVoicePlayer({
   );
   chunksRef.current = chunks;
 
-  const stopSpeaking = useCallback((clearGlobal = true) => {
-    sessionTokenRef.current += 1;
-    isPausedRef.current = false;
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+  const cleanupAudioElements = useCallback(() => {
+    if (audioRef.current) {
+      const a = audioRef.current;
+      audioRef.current = null;
+      a.onended = null;
+      a.onerror = null;
+      a.onplaying = null;
+      a.onwaiting = null;
       try {
-        window.speechSynthesis.cancel();
+        a.pause();
+        a.removeAttribute('src');
+        a.load();
       } catch {
-        // ignore speech cancel errors
+        // ignore audio cleanup errors
       }
     }
-    setVoiceState('idle');
-    setChunkIndex(0);
-    if (clearGlobal && activeArticleId === articleId) {
-      activeArticleId = null;
-      activeStopCallback = null;
+    if (preloadRef.current) {
+      const p = preloadRef.current;
+      preloadRef.current = null;
+      try {
+        p.pause();
+        p.removeAttribute('src');
+        p.load();
+      } catch {
+        // ignore
+      }
     }
-  }, [articleId]);
+  }, []);
+
+  const stopSpeaking = useCallback(
+    (clearGlobal = true) => {
+      sessionTokenRef.current += 1;
+      isPausedRef.current = false;
+      cleanupAudioElements();
+      if (hasSpeechSynthesisSupport()) {
+        try {
+          window.speechSynthesis.cancel();
+        } catch {
+          // ignore
+        }
+      }
+      setVoiceState('idle');
+      setChunkIndex(0);
+      if (clearGlobal && activeArticleId === articleId) {
+        activeArticleId = null;
+        activeStopCallback = null;
+      }
+    },
+    [articleId, cleanupAudioElements]
+  );
 
   // Stop speech cleanly if component unmounts
   useEffect(() => {
@@ -182,20 +191,57 @@ export function NewsVoicePlayer({
     };
   }, [articleId, stopSpeaking]);
 
-  // Pre-warm voices list on browsers that load voices asynchronously
-  useEffect(() => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    window.speechSynthesis.getVoices();
-    const onVoicesChanged = () => {
-      window.speechSynthesis.getVoices();
-    };
-    window.speechSynthesis.addEventListener?.('voiceschanged', onVoicesChanged);
-    return () => {
-      window.speechSynthesis.removeEventListener?.('voiceschanged', onVoicesChanged);
-    };
-  }, []);
+  const speakChunkViaWebSpeech = useCallback(
+    (idx: number, token: number) => {
+      if (token !== sessionTokenRef.current) return;
+      if (!hasSpeechSynthesisSupport()) {
+        stopSpeaking(true);
+        setErrorMsg('অডিও চালু করা যায়নি। ইন্টারনেট সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।');
+        return;
+      }
+      const list = chunksRef.current;
+      if (idx >= list.length) {
+        stopSpeaking(true);
+        return;
+      }
 
-  const speakChunk = useCallback(
+      modeRef.current = 'speech';
+      const text = list[idx];
+      const voices = window.speechSynthesis.getVoices() || [];
+      const bnBest = [...voices]
+        .map((v) => ({ v, s: scoreBengaliFemaleVoice(v) }))
+        .filter((x) => x.s > 30)
+        .sort((a, b) => b.s - a.s)[0]?.v;
+
+      const utter = new SpeechSynthesisUtterance(text);
+      if (bnBest && !isPredominantlyEnglish(text)) {
+        utter.voice = bnBest;
+        utter.lang = bnBest.lang || 'bn-BD';
+      } else {
+        utter.lang = isPredominantlyEnglish(text) ? 'en-US' : 'bn-BD';
+        utter.pitch = 1.06;
+      }
+      utter.rate = 0.96;
+
+      setChunkIndex(idx);
+      setVoiceState('playing');
+
+      utter.onend = () => {
+        if (token !== sessionTokenRef.current || isPausedRef.current) return;
+        speakChunkViaWebSpeech(idx + 1, token);
+      };
+      utter.onerror = (event) => {
+        if (token !== sessionTokenRef.current) return;
+        if (event.error === 'interrupted' || event.error === 'canceled') return;
+        speakChunkViaWebSpeech(idx + 1, token);
+      };
+
+      window.speechSynthesis.speak(utter);
+    },
+    [stopSpeaking]
+  );
+
+  const playChunkViaAudio = useCallback(
     (idx: number, token: number) => {
       if (token !== sessionTokenRef.current) return;
       const list = chunksRef.current;
@@ -204,49 +250,89 @@ export function NewsVoicePlayer({
         return;
       }
 
-      const text = list[idx];
-      const { bnVoice, enVoice } = pickBestVoices();
-      const useEnglish = isPredominantlyEnglish(text);
-
-      const utter = new SpeechSynthesisUtterance(text);
-      if (useEnglish && enVoice) {
-        utter.voice = enVoice;
-        utter.lang = enVoice.lang || 'en-US';
-      } else if (bnVoice) {
-        utter.voice = bnVoice;
-        utter.lang = bnVoice.lang || 'bn-BD';
-      } else {
-        utter.lang = useEnglish ? 'en-US' : 'bn-BD';
-        // Slight higher pitch for a friendlier female tone if browser has only a generic default voice
-        utter.pitch = 1.08;
-      }
-      utter.rate = 0.96;
-
+      modeRef.current = 'audio';
       setChunkIndex(idx);
 
-      utter.onend = () => {
+      // Reuse preloaded audio element if it matches this chunk for gapless transitions
+      const nextUrl = buildTtsUrl(list[idx]);
+      let audio: HTMLAudioElement;
+      if (preloadRef.current && preloadRef.current.dataset.chunkUrl === nextUrl) {
+        audio = preloadRef.current;
+        preloadRef.current = null;
+      } else {
+        if (preloadRef.current) {
+          preloadRef.current.removeAttribute('src');
+          preloadRef.current = null;
+        }
+        audio = new Audio(nextUrl);
+        audio.dataset.chunkUrl = nextUrl;
+      }
+
+      if (audioRef.current) {
+        const old = audioRef.current;
+        old.onended = null;
+        old.onerror = null;
+        old.onplaying = null;
+        try {
+          old.pause();
+        } catch {
+          // ignore
+        }
+      }
+
+      audio.preload = 'auto';
+      audioRef.current = audio;
+
+      // Preload following sentence in the background for smooth reading
+      if (idx + 1 < list.length) {
+        const upcomingUrl = buildTtsUrl(list[idx + 1]);
+        const pre = new Audio();
+        pre.preload = 'auto';
+        pre.src = upcomingUrl;
+        pre.dataset.chunkUrl = upcomingUrl;
+        preloadRef.current = pre;
+      }
+
+      audio.onplaying = () => {
         if (token !== sessionTokenRef.current || isPausedRef.current) return;
-        speakChunk(idx + 1, token);
+        setVoiceState('playing');
       };
 
-      utter.onerror = (event) => {
-        if (token !== sessionTokenRef.current) return;
-        if (event.error === 'interrupted' || event.error === 'canceled') return;
-        // Skip problematic chunk and keep reading remaining article
-        speakChunk(idx + 1, token);
+      audio.onended = () => {
+        if (token !== sessionTokenRef.current || isPausedRef.current) return;
+        playChunkViaAudio(idx + 1, token);
       };
 
-      window.speechSynthesis.speak(utter);
+      audio.onerror = () => {
+        if (token !== sessionTokenRef.current || isPausedRef.current) return;
+        if (hasSpeechSynthesisSupport()) {
+          speakChunkViaWebSpeech(idx, token);
+        } else {
+          stopSpeaking(true);
+          setErrorMsg('অডিও লোড করা যায়নি। ইন্টারনেট সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।');
+        }
+      };
+
+      const playPromise = audio.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch((err: unknown) => {
+          if (token !== sessionTokenRef.current || isPausedRef.current) return;
+          const name = (err as { name?: string } | null)?.name || '';
+          if (name === 'AbortError') return;
+          if (hasSpeechSynthesisSupport()) {
+            speakChunkViaWebSpeech(idx, token);
+          } else {
+            stopSpeaking(true);
+            setErrorMsg('অডিও প্লে করা যায়নি। আবার "পড়ে শোনাও" বাটনে চাপ দিন।');
+          }
+        });
+      }
     },
-    [stopSpeaking]
+    [speakChunkViaWebSpeech, stopSpeaking]
   );
 
   const handleStart = useCallback(() => {
-    setUnsupportedMsg('');
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-      setUnsupportedMsg('আপনার ব্রাউজারে ভয়েস রিডিং সাপোর্ট করছে না।');
-      return;
-    }
+    setErrorMsg('');
     if (chunksRef.current.length === 0) return;
 
     // Immediately stop any other article currently playing
@@ -254,50 +340,75 @@ export function NewsVoicePlayer({
       activeStopCallback();
     }
 
+    cleanupAudioElements();
+    if (hasSpeechSynthesisSupport()) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // ignore
+      }
+    }
+
     sessionTokenRef.current += 1;
     const token = sessionTokenRef.current;
     isPausedRef.current = false;
 
-    try {
-      window.speechSynthesis.cancel();
-    } catch {
-      // ignore
-    }
-
     activeArticleId = articleId;
     activeStopCallback = () => stopSpeaking(true);
 
-    setVoiceState('playing');
+    setVoiceState('loading');
     setChunkIndex(0);
-    speakChunk(0, token);
-  }, [articleId, speakChunk, stopSpeaking]);
+    playChunkViaAudio(0, token);
+  }, [articleId, cleanupAudioElements, playChunkViaAudio, stopSpeaking]);
 
   const handlePause = useCallback(() => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    try {
-      isPausedRef.current = true;
-      window.speechSynthesis.pause();
-      setVoiceState('paused');
-    } catch {
-      stopSpeaking(true);
+    isPausedRef.current = true;
+    if (modeRef.current === 'audio' && audioRef.current) {
+      try {
+        audioRef.current.pause();
+        setVoiceState('paused');
+        return;
+      } catch {
+        stopSpeaking(true);
+        return;
+      }
+    }
+    if (hasSpeechSynthesisSupport()) {
+      try {
+        window.speechSynthesis.pause();
+        setVoiceState('paused');
+      } catch {
+        stopSpeaking(true);
+      }
     }
   }, [stopSpeaking]);
 
   const handleResume = useCallback(() => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    try {
-      isPausedRef.current = false;
-      window.speechSynthesis.resume();
+    isPausedRef.current = false;
+    if (modeRef.current === 'audio' && audioRef.current) {
       setVoiceState('playing');
-      // Safety fallback for mobile browsers where resume() stays silent after cancel/pause
-      if (!window.speechSynthesis.speaking && chunksRef.current[chunkIndex]) {
-        const token = ++sessionTokenRef.current;
-        speakChunk(chunkIndex, token);
+      const p = audioRef.current.play();
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => {
+          const token = ++sessionTokenRef.current;
+          playChunkViaAudio(chunkIndex, token);
+        });
       }
-    } catch {
-      handleStart();
+      return;
     }
-  }, [chunkIndex, handleStart, speakChunk]);
+    if (hasSpeechSynthesisSupport()) {
+      try {
+        window.speechSynthesis.resume();
+        setVoiceState('playing');
+        if (!window.speechSynthesis.speaking && chunksRef.current[chunkIndex]) {
+          const token = ++sessionTokenRef.current;
+          speakChunkViaWebSpeech(chunkIndex, token);
+        }
+      } catch {
+        handleStart();
+      }
+    }
+  }, [chunkIndex, handleStart, playChunkViaAudio, speakChunkViaWebSpeech]);
 
   return (
     <div
@@ -321,37 +432,45 @@ export function NewsVoicePlayer({
       ) : (
         <div
           className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 ${
-            voiceState === 'playing'
-              ? 'bg-[#EAF7E8] border-[#008A2E]/45 text-[#003B24]'
-              : 'bg-[#FFD43B]/20 border-[#D9A700]/45 text-[#003B24]'
+            voiceState === 'paused'
+              ? 'bg-[#FFD43B]/20 border-[#D9A700]/45 text-[#003B24]'
+              : 'bg-[#EAF7E8] border-[#008A2E]/45 text-[#003B24]'
           }`}
         >
           <div className="flex items-center gap-2 min-w-0">
-            <span className="flex items-end gap-0.5 h-3.5 shrink-0" aria-hidden="true">
-              <span
-                className={`w-0.5 rounded-full bg-[#008A2E] ${
-                  voiceState === 'playing' ? 'h-3 animate-pulse' : 'h-1.5'
-                }`}
-              />
-              <span
-                className={`w-0.5 rounded-full bg-[#008A2E] ${
-                  voiceState === 'playing' ? 'h-3.5 animate-pulse' : 'h-2'
-                }`}
-              />
-              <span
-                className={`w-0.5 rounded-full bg-[#008A2E] ${
-                  voiceState === 'playing' ? 'h-2 animate-pulse' : 'h-1'
-                }`}
-              />
-            </span>
+            {voiceState === 'loading' ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#008A2E] shrink-0" aria-hidden="true" />
+            ) : (
+              <span className="flex items-end gap-0.5 h-3.5 shrink-0" aria-hidden="true">
+                <span
+                  className={`w-0.5 rounded-full bg-[#008A2E] ${
+                    voiceState === 'playing' ? 'h-3 animate-pulse' : 'h-1.5'
+                  }`}
+                />
+                <span
+                  className={`w-0.5 rounded-full bg-[#008A2E] ${
+                    voiceState === 'playing' ? 'h-3.5 animate-pulse' : 'h-2'
+                  }`}
+                />
+                <span
+                  className={`w-0.5 rounded-full bg-[#008A2E] ${
+                    voiceState === 'playing' ? 'h-2 animate-pulse' : 'h-1'
+                  }`}
+                />
+              </span>
+            )}
             <span className="text-[11px] font-bold truncate">
-              {voiceState === 'playing' ? 'পড়া হচ্ছে...' : 'বিরতিতে'}
+              {voiceState === 'loading'
+                ? 'লোড হচ্ছে...'
+                : voiceState === 'playing'
+                ? 'পড়া হচ্ছে...'
+                : 'বিরতিতে'}
               {chunks.length > 1 ? ` (${chunkIndex + 1}/${chunks.length})` : ''}
             </span>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            {voiceState === 'playing' ? (
+            {voiceState === 'playing' || voiceState === 'loading' ? (
               <button
                 type="button"
                 onClick={handlePause}
@@ -386,8 +505,8 @@ export function NewsVoicePlayer({
         </div>
       )}
 
-      {unsupportedMsg ? (
-        <p className="text-[11px] text-red-700">{unsupportedMsg}</p>
+      {errorMsg ? (
+        <p className="text-[11px] text-red-700">{errorMsg}</p>
       ) : null}
     </div>
   );
