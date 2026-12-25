@@ -4566,12 +4566,51 @@ function sanitizeNewsImageUrl(rawUrl, baseUrl) {
   if (BLOCKED_NEWS_IMAGE_PATTERNS.test(parsed.pathname + parsed.search)) {
     return null;
   }
+  if (parsed.hostname.toLowerCase().endsWith("dhakapost.com") && parsed.searchParams.has("cid")) {
+    parsed.searchParams.delete("cid");
+  }
   return parsed.toString();
 }
+var KNOWN_SOURCE_DISPLAY_NAMES = {
+  "prothomalo.com": "\u09AA\u09CD\u09B0\u09A5\u09AE \u0986\u09B2\u09CB",
+  "dhakapost.com": "\u09A2\u09BE\u0995\u09BE \u09AA\u09CB\u09B8\u09CD\u099F",
+  "dailyjanakantha.com": "\u099C\u09A8\u0995\u09A3\u09CD\u09A0",
+  "jagonews24.com": "\u099C\u09BE\u0997\u09CB \u09A8\u09BF\u0989\u099C \u09E8\u09EA",
+  "somoynews.tv": "\u09B8\u09AE\u09DF \u09A8\u09BF\u0989\u099C",
+  "somoynews.com.bd": "\u09B8\u09AE\u09DF \u09A8\u09BF\u0989\u099C",
+  "barta24.com": "\u09AC\u09BE\u09B0\u09CD\u09A4\u09BE\u09E8\u09EA",
+  "risingbd.com": "\u09B0\u09BE\u0987\u099C\u09BF\u0982\u09AC\u09BF\u09A1\u09BF",
+  "banglatribune.com": "\u09AC\u09BE\u0982\u09B2\u09BE \u099F\u09CD\u09B0\u09BF\u09AC\u09BF\u0989\u09A8",
+  "bd-pratidin.com": "\u09AC\u09BE\u0982\u09B2\u09BE\u09A6\u09C7\u09B6 \u09AA\u09CD\u09B0\u09A4\u09BF\u09A6\u09BF\u09A8",
+  "jugantor.com": "\u09AF\u09C1\u0997\u09BE\u09A8\u09CD\u09A4\u09B0",
+  "kalerkantho.com": "\u0995\u09BE\u09B2\u09C7\u09B0 \u0995\u09A3\u09CD\u09A0",
+  "samakal.com": "\u09B8\u09AE\u0995\u09BE\u09B2",
+  "ittefaq.com.bd": "\u0987\u09A4\u09CD\u09A4\u09C7\u09AB\u09BE\u0995",
+  "thedailystar.net": "The Daily Star",
+  "bdnews24.com": "\u09AC\u09BF\u09A1\u09BF\u09A8\u09BF\u0989\u099C \u099F\u09CB\u09AF\u09BC\u09C7\u09A8\u09CD\u099F\u09BF\u09AB\u09CB\u09B0",
+  "news24bd.tv": "\u09A8\u09BF\u0989\u099C\u09E8\u09EA"
+};
+function cleanSourceCreditLabel(rawCredit, fallbackSourceName, fallbackSourceUrl) {
+  const candidates = [rawCredit, fallbackSourceName, fallbackSourceUrl];
+  for (const cand of candidates) {
+    const trimmed = String(cand || "").replace(/\([^)]*\)/g, "").trim();
+    if (!trimmed) continue;
+    if (/^https?:\/\//i.test(trimmed)) {
+      const host = normalizeRootHost(trimmed);
+      if (host && KNOWN_SOURCE_DISPLAY_NAMES[host]) return KNOWN_SOURCE_DISPLAY_NAMES[host];
+      if (host) return host;
+      continue;
+    }
+    const lowerHost = trimmed.toLowerCase();
+    if (KNOWN_SOURCE_DISPLAY_NAMES[lowerHost]) {
+      return KNOWN_SOURCE_DISPLAY_NAMES[lowerHost];
+    }
+    return trimmed.slice(0, 60);
+  }
+  return "Verified News Source";
+}
 function extractSourceCredit(sourceName, sourceUrl) {
-  const cleanName = String(sourceName || "").replace(/\([^)]*\)/g, "").trim();
-  if (cleanName) return cleanName.slice(0, 60);
-  return normalizeRootHost(sourceUrl) || "Verified News Source";
+  return cleanSourceCreditLabel("", sourceName, sourceUrl);
 }
 function extractBestRssImage(itemXml, baseUrl) {
   const mediaTags = itemXml.match(/<media:content\b[^>]*>/gi) || [];
@@ -4970,7 +5009,7 @@ function toPublicNewsArticle(a) {
     body: a.body || a.summary || "",
     image_url: sanitizeNewsImageUrl(a.image_url, a.link) || null,
     image_alt: a.image_alt || a.title,
-    source_credit: a.source_credit || extractSourceCredit(a.source_name, a.source_url),
+    source_credit: cleanSourceCreditLabel(a.source_credit, a.source_name, a.source_url),
     published_at: a.published_at,
     expires_at: a.expires_at
   };
@@ -4994,7 +5033,7 @@ async function getPublicDailyNews() {
   const retryCutoffMs = now - 6 * 60 * 60 * 1e3;
   const backfillTargets = (state.articles || []).filter(
     (a) => a.status === "published" && Date.parse(a.expires_at) > now && !a.image_url && a.link && (!a.image_checked_at || Date.parse(a.image_checked_at) < retryCutoffMs)
-  ).slice(0, 6);
+  ).slice(0, 12);
   if (backfillTargets.length > 0) {
     const checkedIso = (/* @__PURE__ */ new Date()).toISOString();
     let updatedAny = false;

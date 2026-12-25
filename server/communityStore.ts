@@ -1094,13 +1094,57 @@ export function sanitizeNewsImageUrl(rawUrl: string | undefined | null, baseUrl?
   if (BLOCKED_NEWS_IMAGE_PATTERNS.test(parsed.pathname + parsed.search)) {
     return null;
   }
+
+  // Dhaka Post CDN returns 403 to crawlers/browsers when the cache-busting ?cid= param is attached
+  if (parsed.hostname.toLowerCase().endsWith('dhakapost.com') && parsed.searchParams.has('cid')) {
+    parsed.searchParams.delete('cid');
+  }
+
   return parsed.toString();
 }
 
+const KNOWN_SOURCE_DISPLAY_NAMES: Record<string, string> = {
+  'prothomalo.com': 'প্রথম আলো',
+  'dhakapost.com': 'ঢাকা পোস্ট',
+  'dailyjanakantha.com': 'জনকণ্ঠ',
+  'jagonews24.com': 'জাগো নিউজ ২৪',
+  'somoynews.tv': 'সময় নিউজ',
+  'somoynews.com.bd': 'সময় নিউজ',
+  'barta24.com': 'বার্তা২৪',
+  'risingbd.com': 'রাইজিংবিডি',
+  'banglatribune.com': 'বাংলা ট্রিবিউন',
+  'bd-pratidin.com': 'বাংলাদেশ প্রতিদিন',
+  'jugantor.com': 'যুগান্তর',
+  'kalerkantho.com': 'কালের কণ্ঠ',
+  'samakal.com': 'সমকাল',
+  'ittefaq.com.bd': 'ইত্তেফাক',
+  'thedailystar.net': 'The Daily Star',
+  'bdnews24.com': 'বিডিনিউজ টোয়েন্টিফোর',
+  'news24bd.tv': 'নিউজ২৪',
+};
+
+function cleanSourceCreditLabel(rawCredit: string | undefined | null, fallbackSourceName: string, fallbackSourceUrl: string): string {
+  const candidates = [rawCredit, fallbackSourceName, fallbackSourceUrl];
+  for (const cand of candidates) {
+    const trimmed = String(cand || '').replace(/\([^)]*\)/g, '').trim();
+    if (!trimmed) continue;
+    if (/^https?:\/\//i.test(trimmed)) {
+      const host = normalizeRootHost(trimmed);
+      if (host && KNOWN_SOURCE_DISPLAY_NAMES[host]) return KNOWN_SOURCE_DISPLAY_NAMES[host];
+      if (host) return host;
+      continue;
+    }
+    const lowerHost = trimmed.toLowerCase();
+    if (KNOWN_SOURCE_DISPLAY_NAMES[lowerHost]) {
+      return KNOWN_SOURCE_DISPLAY_NAMES[lowerHost];
+    }
+    return trimmed.slice(0, 60);
+  }
+  return 'Verified News Source';
+}
+
 function extractSourceCredit(sourceName: string, sourceUrl: string): string {
-  const cleanName = String(sourceName || '').replace(/\([^)]*\)/g, '').trim();
-  if (cleanName) return cleanName.slice(0, 60);
-  return normalizeRootHost(sourceUrl) || 'Verified News Source';
+  return cleanSourceCreditLabel('', sourceName, sourceUrl);
 }
 
 function extractBestRssImage(itemXml: string, baseUrl: string): string | null {
@@ -1602,7 +1646,7 @@ function toPublicNewsArticle(a: NewsArticle): PublicNewsArticle {
     body: a.body || a.summary || '',
     image_url: sanitizeNewsImageUrl(a.image_url, a.link) || null,
     image_alt: a.image_alt || a.title,
-    source_credit: a.source_credit || extractSourceCredit(a.source_name, a.source_url),
+    source_credit: cleanSourceCreditLabel(a.source_credit, a.source_name, a.source_url),
     published_at: a.published_at,
     expires_at: a.expires_at,
   };
@@ -1638,7 +1682,7 @@ export async function getPublicDailyNews(): Promise<PublicDailyNewsPayload> {
         a.link &&
         (!a.image_checked_at || Date.parse(a.image_checked_at) < retryCutoffMs)
     )
-    .slice(0, 6);
+    .slice(0, 12);
 
   if (backfillTargets.length > 0) {
     const checkedIso = new Date().toISOString();

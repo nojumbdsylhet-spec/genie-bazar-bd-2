@@ -389,11 +389,11 @@ export function DailyNewsView({ initialArticleId, onBackToStore }: DailyNewsView
               handleSupportedAppsShare(article);
             }}
             className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FFD43B]/90 text-[#003B24] text-[11px] font-bold hover:bg-[#FFD43B] transition-colors cursor-pointer touch-manipulation"
-            title="অন্যান্য সমর্থিত অ্যাপে শেয়ার করুন"
-            aria-label={`Share "${article.title}" with other supported apps`}
+            title="ডিভাইসের Share মেনু দিয়ে শেয়ার করুন"
+            aria-label={`Share "${article.title}"`}
           >
             <Share2 className="w-3 h-3 shrink-0" aria-hidden="true" />
-            <span>অন্যান্য অ্যাপ</span>
+            <span>Share · শেয়ার</span>
           </button>
 
           <button
