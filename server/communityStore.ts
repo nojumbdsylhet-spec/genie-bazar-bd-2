@@ -1044,27 +1044,201 @@ function extractXmlTagRaw(block: string, tagName: string): string {
   return content;
 }
 
+const BLOCKED_NEWS_IMAGE_PATTERNS =
+  /(?:\/|_|-)(?:logo|favicon|sprite|pixel|tracking|tracker|beacon|ad-banner|ads?|banner|badge|button|social|share-default|default-image|placeholder|no-?image|fallback|watermark|genie-bazar|vercel|google[-_]?news)(?:[./_?&#-]|$)/i;
+
+function extractXmlAttr(tag: string, attrName: string): string {
+  const re = new RegExp(`\\b${attrName}\\s*=\\s*["']([^"']+)["']`, 'i');
+  const m = tag.match(re);
+  return m ? decodeHtmlEntities(m[1]).trim() : '';
+}
+
+export function sanitizeNewsImageUrl(rawUrl: string | undefined | null, baseUrl?: string): string | null {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  let cleaned = decodeHtmlEntities(rawUrl).trim();
+  if (!cleaned) return null;
+  if (/^(data:|javascript:|vbscript:|blob:)/i.test(cleaned)) return null;
+
+  let resolved = cleaned;
+  if (cleaned.startsWith('//')) {
+    resolved = `https:${cleaned}`;
+  } else if (!/^https?:\/\//i.test(cleaned)) {
+    if (!baseUrl) return null;
+    try {
+      resolved = new URL(cleaned, baseUrl).toString();
+    } catch {
+      return null;
+    }
+  }
+
+  // Upgrade plain http news CDN links to https only when valid public host
+  if (resolved.startsWith('http://')) {
+    resolved = `https://${resolved.slice('http://'.length)}`;
+  }
+
+  const check = validatePublicNewsUrl(resolved);
+  if (!check.ok) return null;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(check.url);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'https:') return null;
+
+  const pathLower = parsed.pathname.toLowerCase();
+  if (/\.(svg|ico|gif|bmp|avif\.txt|js|css|html?|php)$/i.test(pathLower)) {
+    return null;
+  }
+  if (BLOCKED_NEWS_IMAGE_PATTERNS.test(parsed.pathname + parsed.search)) {
+    return null;
+  }
+  return parsed.toString();
+}
+
+function extractSourceCredit(sourceName: string, sourceUrl: string): string {
+  const cleanName = String(sourceName || '').replace(/\([^)]*\)/g, '').trim();
+  if (cleanName) return cleanName.slice(0, 60);
+  return normalizeRootHost(sourceUrl) || 'Verified News Source';
+}
+
+function extractBestRssImage(itemXml: string, baseUrl: string): string | null {
+  // 1. Prefer <media:content> with the largest width (avoid video/audio streams)
+  const mediaTags = itemXml.match(/<media:content\b[^>]*>/gi) || [];
+  let bestMediaUrl: string | null = null;
+  let bestMediaScore = -1;
+  for (const tag of mediaTags) {
+    const medium = extractXmlAttr(tag, 'medium').toLowerCase();
+    const type = extractXmlAttr(tag, 'type').toLowerCase();
+    if (medium === 'video' || medium === 'audio' || type.startsWith('video/') || type.startsWith('audio/')) {
+      continue;
+    }
+    const rawUrl = extractXmlAttr(tag, 'url');
+    const safeUrl = sanitizeNewsImageUrl(rawUrl, baseUrl);
+    if (!safeUrl) continue;
+    const width = Number(extractXmlAttr(tag, 'width')) || 0;
+    const height = Number(extractXmlAttr(tag, 'height')) || 0;
+    if (width > 0 && width < 200) continue;
+    const score = width > 0 ? width * (height > 0 ? Math.min(height, 2000) : 1) : 600;
+    if (score > bestMediaScore) {
+      bestMediaScore = score;
+      bestMediaUrl = safeUrl;
+    }
+  }
+  if (bestMediaUrl) return bestMediaUrl;
+
+  // 2. Check <enclosure type="image/...">
+  const enclosures = itemXml.match(/<enclosure\b[^>]*>/gi) || [];
+  for (const tag of enclosures) {
+    const type = extractXmlAttr(tag, 'type').toLowerCase();
+    const rawUrl = extractXmlAttr(tag, 'url');
+    if (type && !type.startsWith('image/')) continue;
+    if (!type && !/\.(jpe?g|png|webp)(\?|$)/i.test(rawUrl)) continue;
+    const safeUrl = sanitizeNewsImageUrl(rawUrl, baseUrl);
+    if (safeUrl) return safeUrl;
+  }
+
+  // 3. Check <media:thumbnail> (skip tiny thumbnails)
+  const thumbs = itemXml.match(/<media:thumbnail\b[^>]*>/gi) || [];
+  for (const tag of thumbs) {
+    const width = Number(extractXmlAttr(tag, 'width')) || 0;
+    if (width > 0 && width < 200) continue;
+    const rawUrl = extractXmlAttr(tag, 'url');
+    const safeUrl = sanitizeNewsImageUrl(rawUrl, baseUrl);
+    if (safeUrl) return safeUrl;
+  }
+
+  // 4. Fallback: editorial <img> inside description/content (strictly skip ads/banners/badges)
+  const rawHtml = `${extractXmlTagRaw(itemXml, 'content:encoded')} ${extractXmlTagRaw(itemXml, 'description')}`;
+  const imgTags = rawHtml.match(/<img\b[^>]*>/gi) || [];
+  for (const img of imgTags) {
+    const alt = extractXmlAttr(img, 'alt');
+    if (/advert|sponsor|promo|badge|logo|icon|google\s*news/i.test(alt)) continue;
+    const height = Number(extractXmlAttr(img, 'height')) || 0;
+    const width = Number(extractXmlAttr(img, 'width')) || 0;
+    if ((height > 0 && height < 120) || (width > 0 && width < 180)) continue;
+    const src = extractXmlAttr(img, 'src') || extractXmlAttr(img, 'data-src');
+    const safeUrl = sanitizeNewsImageUrl(src, baseUrl);
+    if (safeUrl) return safeUrl;
+  }
+
+  return null;
+}
+
+export async function fetchArticleOgImage(articleUrl: string): Promise<string | null> {
+  const check = validatePublicNewsUrl(articleUrl);
+  if (!check.ok) return null;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3500);
+  try {
+    const res = await fetch(check.url, {
+      signal: controller.signal,
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        Accept: 'text/html,application/xhtml+xml',
+      },
+    });
+    if (!res.ok) return null;
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    if (!ct.includes('html') && !ct.includes('xml')) return null;
+
+    const fullText = await res.text();
+    const head = fullText.slice(0, 160_000);
+    const baseUrl = res.url || check.url;
+
+    const extractMeta = (attr: 'property' | 'name', key: string): string => {
+      const reA = new RegExp(
+        `<meta[^>]+${attr}=["']${key}["'][^>]+content=["']([^"']+)["'][^>]*>`,
+        'i'
+      );
+      const reB = new RegExp(
+        `<meta[^>]+content=["']([^"']+)["'][^>]+${attr}=["']${key}["'][^>]*>`,
+        'i'
+      );
+      return (head.match(reA)?.[1] || head.match(reB)?.[1] || '').trim();
+    };
+
+    const candidates = [
+      extractMeta('property', 'og:image:secure_url'),
+      extractMeta('property', 'og:image'),
+      extractMeta('name', 'twitter:image'),
+      extractMeta('name', 'twitter:image:src'),
+      extractMeta('property', 'twitter:image'),
+      head.match(/<link[^>]+rel=["']image_src["'][^>]+href=["']([^"']+)["']/i)?.[1] || '',
+    ];
+
+    for (const raw of candidates) {
+      const safe = sanitizeNewsImageUrl(raw, baseUrl);
+      if (safe) return safe;
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+interface ParsedFeedItem {
+  title: string;
+  link: string;
+  summary: string;
+  body: string;
+  imageUrl: string | null;
+  publishedAt: string;
+  validDate: boolean;
+}
+
 function parseRssOrAtom(
   xmlText: string,
   feedUrl: string,
   sourceName: string,
   sourceHost: string
-): Array<{
-  title: string;
-  link: string;
-  summary: string;
-  body: string;
-  publishedAt: string;
-  validDate: boolean;
-}> {
-  const out: Array<{
-    title: string;
-    link: string;
-    summary: string;
-    body: string;
-    publishedAt: string;
-    validDate: boolean;
-  }> = [];
+): ParsedFeedItem[] {
+  const out: ParsedFeedItem[] = [];
 
   const rssItems = xmlText.match(/<item\b[\s\S]*?<\/item>/gi) || [];
   for (const item of rssItems.slice(0, 15)) {
@@ -1086,6 +1260,7 @@ function parseRssOrAtom(
 
     const body = cleanArticleText(rawFull, sourceName, sourceHost, true).slice(0, 3000);
     const summary = cleanArticleText(rawDesc || rawEncoded, sourceName, sourceHost, false).slice(0, 260);
+    const imageUrl = extractBestRssImage(item, link || feedUrl);
     const parsedMs = rawDate ? Date.parse(rawDate) : NaN;
     const validDate = !Number.isNaN(parsedMs);
     out.push({
@@ -1093,6 +1268,7 @@ function parseRssOrAtom(
       link: link || feedUrl,
       summary,
       body: body || summary,
+      imageUrl,
       publishedAt: validDate ? new Date(parsedMs).toISOString() : new Date().toISOString(),
       validDate,
     });
@@ -1114,6 +1290,7 @@ function parseRssOrAtom(
 
       const body = cleanArticleText(rawFull, sourceName, sourceHost, true).slice(0, 3000);
       const summary = cleanArticleText(rawSummary || rawContent, sourceName, sourceHost, false).slice(0, 260);
+      const imageUrl = extractBestRssImage(entry, link || feedUrl);
       const parsedMs = rawDate ? Date.parse(rawDate) : NaN;
       const validDate = !Number.isNaN(parsedMs);
       out.push({
@@ -1121,6 +1298,7 @@ function parseRssOrAtom(
         link,
         summary,
         body: body || summary,
+        imageUrl,
         publishedAt: validDate ? new Date(parsedMs).toISOString() : new Date().toISOString(),
         validDate,
       });
@@ -1154,14 +1332,7 @@ async function fetchTextSafe(targetUrl: string): Promise<{ ok: boolean; status: 
 async function fetchFeedFromSource(source: NewsSource): Promise<{
   ok: boolean;
   message: string;
-  items: Array<{
-    title: string;
-    link: string;
-    summary: string;
-    body: string;
-    publishedAt: string;
-    validDate: boolean;
-  }>;
+  items: ParsedFeedItem[];
 }> {
   const host = normalizeRootHost(source.url);
   const first = await fetchTextSafe(source.url);
@@ -1304,14 +1475,7 @@ export async function collectApprovedNews(force = false): Promise<{
             res: {
               ok: false,
               message: srcCheck.error,
-              items: [] as Array<{
-                title: string;
-                link: string;
-                summary: string;
-                body: string;
-                publishedAt: string;
-                validDate: boolean;
-              }>,
+              items: [] as ParsedFeedItem[],
             },
           };
         }
@@ -1374,6 +1538,10 @@ export async function collectApprovedNews(force = false): Promise<{
           link: linkCheck.url,
           summary: item.summary,
           body: item.body || item.summary,
+          image_url: item.imageUrl || null,
+          image_alt: item.title.slice(0, 140),
+          image_checked_at: item.imageUrl ? nowIso : null,
+          source_credit: extractSourceCredit(src.name, src.url),
           published_at: item.publishedAt,
           collected_at: nowIso,
           verified: reliable,
@@ -1395,6 +1563,19 @@ export async function collectApprovedNews(force = false): Promise<{
     }
   }
 
+  // Enrich up to 12 newly collected articles missing an RSS image via their original page og:image
+  const needingImages = newArticles.filter((a) => !a.image_url && a.link).slice(0, 12);
+  if (needingImages.length > 0) {
+    const checkedIso = new Date().toISOString();
+    await Promise.all(
+      needingImages.map(async (article) => {
+        const ogImg = await fetchArticleOgImage(article.link);
+        article.image_url = ogImg;
+        article.image_checked_at = checkedIso;
+      })
+    );
+  }
+
   state = {
     ...state,
     sources: updatedSources,
@@ -1410,6 +1591,20 @@ export async function collectApprovedNews(force = false): Promise<{
     collected: newlyCollected,
     published: newlyPublished,
     pending: newlyPending,
+  };
+}
+
+function toPublicNewsArticle(a: NewsArticle): PublicNewsArticle {
+  return {
+    id: a.id,
+    title: a.title,
+    summary: a.summary || '',
+    body: a.body || a.summary || '',
+    image_url: sanitizeNewsImageUrl(a.image_url, a.link) || null,
+    image_alt: a.image_alt || a.title,
+    source_credit: a.source_credit || extractSourceCredit(a.source_name, a.source_url),
+    published_at: a.published_at,
+    expires_at: a.expires_at,
   };
 }
 
@@ -1432,18 +1627,42 @@ export async function getPublicDailyNews(): Promise<PublicDailyNewsPayload> {
   const now = Date.now();
   const expiryHours = Math.min(24, Math.max(1, Number(state.config?.expiry_hours) || DEFAULT_NEWS_EXPIRY_HOURS));
 
-  // Public payload strictly strips all source names, source URLs, and external links
+  // Opportunistically backfill missing source images for existing live articles (bounded per request)
+  const retryCutoffMs = now - 6 * 60 * 60 * 1000;
+  const backfillTargets = (state.articles || [])
+    .filter(
+      (a) =>
+        a.status === 'published' &&
+        Date.parse(a.expires_at) > now &&
+        !a.image_url &&
+        a.link &&
+        (!a.image_checked_at || Date.parse(a.image_checked_at) < retryCutoffMs)
+    )
+    .slice(0, 6);
+
+  if (backfillTargets.length > 0) {
+    const checkedIso = new Date().toISOString();
+    let updatedAny = false;
+    await Promise.all(
+      backfillTargets.map(async (article) => {
+        const img = await fetchArticleOgImage(article.link);
+        article.image_checked_at = checkedIso;
+        if (img) {
+          article.image_url = img;
+          article.image_alt = article.title.slice(0, 140);
+        }
+        updatedAny = true;
+      })
+    );
+    if (updatedAny) {
+      await writeExtJson(EXT_KEYS.news, state);
+    }
+  }
+
   const latest: PublicNewsArticle[] = (state.articles || [])
     .filter((a) => a.status === 'published' && Date.parse(a.expires_at) > now)
     .sort((a, b) => Date.parse(b.published_at) - Date.parse(a.published_at))
-    .map((a) => ({
-      id: a.id,
-      title: a.title,
-      summary: a.summary || '',
-      body: a.body || a.summary || '',
-      published_at: a.published_at,
-      expires_at: a.expires_at,
-    }));
+    .map(toPublicNewsArticle);
 
   return {
     enabled: flags.daily_news_enabled,
@@ -1451,6 +1670,103 @@ export async function getPublicDailyNews(): Promise<PublicDailyNewsPayload> {
     expiryHours,
     lastUpdatedAt: state.lastCollectedAt || null,
   };
+}
+
+export async function getPublishedNewsArticleById(
+  articleId: string
+): Promise<PublicNewsArticle | null> {
+  const cleanId = String(articleId || '').trim();
+  if (!cleanId || cleanId.length > 100) return null;
+
+  let state = await readExtJson<NewsStoreState>(EXT_KEYS.news, DEFAULT_NEWS_STATE);
+  state = await ensureNewsSeeded(state);
+  const now = Date.now();
+  const target = (state.articles || []).find(
+    (a) => a.id === cleanId && a.status === 'published' && Date.parse(a.expires_at) > now
+  );
+  if (!target) return null;
+
+  // On-demand og:image lookup when an existing article is shared before backfill finished
+  if (!target.image_url && target.link) {
+    const retryCutoffMs = now - 30 * 60 * 1000;
+    if (!target.image_checked_at || Date.parse(target.image_checked_at) < retryCutoffMs) {
+      const img = await fetchArticleOgImage(target.link);
+      target.image_checked_at = new Date().toISOString();
+      if (img) {
+        target.image_url = img;
+        target.image_alt = target.title.slice(0, 140);
+      }
+      await writeExtJson(EXT_KEYS.news, state);
+    }
+  }
+
+  return toPublicNewsArticle(target);
+}
+
+export async function createManualNewsArticle(input: {
+  title: string;
+  summary: string;
+  body?: string;
+  image_url?: string | null;
+  source_credit?: string | null;
+  source_url?: string | null;
+}): Promise<NewsArticle> {
+  const title = String(input.title || '').replace(/\s+/g, ' ').trim().slice(0, 220);
+  const summary = String(input.summary || '').replace(/\s+/g, ' ').trim().slice(0, 400);
+  const body = String(input.body || summary).trim().slice(0, 5000);
+  if (title.length < 5) throw new Error('Headline must be at least 5 characters.');
+  if (!summary && !body) throw new Error('Please provide a short summary or article body.');
+
+  let safeImageUrl: string | null = null;
+  if (input.image_url && input.image_url.trim()) {
+    safeImageUrl = sanitizeNewsImageUrl(input.image_url.trim());
+    if (!safeImageUrl) {
+      throw new Error('Please provide a valid public HTTPS news image URL (not a logo or banner).');
+    }
+  }
+
+  let safeSourceUrl = 'https://genie-bazar-bd.vercel.app';
+  if (input.source_url && input.source_url.trim()) {
+    const check = validatePublicNewsUrl(input.source_url.trim());
+    if (!check.ok) throw new Error(check.error);
+    safeSourceUrl = check.url;
+  }
+
+  let state = await readExtJson<NewsStoreState>(EXT_KEYS.news, DEFAULT_NEWS_STATE);
+  state = await ensureNewsSeeded(state);
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const expiryHours = Math.min(24, Math.max(1, Number(state.config?.expiry_hours) || DEFAULT_NEWS_EXPIRY_HOURS));
+  const id = `news-${crypto.randomUUID().slice(0, 10)}`;
+
+  const article: NewsArticle = {
+    id,
+    source_id: 'manual-editorial',
+    source_name: (input.source_credit || 'GENIE News Desk').trim().slice(0, 80),
+    source_url: safeSourceUrl,
+    title,
+    link: safeSourceUrl,
+    summary: summary || body.slice(0, 260),
+    body: body || summary,
+    image_url: safeImageUrl,
+    image_alt: title.slice(0, 140),
+    image_checked_at: nowIso,
+    source_credit: (input.source_credit || 'GENIE News Desk').trim().slice(0, 60),
+    published_at: nowIso,
+    collected_at: nowIso,
+    verified: true,
+    verification_note: 'Manually published by Admin',
+    status: 'published',
+    archived_at: null,
+    expires_at: new Date(nowMs + expiryHours * 60 * 60 * 1000).toISOString(),
+  };
+
+  const nextState: NewsStoreState = {
+    ...state,
+    articles: [article, ...(state.articles || [])].slice(0, 150),
+  };
+  await writeExtJson(EXT_KEYS.news, nextState);
+  return article;
 }
 
 export async function addNewsSource(

@@ -35,6 +35,7 @@ import { registerPlatformUpgradeRoutes } from './platformUpgradeRoutes.ts';
 import * as upgradeStore from './platformUpgradeStore.ts';
 import * as searchAnalyticsStore from './searchAnalyticsStore.ts';
 import {
+  buildNewsOgMeta,
   buildProductOgMeta,
   injectOgMetaIntoHtml,
   readBuiltIndexHtml,
@@ -2413,6 +2414,19 @@ export function createApp(): express.Express {
   );
 
   app.get(
+    '/api/features/news/:id',
+    asyncHandler(async (req, res) => {
+      const articleId = String(req.params.id || '').trim();
+      const article = await communityStore.getPublishedNewsArticleById(articleId);
+      if (!article) {
+        res.status(404).json({ error: 'News article not found or expired.' });
+        return;
+      }
+      res.json({ article });
+    })
+  );
+
+  app.get(
     '/api/features/weather',
     asyncHandler(async (req, res) => {
       const flags = await communityStore.getFeatureFlags();
@@ -2638,6 +2652,30 @@ export function createApp(): express.Express {
     })
   );
 
+  app.post(
+    '/api/admin/features/news/articles',
+    dataStore.requireAdmin,
+    asyncHandler(async (req, res) => {
+      const b = req.body || {};
+      try {
+        const article = await communityStore.createManualNewsArticle({
+          title: String(b.title || ''),
+          summary: String(b.summary || ''),
+          body: typeof b.body === 'string' ? b.body : undefined,
+          image_url: typeof b.image_url === 'string' ? b.image_url : null,
+          source_credit: typeof b.source_credit === 'string' ? b.source_credit : null,
+          source_url: typeof b.source_url === 'string' ? b.source_url : null,
+        });
+        const overview = await communityStore.getAdminCommunityOverview();
+        res.status(201).json({ article, overview });
+      } catch (err) {
+        res.status(400).json({
+          error: err instanceof Error ? err.message : 'Unable to publish news article.',
+        });
+      }
+    })
+  );
+
   app.patch(
     '/api/admin/features/news/articles/:id',
     dataStore.requireAdmin,
@@ -2706,14 +2744,77 @@ export function createApp(): express.Express {
     }
   };
 
+  // ================= DYNAMIC NEWS ARTICLE SHARE PREVIEW (OG / TWITTER IMAGE) =================
+  const handleNewsSharePage = async (req: Request, res: Response) => {
+    const pathMatch = /^\/news\/([a-zA-Z0-9_-]+)\/?$/i.exec(req.path || '');
+    const rawId = String(req.params.id ?? pathMatch?.[1] ?? req.query.article ?? '').trim();
+    const baseHtml = readBuiltIndexHtml();
+    const hostHeader = String(req.headers['x-forwarded-host'] || req.headers.host || '');
+    const protoHeader = String(req.headers['x-forwarded-proto'] || req.protocol || 'https')
+      .split(',')[0]
+      .trim();
+    const origin = resolvePublicOrigin(protoHeader, hostHeader);
+
+    if (!rawId || !/^[a-zA-Z0-9_-]{3,100}$/.test(rawId)) {
+      if (baseHtml) {
+        res.status(200).type('html').send(baseHtml);
+      } else {
+        res.redirect(302, `${origin}/?view=news`);
+      }
+      return;
+    }
+
+    try {
+      await dataStore.syncBeforeRead();
+      const [article, settings] = await Promise.all([
+        communityStore.getPublishedNewsArticleById(rawId),
+        dataStore.getPublicSettings(),
+      ]);
+
+      if (!article) {
+        if (baseHtml) {
+          res.status(200).type('html').send(baseHtml);
+        } else {
+          res.redirect(302, `${origin}/?view=news`);
+        }
+        return;
+      }
+
+      const og = buildNewsOgMeta(article, settings.site_name, origin);
+      res.setHeader('Cache-Control', 'public, max-age=120, s-maxage=300');
+      if (baseHtml) {
+        res.status(200).type('html').send(injectOgMetaIntoHtml(baseHtml, og));
+      } else {
+        const safeFallbackUrl = `${origin}/?view=news&article=${encodeURIComponent(article.id)}&og_skip=1`;
+        res.status(200).type('html').send(renderFallbackProductHtml(og, safeFallbackUrl));
+      }
+    } catch {
+      if (baseHtml) {
+        res.status(200).type('html').send(baseHtml);
+      } else {
+        res.redirect(302, `${origin}/?view=news&article=${encodeURIComponent(rawId)}&og_skip=1`);
+      }
+    }
+  };
+
   app.get('/p/:id', asyncHandler(async (req, res) => {
     await handleProductSharePage(req, res);
+  }));
+
+  app.get('/news/:id', asyncHandler(async (req, res) => {
+    await handleNewsSharePage(req, res);
   }));
 
   app.get('/', (req, res, next) => {
     const productQuery = Number(req.query.product);
     if (Number.isInteger(productQuery) && productQuery > 0 && !req.query.og_skip) {
       handleProductSharePage(req, res).catch(next);
+      return;
+    }
+    const viewQuery = String(req.query.view || '').trim().toLowerCase();
+    const articleQuery = String(req.query.article || '').trim();
+    if (viewQuery === 'news' && articleQuery && !req.query.og_skip) {
+      handleNewsSharePage(req, res).catch(next);
       return;
     }
     next();
@@ -2725,6 +2826,14 @@ export function createApp(): express.Express {
 
   app.get('/api/share-product/:id', asyncHandler(async (req, res) => {
     await handleProductSharePage(req, res);
+  }));
+
+  app.get('/api/share-news', asyncHandler(async (req, res) => {
+    await handleNewsSharePage(req, res);
+  }));
+
+  app.get('/api/share-news/:id', asyncHandler(async (req, res) => {
+    await handleNewsSharePage(req, res);
   }));
 
   registerPlatformUpgradeRoutes(app);

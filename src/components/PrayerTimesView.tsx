@@ -1,15 +1,42 @@
 import {
+  AlertCircle,
   ArrowLeft,
   Bell,
   BellRing,
+  CheckCircle2,
   Clock,
   LocateFixed,
   MapPin,
+  ShieldCheck,
+  Smartphone,
+  Square,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { playAzanSound, stopAzanSound } from '../lib/azanAudio.ts';
+import {
+  getAdhanState,
+  isNativeAndroidAdhan,
+  openAndroidBatterySettings,
+  openAndroidExactAlarmSettings,
+  openAndroidNotificationSettings,
+  readLastPlayedAdhanKey,
+  readPersistedAdhanEnabled,
+  readPersistedAdhanVolume,
+  requestNativeAdhanPermissions,
+  setNativeAdhanEnabled,
+  setNativeAdhanVolume,
+  startNativeTestAdhan,
+  stopNativeAdhan,
+  syncNativeAdhanSchedule,
+  writeLastPlayedAdhanKey,
+  type AdhanPermissions,
+} from '../lib/adhanBridge.ts';
+import {
+  playAzanSound,
+  setAzanAudioVolume,
+  stopAzanSound,
+} from '../lib/azanAudio.ts';
 import { buildShareUrl } from '../lib/share.ts';
 import {
   BANGLADESH_PRESETS,
@@ -71,21 +98,43 @@ function formatCountdown(seconds: number): string {
   return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
+const SCHOOL_STORAGE_KEY = 'geniebazar_prayer_school_v1';
+
+function readSavedSchool(): AsrSchool {
+  try {
+    return window.localStorage.getItem(SCHOOL_STORAGE_KEY) === 'shafi' ? 'shafi' : 'hanafi';
+  } catch {
+    return 'hanafi';
+  }
+}
+
 export function PrayerTimesView({
   enabled = true,
   onBackToStore,
 }: PrayerTimesViewProps) {
+  const isAndroidNative = useMemo(() => isNativeAndroidAdhan(), []);
   const [now, setNow] = useState<Date>(() => new Date());
   const [location, setLocation] = useState<SavedLocation>(() => readSavedLocation());
   const [locating, setLocating] = useState(false);
   const [locationNote, setLocationNote] = useState('');
   const [permissionDenied, setPermissionDenied] = useState(false);
-  const [school, setSchool] = useState<AsrSchool>('hanafi');
+  const [school, setSchool] = useState<AsrSchool>(() => readSavedSchool());
 
-  // Azan Sound is OFF by default per requirement
-  const [soundEnabled, setSoundEnabled] = useState(false);
-  const [muted, setMuted] = useState(false);
+  // Automatic Adhan is ON by default for new installs / first visits
+  const [autoAdhanEnabled, setAutoAdhanEnabled] = useState<boolean>(() =>
+    readPersistedAdhanEnabled()
+  );
+  const [volume, setVolume] = useState<number>(() => readPersistedAdhanVolume());
   const [azanPlaying, setAzanPlaying] = useState(false);
+  const [playingLabel, setPlayingLabel] = useState('');
+  const [audioNote, setAudioNote] = useState('');
+  const [nativeNextSummary, setNativeNextSummary] = useState('');
+  const [androidPermissions, setAndroidPermissions] = useState<AdhanPermissions>({
+    notifications: false,
+    exactAlarms: true,
+    batteryOptimizationIgnored: true,
+    sdkInt: 0,
+  });
 
   const [browserNotifPermission, setBrowserNotifPermission] = useState<
     NotificationPermission | 'unsupported'
@@ -102,10 +151,10 @@ export function PrayerTimesView({
     time: string;
   } | null>(null);
 
-  const lastTriggeredKeyRef = useRef<string>('');
+  const lastTriggeredKeyRef = useRef<string>(readLastPlayedAdhanKey());
   const gpsAttemptedRef = useRef(false);
 
-  // Save location locally
+  // Save location and calculation school locally
   useEffect(() => {
     try {
       window.localStorage.setItem(LOCATION_STORAGE_KEY, JSON.stringify(location));
@@ -114,19 +163,81 @@ export function PrayerTimesView({
     }
   }, [location]);
 
-  // Stop any playing Azan on unmount or when Sound OFF / Muted
   useEffect(() => {
-    if (!soundEnabled || muted) {
-      stopAzanSound();
-      setAzanPlaying(false);
+    try {
+      window.localStorage.setItem(SCHOOL_STORAGE_KEY, school);
+    } catch {
+      // ignore storage errors
     }
-  }, [soundEnabled, muted]);
+  }, [school]);
 
+  // Load initial native Android Adhan state & poll playback status while open
+  useEffect(() => {
+    let active = true;
+    const loadState = async () => {
+      const state = await getAdhanState();
+      if (!active) return;
+      setAutoAdhanEnabled(state.enabled);
+      setVolume(state.volume);
+      if (state.isNativeAndroid) {
+        setAzanPlaying(state.playing);
+        setPlayingLabel(state.playingLabel);
+        setNativeNextSummary(state.nextSummary);
+        setAndroidPermissions(state.permissions);
+      }
+    };
+    void loadState();
+
+    if (!isAndroidNative) {
+      return () => {
+        active = false;
+      };
+    }
+
+    const pollId = window.setInterval(() => {
+      void loadState();
+    }, 3000);
+    return () => {
+      active = false;
+      window.clearInterval(pollId);
+    };
+  }, [isAndroidNative]);
+
+  // Keep native Android AlarmManager schedule synchronized whenever settings change
+  useEffect(() => {
+    if (!isAndroidNative) return;
+    let cancelled = false;
+    void syncNativeAdhanSchedule({
+      lat: location.lat,
+      lng: location.lng,
+      locationLabel: location.label,
+      school,
+      enabled: autoAdhanEnabled,
+      volume,
+    }).then((state) => {
+      if (!cancelled && state) {
+        setNativeNextSummary(state.nextSummary);
+        setAndroidPermissions(state.permissions);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAndroidNative, location.lat, location.lng, location.label, school, autoAdhanEnabled, volume]);
+
+  // Apply volume live to Web audio
+  useEffect(() => {
+    setAzanAudioVolume(volume);
+  }, [volume]);
+
+  // Stop playback on unmount on Web (native Android service continues in background)
   useEffect(() => {
     return () => {
-      stopAzanSound();
+      if (!isAndroidNative) {
+        stopAzanSound();
+      }
     };
-  }, []);
+  }, [isAndroidNative]);
 
   // Real-time 1-second digital clock ticker
   useEffect(() => {
@@ -209,16 +320,72 @@ export function PrayerTimesView({
     [now, location.lat, location.lng, school]
   );
 
+  const handleStopAdhan = useCallback(async () => {
+    stopAzanSound();
+    if (isAndroidNative) {
+      await stopNativeAdhan();
+    }
+    setAzanPlaying(false);
+    setPlayingLabel('');
+    setAudioNote('');
+  }, [isAndroidNative]);
+
+  const handleToggleAutoAdhan = useCallback(async () => {
+    const nextEnabled = !autoAdhanEnabled;
+    setAutoAdhanEnabled(nextEnabled);
+    setAudioNote('');
+    const updated = await setNativeAdhanEnabled(nextEnabled);
+    if (updated.isNativeAndroid) {
+      setNativeNextSummary(updated.nextSummary);
+      setAndroidPermissions(updated.permissions);
+      if (!nextEnabled) {
+        setAzanPlaying(false);
+        setPlayingLabel('');
+      }
+    } else if (!nextEnabled) {
+      stopAzanSound();
+      setAzanPlaying(false);
+      setPlayingLabel('');
+    }
+  }, [autoAdhanEnabled]);
+
+  const handleVolumeChange = useCallback(
+    async (nextVol: number) => {
+      const clamped = Math.max(0, Math.min(1, nextVol));
+      setVolume(clamped);
+      setAzanAudioVolume(clamped);
+      await setNativeAdhanVolume(clamped);
+    },
+    []
+  );
+
   const triggerPrayerAlert = useCallback(
-    (waqt: PrayerWaqt, isTest = false) => {
+    async (waqt: PrayerWaqt, isTest = false) => {
       const title = isTest
-        ? `নামাজের সময় নোটিফিকেশন টেস্ট (${waqt.nameBn})`
+        ? `আজান টেস্ট (${waqt.nameBn} · ${waqt.nameEn})`
         : `${waqt.nameBn} (${waqt.nameEn}) নামাজের ওয়াক্ত হয়েছে`;
       const message = `${location.label} — সময়: ${waqt.formatted12}`;
 
       setActiveAlert({ title, message, time: waqt.formatted12 });
+      setAudioNote('');
+
+      // On native Android APK, use foreground MediaPlayback service for both Test & scheduled playback
+      if (isAndroidNative && isTest) {
+        const started = await startNativeTestAdhan({
+          nameBn: waqt.nameBn,
+          nameEn: waqt.nameEn,
+          time12: waqt.formatted12,
+          locationLabel: location.label,
+        });
+        if (started) {
+          setAzanPlaying(true);
+          setPlayingLabel(`${waqt.nameBn} (${waqt.nameEn})`);
+          return;
+        }
+      }
 
       if (
+        !isAndroidNative &&
         typeof window !== 'undefined' &&
         'Notification' in window &&
         Notification.permission === 'granted'
@@ -230,34 +397,60 @@ export function PrayerTimesView({
         }
       }
 
-      if (soundEnabled && !muted) {
+      // Always play on Test Adhan; play automatically on prayer time when Automatic Adhan is ON
+      if (isTest || autoAdhanEnabled) {
         setAzanPlaying(true);
-        playAzanSound(() => {
-          setAzanPlaying(false);
+        setPlayingLabel(`${waqt.nameBn} (${waqt.nameEn})`);
+        playAzanSound({
+          volume,
+          onEnded: () => {
+            setAzanPlaying(false);
+            setPlayingLabel('');
+          },
+          onError: (msg) => {
+            setAudioNote(msg);
+          },
         });
       }
     },
-    [location.label, muted, soundEnabled]
+    [autoAdhanEnabled, isAndroidNative, location.label, volume]
   );
 
-  // Automatic notification watcher for every Waqt
+  // Automatic Web watcher for every Waqt (skips stale >10m missed alarms & prevents duplicates)
+  // On native Android APK, AlarmManager + AdhanPlaybackService handles background/locked playback natively.
   useEffect(() => {
-    const dateKey = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`;
-    const currentHHMM = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    if (isAndroidNative || !autoAdhanEnabled) return;
+
+    const dateKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const nowMinutes = now.getHours() * 60 + now.getMinutes();
 
     for (const waqt of schedule.waqts) {
-      if (waqt.time24 === currentHHMM && now.getSeconds() <= 2) {
+      const diffMinutes = nowMinutes - waqt.minutes;
+      // Trigger only at the exact minute or within 10 minutes if tab woke briefly after sleep
+      if (diffMinutes >= 0 && diffMinutes <= 10) {
         const key = `${dateKey}:${waqt.id}:${waqt.time24}`;
         if (lastTriggeredKeyRef.current !== key) {
           lastTriggeredKeyRef.current = key;
-          triggerPrayerAlert(waqt, false);
+          writeLastPlayedAdhanKey(key);
+          void triggerPrayerAlert(waqt, false);
         }
         break;
       }
     }
-  }, [now, schedule.waqts, triggerPrayerAlert]);
+  }, [autoAdhanEnabled, isAndroidNative, now, schedule.waqts, triggerPrayerAlert]);
 
   const handleRequestNotifications = async () => {
+    if (isAndroidNative) {
+      const perms = await requestNativeAdhanPermissions();
+      if (perms) {
+        setAndroidPermissions(perms);
+        if (!perms.notifications) {
+          await openAndroidNotificationSettings();
+        }
+      }
+      return;
+    }
+
     if (typeof window === 'undefined' || !('Notification' in window)) {
       setBrowserNotifPermission('unsupported');
       return;
@@ -451,13 +644,11 @@ export function PrayerTimesView({
             {azanPlaying ? (
               <button
                 type="button"
-                onClick={() => {
-                  stopAzanSound();
-                  setAzanPlaying(false);
-                }}
-                className="px-3.5 py-2 rounded-lg bg-[#FFD43B] text-[#003B24] text-xs font-bold hover:bg-[#ffe066] cursor-pointer"
+                onClick={() => void handleStopAdhan()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#FFD43B] text-[#003B24] text-xs font-bold hover:bg-[#ffe066] cursor-pointer"
               >
-                আজান বন্ধ করুন
+                <Square className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
+                <span>আজান বন্ধ করুন</span>
               </button>
             ) : null}
             <button
@@ -471,110 +662,270 @@ export function PrayerTimesView({
         </section>
       ) : null}
 
-      {/* Notification & Azan Sound Controls (Sound OFF by default) */}
-      <section className="bg-white border border-[#003B24]/15 rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4 shadow-sm">
-        <div className="flex flex-wrap items-center gap-2.5">
-          {/* Azan Sound ON / OFF (Default OFF) */}
-          <button
-            type="button"
-            onClick={() => setSoundEnabled((prev) => !prev)}
-            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-colors cursor-pointer ${
-              soundEnabled
-                ? 'bg-[#008A2E] text-white hover:bg-[#003B24]'
-                : 'bg-[#EAF7E8] text-[#003B24] border border-[#003B24]/15 hover:bg-[#d5efd1]'
-            }`}
-          >
-            {soundEnabled ? (
-              <Volume2 className="w-4 h-4" aria-hidden="true" />
-            ) : (
-              <VolumeX className="w-4 h-4" aria-hidden="true" />
-            )}
-            <span>আজানের সাউন্ড: {soundEnabled ? 'ON' : 'OFF'}</span>
-          </button>
-
-          {/* Instant Mute Toggle */}
-          <button
-            type="button"
-            onClick={() => setMuted((m) => !m)}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
-              muted
-                ? 'bg-[#FFD43B] text-[#003B24] border-[#FFD43B]'
-                : 'bg-white text-[#003B24] border-[#003B24]/20 hover:bg-[#EAF7E8]'
-            }`}
-          >
-            {muted ? (
-              <VolumeX className="w-4 h-4" aria-hidden="true" />
-            ) : (
-              <Volume2 className="w-4 h-4" aria-hidden="true" />
-            )}
-            <span>{muted ? 'Muted (মিউট)' : 'Mute'}</span>
-          </button>
-
-          {/* Browser Notification Permission Button */}
-          {browserNotifPermission !== 'unsupported' ? (
-            <button
-              type="button"
-              onClick={handleRequestNotifications}
-              disabled={browserNotifPermission === 'granted'}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
-                browserNotifPermission === 'granted'
-                  ? 'bg-[#EAF7E8] text-[#008A2E] border-[#008A2E]/30'
-                  : 'bg-white text-[#003B24] border-[#003B24]/20 hover:bg-[#EAF7E8]'
-              }`}
-            >
-              <Bell className="w-4 h-4" aria-hidden="true" />
-              <span>
-                {browserNotifPermission === 'granted'
-                  ? 'নোটিফিকেশন চালু আছে'
-                  : 'নোটিফিকেশন চালু করুন'}
+      {/* Integrated Automatic Adhan Settings & Playback Status */}
+      <section
+        aria-label="স্বয়ংক্রিয় আজান সেটিংস"
+        className="bg-white border border-[#003B24]/15 rounded-2xl p-4 sm:p-5 space-y-4 shadow-sm"
+      >
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="font-display text-base sm:text-lg font-bold text-[#003B24]">
+                Automatic Adhan · স্বয়ংক্রিয় আজান
+              </h2>
+              <span
+                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                  azanPlaying
+                    ? 'bg-[#FFD43B] text-[#003B24]'
+                    : autoAdhanEnabled
+                    ? 'bg-[#EAF7E8] text-[#008A2E] border border-[#008A2E]/30'
+                    : 'bg-gray-100 text-gray-600'
+                }`}
+              >
+                {azanPlaying
+                  ? `Playing${playingLabel ? `: ${playingLabel}` : ''}`
+                  : autoAdhanEnabled
+                  ? 'Scheduled · চালু আছে'
+                  : 'Off · বন্ধ আছে'}
               </span>
-            </button>
-          ) : null}
-
-          <button
-            type="button"
-            onClick={() => triggerPrayerAlert(schedule.nextWaqt, true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[#003B24]/20 bg-white text-xs sm:text-sm font-semibold text-[#003B24] hover:bg-[#EAF7E8] cursor-pointer"
-          >
-            <BellRing className="w-4 h-4 text-[#008A2E]" aria-hidden="true" />
-            <span>টেস্ট নোটিফিকেশন</span>
-          </button>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <div className="inline-flex rounded-xl border border-[#003B24]/15 bg-[#EAF7E8]/50 p-1">
-            <button
-              type="button"
-              onClick={() => setSchool('hanafi')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
-                school === 'hanafi'
-                  ? 'bg-[#008A2E] text-white'
-                  : 'text-[#003B24] hover:bg-white'
-              }`}
-            >
-              হানাফি
-            </button>
-            <button
-              type="button"
-              onClick={() => setSchool('shafi')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
-                school === 'shafi'
-                  ? 'bg-[#008A2E] text-white'
-                  : 'text-[#003B24] hover:bg-white'
-              }`}
-            >
-              শাফেয়ি
-            </button>
+            </div>
+            <p className="text-xs text-[#003B24]/75">
+              পরবর্তী ওয়াক্ত:{' '}
+              <strong className="text-[#003B24]">
+                {schedule.nextWaqt.nameBn} ({schedule.nextWaqt.nameEn}) — {schedule.nextWaqt.formatted12}
+              </strong>
+              {isAndroidNative && nativeNextSummary ? ` · Native Alarm: ${nativeNextSummary}` : ''}
+            </p>
           </div>
 
-          <button
-            type="button"
-            onClick={onBackToStore}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[#003B24]/20 text-xs font-semibold text-[#003B24] hover:bg-[#EAF7E8] cursor-pointer"
-          >
-            <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-            <span>শপে ফিরুন</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Master Switch (ON by default) */}
+            <button
+              type="button"
+              role="switch"
+              aria-checked={autoAdhanEnabled}
+              onClick={() => void handleToggleAutoAdhan()}
+              className={`inline-flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-colors cursor-pointer ${
+                autoAdhanEnabled
+                  ? 'bg-[#008A2E] text-white hover:bg-[#003B24]'
+                  : 'bg-[#EAF7E8] text-[#003B24] border border-[#003B24]/20 hover:bg-[#d5efd1]'
+              }`}
+            >
+              <span
+                className={`w-9 h-5 rounded-full relative transition-colors flex items-center px-0.5 ${
+                  autoAdhanEnabled ? 'bg-[#FFD43B]' : 'bg-[#003B24]/25'
+                }`}
+                aria-hidden="true"
+              >
+                <span
+                  className={`w-4 h-4 rounded-full bg-white shadow transition-transform ${
+                    autoAdhanEnabled ? 'translate-x-4' : 'translate-x-0'
+                  }`}
+                />
+              </span>
+              <span>Automatic Adhan: {autoAdhanEnabled ? 'ON' : 'OFF'}</span>
+            </button>
+
+            {/* Test Adhan / Stop Adhan */}
+            {azanPlaying ? (
+              <button
+                type="button"
+                onClick={() => void handleStopAdhan()}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#FFD43B] text-[#003B24] text-xs sm:text-sm font-bold hover:bg-[#ffe066] cursor-pointer"
+              >
+                <Square className="w-4 h-4 fill-current" aria-hidden="true" />
+                <span>Stop Adhan · আজান বন্ধ</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void triggerPrayerAlert(schedule.nextWaqt, true)}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-[#008A2E]/35 bg-[#EAF7E8] text-xs sm:text-sm font-bold text-[#003B24] hover:bg-[#d5efd1] cursor-pointer"
+              >
+                <BellRing className="w-4 h-4 text-[#008A2E]" aria-hidden="true" />
+                <span>Test Adhan · টেস্ট আজান</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Volume Slider, Calculation School & Back */}
+        <div className="pt-3 border-t border-[#003B24]/10 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-[220px] flex-1 max-w-xs">
+            <button
+              type="button"
+              aria-label={volume === 0 ? 'Unmute Adhan' : 'Mute Adhan'}
+              onClick={() => void handleVolumeChange(volume === 0 ? 0.9 : 0)}
+              className="p-2 rounded-lg border border-[#003B24]/15 text-[#003B24] hover:bg-[#EAF7E8] cursor-pointer"
+            >
+              {volume === 0 ? (
+                <VolumeX className="w-4 h-4" aria-hidden="true" />
+              ) : (
+                <Volume2 className="w-4 h-4 text-[#008A2E]" aria-hidden="true" />
+              )}
+            </button>
+            <div className="flex-1 space-y-1">
+              <div className="flex items-center justify-between text-[11px] font-semibold text-[#003B24]/80">
+                <span>Adhan Volume</span>
+                <span className="font-mono-num">{Math.round(volume * 100)}%</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={Math.round(volume * 100)}
+                onChange={(e) => void handleVolumeChange(Number(e.target.value) / 100)}
+                aria-label="Adhan volume"
+                className="w-full accent-[#008A2E] cursor-pointer"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-xl border border-[#003B24]/15 bg-[#EAF7E8]/50 p-1">
+              <button
+                type="button"
+                onClick={() => setSchool('hanafi')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                  school === 'hanafi'
+                    ? 'bg-[#008A2E] text-white'
+                    : 'text-[#003B24] hover:bg-white'
+                }`}
+              >
+                হানাফি
+              </button>
+              <button
+                type="button"
+                onClick={() => setSchool('shafi')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                  school === 'shafi'
+                    ? 'bg-[#008A2E] text-white'
+                    : 'text-[#003B24] hover:bg-white'
+                }`}
+              >
+                শাফেয়ি
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={onBackToStore}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[#003B24]/20 text-xs font-semibold text-[#003B24] hover:bg-[#EAF7E8] cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+              <span>শপে ফিরুন</span>
+            </button>
+          </div>
+        </div>
+
+        {audioNote ? (
+          <div className="rounded-xl bg-[#FFF8E1] border border-[#FFD43B] px-3.5 py-2.5 text-xs text-[#003B24] flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 text-[#B45309] shrink-0 mt-0.5" aria-hidden="true" />
+            <span>{audioNote}</span>
+          </div>
+        ) : null}
+
+        {/* Permission & Background Playback Status */}
+        <div className="rounded-xl bg-[#F4FAF4] border border-[#003B24]/10 p-3.5 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#003B24]">
+              {isAndroidNative ? (
+                <Smartphone className="w-4 h-4 text-[#008A2E]" aria-hidden="true" />
+              ) : (
+                <ShieldCheck className="w-4 h-4 text-[#008A2E]" aria-hidden="true" />
+              )}
+              <span>
+                {isAndroidNative
+                  ? 'Android Background Adhan Permissions'
+                  : 'Notification & Playback Status'}
+              </span>
+            </div>
+
+            {isAndroidNative ? (
+              <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
+                <button
+                  type="button"
+                  onClick={() => void handleRequestNotifications()}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border cursor-pointer ${
+                    androidPermissions.notifications
+                      ? 'bg-[#EAF7E8] text-[#008A2E] border-[#008A2E]/30'
+                      : 'bg-white text-[#B45309] border-[#FFD43B]'
+                  }`}
+                >
+                  {androidPermissions.notifications ? (
+                    <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  ) : (
+                    <Bell className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                  <span>
+                    Notifications: {androidPermissions.notifications ? 'Allowed' : 'Allow'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void openAndroidExactAlarmSettings()}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border cursor-pointer ${
+                    androidPermissions.exactAlarms
+                      ? 'bg-[#EAF7E8] text-[#008A2E] border-[#008A2E]/30'
+                      : 'bg-white text-[#B45309] border-[#FFD43B]'
+                  }`}
+                >
+                  {androidPermissions.exactAlarms ? (
+                    <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  ) : (
+                    <AlertCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                  <span>
+                    Exact Alarm: {androidPermissions.exactAlarms ? 'Allowed' : 'Enable'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void openAndroidBatterySettings()}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border cursor-pointer ${
+                    androidPermissions.batteryOptimizationIgnored
+                      ? 'bg-[#EAF7E8] text-[#008A2E] border-[#008A2E]/30'
+                      : 'bg-white text-[#B45309] border-[#FFD43B]'
+                  }`}
+                >
+                  {androidPermissions.batteryOptimizationIgnored ? (
+                    <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  ) : (
+                    <AlertCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                  <span>
+                    Battery: {androidPermissions.batteryOptimizationIgnored ? 'Unrestricted' : 'Fix'}
+                  </span>
+                </button>
+              </div>
+            ) : browserNotifPermission !== 'unsupported' ? (
+              <button
+                type="button"
+                onClick={() => void handleRequestNotifications()}
+                disabled={browserNotifPermission === 'granted'}
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border text-xs font-semibold cursor-pointer ${
+                  browserNotifPermission === 'granted'
+                    ? 'bg-[#EAF7E8] text-[#008A2E] border-[#008A2E]/30'
+                    : 'bg-white text-[#003B24] border-[#003B24]/20 hover:bg-[#EAF7E8]'
+                }`}
+              >
+                <Bell className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>
+                  {browserNotifPermission === 'granted'
+                    ? 'নোটিফিকেশন চালু আছে'
+                    : 'নোটিফিকেশন চালু করুন'}
+                </span>
+              </button>
+            ) : null}
+          </div>
+
+          <p className="text-[11px] leading-relaxed text-[#003B24]/70">
+            {isAndroidNative
+              ? 'GENIE BAZAR Android অ্যাপে লক স্ক্রিন, ব্যাকগ্রাউন্ড বা অন্য অ্যাপ ব্যবহারের সময়ও স্বয়ংক্রিয়ভাবে আজান বাজবে এবং ফোন রিস্টার্টের পরও শিডিউল রিসেট হবে। নির্ভুল সময়ের জন্য Notifications, Alarms & Reminders (Exact Alarm) এবং Battery Unrestricted অনুমতি দিন। (মনে রাখবেন: অ্যাপটি Force Stop করলে বা Android OS পারমিশন ব্লক করলে আজান নাও বাজতে পারে।)'
+              : 'ব্রাউজারে পেজ খোলা থাকলে নির্ধারিত ওয়াক্তে স্বয়ংক্রিয়ভাবে আজান বাজবে। ফোন লক স্ক্রিন বা অ্যাপ বন্ধ অবস্থাতেও আজান শোনার জন্য GENIE BAZAR Android অ্যাপ ইনস্টল করে Notifications, Exact Alarm এবং Battery Unrestricted অনুমতি দিন।'}
+          </p>
         </div>
       </section>
 

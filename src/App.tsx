@@ -74,6 +74,12 @@ export default function App() {
 
   const [activeView, setActiveView] = useState<ActiveView>(() => {
     if (typeof window === 'undefined') return 'home';
+    if (/^\/p\/\d+\/?$/i.test(window.location.pathname || '')) {
+      return 'home';
+    }
+    if (/^\/news\/[a-zA-Z0-9_-]+\/?$/i.test(window.location.pathname || '')) {
+      return 'news';
+    }
     const params = new URLSearchParams(window.location.search);
     const hashRaw = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : '';
     const hashParams = new URLSearchParams(hashRaw);
@@ -141,6 +147,8 @@ export default function App() {
   });
   const [initialNewsArticleId, setInitialNewsArticleId] = useState<string | null>(() => {
     if (typeof window === 'undefined') return null;
+    const pathMatch = /^\/news\/([a-zA-Z0-9_-]+)\/?$/i.exec(window.location.pathname || '');
+    if (pathMatch?.[1]) return pathMatch[1];
     return new URLSearchParams(window.location.search).get('article');
   });
   const [selectedProductId, setSelectedProductId] = useState<number | null>(null);

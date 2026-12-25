@@ -57,6 +57,9 @@ export function buildShareUrl(target: ShareTarget = {}): string {
   if (target.productId && Number.isInteger(target.productId) && target.productId > 0) {
     return `${origin}/p/${target.productId}${hash}`;
   }
+  if (target.view === 'news' && target.articleId && /^[a-zA-Z0-9_-]{3,100}$/.test(target.articleId)) {
+    return `${origin}/news/${encodeURIComponent(target.articleId)}${hash}`;
+  }
 
   if (target.view && target.view !== 'home' && target.view !== 'product') {
     params.set('view', target.view);

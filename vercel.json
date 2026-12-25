@@ -25,11 +25,38 @@
       ],
       "destination": "/p/:id",
       "permanent": false
+    },
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "query",
+          "key": "view",
+          "value": "news"
+        },
+        {
+          "type": "query",
+          "key": "article",
+          "value": "(?<id>[a-zA-Z0-9_-]+)"
+        }
+      ],
+      "missing": [
+        {
+          "type": "query",
+          "key": "og_skip"
+        }
+      ],
+      "destination": "/news/:id",
+      "permanent": false
     }
   ],
   "rewrites": [
     {
       "source": "/p/:id",
+      "destination": "/api"
+    },
+    {
+      "source": "/news/:id",
       "destination": "/api"
     },
     {
@@ -41,7 +68,7 @@
       "destination": "/api"
     },
     {
-      "source": "/((?!api/|uploads/|p/).*)",
+      "source": "/((?!api/|uploads/|p/|news/).*)",
       "destination": "/index.html"
     }
   ]

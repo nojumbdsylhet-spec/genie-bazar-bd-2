@@ -585,6 +585,10 @@ export interface NewsArticle {
   link: string;
   summary: string;
   body?: string;
+  image_url?: string | null;
+  image_alt?: string | null;
+  image_checked_at?: string | null;
+  source_credit?: string | null;
   published_at: string;
   collected_at: string;
   verified: boolean;
@@ -599,6 +603,9 @@ export interface PublicNewsArticle {
   title: string;
   summary: string;
   body: string;
+  image_url?: string | null;
+  image_alt?: string | null;
+  source_credit?: string | null;
   published_at: string;
   expires_at: string;
 }

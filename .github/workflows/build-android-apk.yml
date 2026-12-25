@@ -134,6 +134,7 @@ jobs:
             fi
           fi
           npx cap sync android
+          node scripts/apply-android-adhan.mjs
           echo "=== Verified capacitor.config.json ==="
           cat android/app/src/main/assets/capacitor.config.json
           grep -q '"url"' android/app/src/main/assets/capacitor.config.json || {

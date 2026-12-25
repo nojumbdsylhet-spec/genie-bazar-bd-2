@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import type { Product, PublicSettings } from '../src/types.ts';
+import type { Product, PublicNewsArticle, PublicSettings } from '../src/types.ts';
 
 export const DEFAULT_PUBLIC_ORIGIN = 'https://genie-bazar-bd.vercel.app';
 
@@ -12,7 +12,8 @@ export interface OgMetaPayload {
   imageAlt: string;
   canonicalUrl: string;
   siteName: string;
-  type: 'product' | 'website';
+  type: 'product' | 'article' | 'website';
+  publishedTime?: string;
   priceAmount?: number;
   priceCurrency?: string;
   availability?: 'https://schema.org/InStock' | 'https://schema.org/OutOfStock';
@@ -133,6 +134,47 @@ export function buildProductOgMeta(
   };
 }
 
+export function buildNewsOgMeta(
+  article: PublicNewsArticle,
+  siteName: string,
+  origin: string
+): OgMetaPayload {
+  const brand = siteName || 'GENIE BAZAR';
+  const headline = collapseText(article.title, 110);
+  const title = `${headline} | ${brand} News`;
+  const summarySource = (article.summary || article.body || headline).trim();
+  const description = collapseText(summarySource, 160);
+
+  // Strictly use ONLY the article's own verified public HTTPS image (never the GENIE BAZAR or Vercel logo)
+  let safeImageUrl = '';
+  if (article.image_url && typeof article.image_url === 'string') {
+    const trimmed = article.image_url.trim();
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === 'https:') {
+        safeImageUrl = parsed.toString();
+      }
+    } catch {
+      safeImageUrl = '';
+    }
+  }
+
+  const imageType = safeImageUrl ? detectImageMimeType(safeImageUrl) : '';
+  const canonicalUrl = `${origin}/news/${encodeURIComponent(article.id)}`;
+
+  return {
+    title,
+    description,
+    imageUrl: safeImageUrl,
+    imageType,
+    imageAlt: collapseText(article.image_alt || headline, 120),
+    canonicalUrl,
+    siteName: `${brand} News`,
+    type: 'article',
+    publishedTime: article.published_at,
+  };
+}
+
 function buildMetaBlock(og: OgMetaPayload): string {
   const t = escapeHtmlAttr(og.title);
   const d = escapeHtmlAttr(og.description);
@@ -141,6 +183,7 @@ function buildMetaBlock(og: OgMetaPayload): string {
   const imgAlt = escapeHtmlAttr(og.imageAlt);
   const url = escapeHtmlAttr(og.canonicalUrl);
   const site = escapeHtmlAttr(og.siteName);
+  const hasImage = Boolean(og.imageUrl);
 
   const lines: string[] = [
     `<title>${t}</title>`,
@@ -151,16 +194,55 @@ function buildMetaBlock(og: OgMetaPayload): string {
     `<meta property="og:title" content="${t}" />`,
     `<meta property="og:description" content="${d}" />`,
     `<meta property="og:url" content="${url}" />`,
-    `<meta property="og:image" content="${img}" />`,
-    `<meta property="og:image:secure_url" content="${img}" />`,
-    `<meta property="og:image:type" content="${imgType}" />`,
-    `<meta property="og:image:alt" content="${imgAlt}" />`,
-    `<meta name="twitter:card" content="summary_large_image" />`,
-    `<meta name="twitter:title" content="${t}" />`,
-    `<meta name="twitter:description" content="${d}" />`,
-    `<meta name="twitter:image" content="${img}" />`,
-    `<meta name="twitter:image:alt" content="${imgAlt}" />`,
   ];
+
+  if (hasImage) {
+    lines.push(
+      `<meta property="og:image" content="${img}" />`,
+      `<meta property="og:image:secure_url" content="${img}" />`,
+      `<meta property="og:image:type" content="${imgType}" />`,
+      `<meta property="og:image:alt" content="${imgAlt}" />`
+    );
+  }
+
+  lines.push(
+    `<meta name="twitter:card" content="${hasImage ? 'summary_large_image' : 'summary'}" />`,
+    `<meta name="twitter:title" content="${t}" />`,
+    `<meta name="twitter:description" content="${d}" />`
+  );
+
+  if (hasImage) {
+    lines.push(
+      `<meta name="twitter:image" content="${img}" />`,
+      `<meta name="twitter:image:alt" content="${imgAlt}" />`
+    );
+  }
+
+  if (og.type === 'article') {
+    if (og.publishedTime) {
+      lines.push(
+        `<meta property="article:published_time" content="${escapeHtmlAttr(og.publishedTime)}" />`
+      );
+    }
+    const articleSchema: Record<string, unknown> = {
+      '@context': 'https://schema.org',
+      '@type': 'NewsArticle',
+      headline: og.imageAlt,
+      description: og.description,
+      datePublished: og.publishedTime || undefined,
+      mainEntityOfPage: og.canonicalUrl,
+      publisher: {
+        '@type': 'Organization',
+        name: og.siteName,
+      },
+    };
+    if (hasImage) {
+      articleSchema.image = [og.imageUrl];
+    }
+    lines.push(
+      `<script type="application/ld+json">${JSON.stringify(articleSchema).replace(/<\/script/gi, '<\\/script')}</script>`
+    );
+  }
 
   if (og.type === 'product' && typeof og.priceAmount === 'number') {
     const currency = escapeHtmlAttr(og.priceCurrency || 'BDT');
@@ -198,6 +280,7 @@ export function injectOgMetaIntoHtml(html: string, og: OgMetaPayload): string {
     .replace(/<meta\s+name=["']description["'][^>]*>\s*/gi, '')
     .replace(/<link\s+rel=["']canonical["'][^>]*>\s*/gi, '')
     .replace(/<meta\s+property=["']og:[^"']+["'][^>]*>\s*/gi, '')
+    .replace(/<meta\s+property=["']article:[^"']+["'][^>]*>\s*/gi, '')
     .replace(/<meta\s+property=["']product:[^"']+["'][^>]*>\s*/gi, '')
     .replace(/<meta\s+name=["']twitter:[^"']+["'][^>]*>\s*/gi, '');
 

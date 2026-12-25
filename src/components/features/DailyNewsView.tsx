@@ -6,6 +6,7 @@ import {
   Copy,
   ExternalLink,
   Globe,
+  ImageOff,
   Loader2,
   MessageCircle,
   Newspaper,
@@ -18,6 +19,7 @@ import { formatDateTime } from '../../lib/format.ts';
 import { buildShareUrl, getShareOrigin } from '../../lib/share.ts';
 import type { PublicDailyNewsPayload, PublicNewsArticle } from '../../types.ts';
 import { ShareModalTrigger } from '../UniversalShare.tsx';
+import { NewsVoicePlayer } from './NewsVoicePlayer.tsx';
 
 interface DailyNewsViewProps {
   initialArticleId?: string | null;
@@ -36,10 +38,68 @@ function formatRemainingTime(expiresAtIso: string, nowMs: number): string {
 }
 
 function buildNewsShareUrl(articleId: string): string {
-  const params = new URLSearchParams();
-  params.set('view', 'news');
-  params.set('article', articleId);
-  return `${getShareOrigin()}/?${params.toString()}`;
+  return `${getShareOrigin()}/news/${encodeURIComponent(articleId)}`;
+}
+
+function isSafeHttpsImageUrl(raw?: string | null): string {
+  if (!raw || typeof raw !== 'string') return '';
+  try {
+    const parsed = new URL(raw.trim());
+    return parsed.protocol === 'https:' ? parsed.toString() : '';
+  } catch {
+    return '';
+  }
+}
+
+function NewsFeaturedImage({
+  article,
+  variant = 'card',
+}: {
+  article: PublicNewsArticle;
+  variant?: 'card' | 'modal';
+}) {
+  const safeSrc = isSafeHttpsImageUrl(article.image_url);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [safeSrc]);
+
+  const showMissing = !safeSrc || failed;
+  const wrapperClass =
+    variant === 'modal'
+      ? 'relative w-full aspect-[16/9] rounded-xl overflow-hidden bg-[#F1F5F2] border border-[#003B24]/12'
+      : 'relative w-full aspect-[16/9] overflow-hidden bg-[#F1F5F2] border-b border-[#003B24]/10';
+
+  if (showMissing) {
+    return (
+      <div className={`${wrapperClass} flex flex-col items-center justify-center gap-1.5 text-[#003B24]/55 px-4 text-center`}>
+        <ImageOff className="w-6 h-6 text-[#003B24]/35" aria-hidden="true" />
+        <span className="text-[11px] font-medium">
+          মূল সংবাদ সূত্র থেকে ছবি পাওয়া যায়নি
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    <div className={wrapperClass}>
+      <img
+        src={safeSrc}
+        alt={article.image_alt || article.title}
+        loading={variant === 'modal' ? 'eager' : 'lazy'}
+        decoding="async"
+        referrerPolicy="no-referrer"
+        onError={() => setFailed(true)}
+        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+      />
+      {article.source_credit ? (
+        <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded bg-black/65 text-white text-[10px] font-medium backdrop-blur-xs">
+          ছবি সূত্র: {article.source_credit}
+        </span>
+      ) : null}
+    </div>
+  );
 }
 
 export function DailyNewsView({ initialArticleId, onBackToStore }: DailyNewsViewProps) {
@@ -98,7 +158,7 @@ export function DailyNewsView({ initialArticleId, onBackToStore }: DailyNewsView
     });
   }, [payload, nowMs]);
 
-  // Automatically open a shared ?view=news&article=... post if still active within 24h
+  // Automatically open a shared /news/<id> or ?view=news&article=<id> post (with single-article fallback lookup)
   useEffect(() => {
     if (!payload || !initialArticleId) return;
     if (handledDeepLinkRef.current === initialArticleId) return;
@@ -108,10 +168,96 @@ export function DailyNewsView({ initialArticleId, onBackToStore }: DailyNewsView
     if (match) {
       setSelectedArticle(match);
       setMissingSharedNotice(false);
-    } else {
-      setMissingSharedNotice(true);
+      return;
     }
+
+    let alive = true;
+    fetch(`/api/features/news/${encodeURIComponent(initialArticleId)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { article?: PublicNewsArticle } | null) => {
+        if (!alive) return;
+        if (data?.article) {
+          setSelectedArticle(data.article);
+          setMissingSharedNotice(false);
+        } else {
+          setMissingSharedNotice(true);
+        }
+      })
+      .catch(() => {
+        if (alive) setMissingSharedNotice(true);
+      });
+    return () => {
+      alive = false;
+    };
   }, [payload, initialArticleId, activeArticles]);
+
+  // Keep browser address bar and Open Graph / canonical tags synced with open news article
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const prevTitle = document.title;
+
+    const setMeta = (attr: 'property' | 'name', key: string, content: string) => {
+      let el = document.head.querySelector(`meta[${attr}="${key}"]`);
+      if (!el) {
+        el = document.createElement('meta');
+        el.setAttribute(attr, key);
+        document.head.appendChild(el);
+      }
+      el.setAttribute('content', content);
+    };
+    const removeMeta = (attr: 'property' | 'name', key: string) => {
+      const el = document.head.querySelector(`meta[${attr}="${key}"]`);
+      if (el) el.remove();
+    };
+    const setCanonical = (href: string) => {
+      let el = document.head.querySelector('link[rel="canonical"]');
+      if (!el) {
+        el = document.createElement('link');
+        el.setAttribute('rel', 'canonical');
+        document.head.appendChild(el);
+      }
+      el.setAttribute('href', href);
+    };
+
+    if (selectedArticle) {
+      const url = buildNewsShareUrl(selectedArticle.id);
+      const title = `${selectedArticle.title} | GENIE BAZAR News`;
+      const desc = (selectedArticle.summary || selectedArticle.body || selectedArticle.title)
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 160);
+      const safeImg = isSafeHttpsImageUrl(selectedArticle.image_url);
+
+      if (window.location.pathname !== `/news/${encodeURIComponent(selectedArticle.id)}`) {
+        window.history.replaceState(null, '', `/news/${encodeURIComponent(selectedArticle.id)}`);
+      }
+      document.title = title;
+      setCanonical(url);
+      setMeta('name', 'description', desc);
+      setMeta('property', 'og:type', 'article');
+      setMeta('property', 'og:title', title);
+      setMeta('property', 'og:description', desc);
+      setMeta('property', 'og:url', url);
+      setMeta('name', 'twitter:card', safeImg ? 'summary_large_image' : 'summary');
+      setMeta('name', 'twitter:title', title);
+      setMeta('name', 'twitter:description', desc);
+      if (safeImg) {
+        setMeta('property', 'og:image', safeImg);
+        setMeta('property', 'og:image:secure_url', safeImg);
+        setMeta('name', 'twitter:image', safeImg);
+      } else {
+        removeMeta('property', 'og:image');
+        removeMeta('property', 'og:image:secure_url');
+        removeMeta('name', 'twitter:image');
+      }
+    } else if (window.location.pathname.startsWith('/news/')) {
+      window.history.replaceState(null, '', '/?view=news');
+    }
+
+    return () => {
+      document.title = prevTitle;
+    };
+  }, [selectedArticle]);
 
   useEffect(() => {
     if (selectedArticle) {
@@ -158,8 +304,12 @@ export function DailyNewsView({ initialArticleId, onBackToStore }: DailyNewsView
   const handleSupportedAppsShare = useCallback(
     async (article: PublicNewsArticle) => {
       const shareUrl = buildNewsShareUrl(article.id);
-      const shareTitle = `${article.title} — GENIE BAZAR News`;
-      const shareText = `${article.title}\nGENIE BAZAR Daily News পড়ুন:`;
+      const shareTitle = `${article.title} | GENIE BAZAR News`;
+      const summary = (article.summary || article.body || article.title)
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 140);
+      const shareText = `${article.title}\n${summary}`;
       if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
         try {
           await navigator.share({
@@ -436,34 +586,46 @@ export function DailyNewsView({ initialArticleId, onBackToStore }: DailyNewsView
               <article
                 key={article.id}
                 onClick={() => setSelectedArticle(article)}
-                className="bg-white border border-[#003B24]/15 rounded-2xl p-5 flex flex-col justify-between gap-4 shadow-sm hover:border-[#008A2E]/55 hover:shadow-md transition-all cursor-pointer"
+                className="group bg-white border border-[#003B24]/15 rounded-2xl overflow-hidden flex flex-col justify-between shadow-sm hover:border-[#008A2E]/55 hover:shadow-md transition-all cursor-pointer"
               >
-                <div className="space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-[#EAF7E8] text-[#008A2E] font-bold">
-                      <Clock className="w-3 h-3" />
-                      <span>{remaining}</span>
-                    </span>
-                    <span className="font-mono-num text-[#003B24]/60">
-                      {formatDateTime(article.published_at)}
-                    </span>
+                <div>
+                  <NewsFeaturedImage article={article} variant="card" />
+
+                  <div className="p-5 pb-3 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-[#EAF7E8] text-[#008A2E] font-bold">
+                        <Clock className="w-3 h-3" />
+                        <span>{remaining}</span>
+                      </span>
+                      <span className="font-mono-num text-[#003B24]/60">
+                        {formatDateTime(article.published_at)}
+                      </span>
+                    </div>
+
+                    <h2 className="font-display font-bold text-base text-[#003B24] leading-snug">
+                      {article.title}
+                    </h2>
+
+                    {article.summary ? (
+                      <p className="text-xs text-[#003B24]/75 leading-relaxed line-clamp-3">
+                        {article.summary}
+                      </p>
+                    ) : null}
                   </div>
-
-                  <h2 className="font-display font-bold text-base text-[#003B24] leading-snug">
-                    {article.title}
-                  </h2>
-
-                  {article.summary ? (
-                    <p className="text-xs text-[#003B24]/75 leading-relaxed line-clamp-3">
-                      {article.summary}
-                    </p>
-                  ) : null}
                 </div>
 
-                <div className="pt-3 border-t border-[#003B24]/10 space-y-3">
+                <div className="px-5 pb-5 pt-3 border-t border-[#003B24]/10 space-y-3">
+                  {/* Female Bengali Voice Reader */}
+                  <NewsVoicePlayer
+                    articleId={article.id}
+                    headline={article.title}
+                    bodyText={article.body || article.summary || ''}
+                    compact
+                  />
+
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] text-[#003B24]/60">
-                      GENIE BAZAR News
+                    <span className="text-[11px] text-[#003B24]/60 truncate">
+                      {article.source_credit || 'GENIE BAZAR News'}
                     </span>
                     <button
                       type="button"
@@ -524,8 +686,11 @@ export function DailyNewsView({ initialArticleId, onBackToStore }: DailyNewsView
             </div>
 
             <div className="p-5 sm:p-6 overflow-y-auto space-y-4">
+              <NewsFeaturedImage article={selectedArticle} variant="modal" />
+
               <p className="text-xs font-mono-num text-[#003B24]/60">
                 প্রকাশিত: {formatDateTime(selectedArticle.published_at)}
+                {selectedArticle.source_credit ? ` · সূত্র: ${selectedArticle.source_credit}` : ''}
               </p>
               <h2
                 id="gb-news-modal-title"
@@ -533,6 +698,12 @@ export function DailyNewsView({ initialArticleId, onBackToStore }: DailyNewsView
               >
                 {selectedArticle.title}
               </h2>
+
+              <NewsVoicePlayer
+                articleId={`${selectedArticle.id}-modal`}
+                headline={selectedArticle.title}
+                bodyText={selectedArticle.body || selectedArticle.summary || ''}
+              />
 
               <div className="space-y-3 text-sm text-[#003B24]/85 leading-relaxed">
                 {(selectedArticle.body || selectedArticle.summary) ? (
