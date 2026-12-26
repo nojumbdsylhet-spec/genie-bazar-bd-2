@@ -14,6 +14,7 @@ export interface AdhanPermissions {
 
 export interface AdhanNativeState {
   isNativeAndroid: boolean;
+  pluginAvailable: boolean;
   enabled: boolean;
   volume: number;
   playing: boolean;
@@ -47,6 +48,7 @@ interface AdhanNativePlugin {
   openExactAlarmSettings(): Promise<void>;
   openBatteryOptimizationSettings(): Promise<void>;
   openNotificationSettings(): Promise<void>;
+  openAppDetailsSettings(): Promise<void>;
 }
 
 const NativeAdhan = registerPlugin<AdhanNativePlugin>('AdhanPlugin');
@@ -122,9 +124,10 @@ function getWebNotificationGranted(): boolean {
   return Notification.permission === 'granted';
 }
 
-function buildWebFallbackState(): AdhanNativeState {
+function buildWebFallbackState(pluginAvailable = false): AdhanNativeState {
   return {
-    isNativeAndroid: false,
+    isNativeAndroid: isNativeAndroidAdhan(),
+    pluginAvailable,
     enabled: readPersistedAdhanEnabled(),
     volume: readPersistedAdhanVolume(),
     playing: false,
@@ -133,37 +136,46 @@ function buildWebFallbackState(): AdhanNativeState {
     lastScheduledAt: 0,
     permissions: {
       notifications: getWebNotificationGranted(),
-      exactAlarms: true,
-      batteryOptimizationIgnored: true,
+      exactAlarms: !isNativeAndroidAdhan(),
+      batteryOptimizationIgnored: !isNativeAndroidAdhan(),
       sdkInt: 0,
     },
   };
 }
 
+export function countGrantedAdhanPermissions(perms: AdhanPermissions): number {
+  return (
+    (perms.notifications ? 1 : 0) +
+    (perms.exactAlarms ? 1 : 0) +
+    (perms.batteryOptimizationIgnored ? 1 : 0)
+  );
+}
+
 export async function getAdhanState(): Promise<AdhanNativeState> {
   if (!isNativeAndroidAdhan()) {
-    return buildWebFallbackState();
+    return buildWebFallbackState(false);
   }
   try {
     const res = await NativeAdhan.getState();
     writePersistedAdhanEnabled(res.enabled);
     writePersistedAdhanVolume(res.volume);
-    return { ...res, isNativeAndroid: true };
+    return { ...res, isNativeAndroid: true, pluginAvailable: true };
   } catch {
-    return buildWebFallbackState();
+    // Installed APK may predate the native AdhanPlugin build
+    return buildWebFallbackState(false);
   }
 }
 
 export async function setNativeAdhanEnabled(enabled: boolean): Promise<AdhanNativeState> {
   writePersistedAdhanEnabled(enabled);
   if (!isNativeAndroidAdhan()) {
-    return { ...buildWebFallbackState(), enabled };
+    return { ...buildWebFallbackState(false), enabled };
   }
   try {
     const res = await NativeAdhan.setEnabled({ enabled });
-    return { ...res, isNativeAndroid: true };
+    return { ...res, isNativeAndroid: true, pluginAvailable: true };
   } catch {
-    return { ...buildWebFallbackState(), enabled };
+    return { ...buildWebFallbackState(false), enabled };
   }
 }
 
@@ -171,13 +183,13 @@ export async function setNativeAdhanVolume(volume: number): Promise<AdhanNativeS
   const clamped = Math.max(0, Math.min(1, volume));
   writePersistedAdhanVolume(clamped);
   if (!isNativeAndroidAdhan()) {
-    return { ...buildWebFallbackState(), volume: clamped };
+    return { ...buildWebFallbackState(false), volume: clamped };
   }
   try {
     const res = await NativeAdhan.setVolume({ volume: clamped });
-    return { ...res, isNativeAndroid: true };
+    return { ...res, isNativeAndroid: true, pluginAvailable: true };
   } catch {
-    return { ...buildWebFallbackState(), volume: clamped };
+    return { ...buildWebFallbackState(false), volume: clamped };
   }
 }
 
@@ -192,7 +204,7 @@ export async function syncNativeAdhanSchedule(opts: {
   if (!isNativeAndroidAdhan()) return null;
   try {
     const res = await NativeAdhan.updateSchedule(opts);
-    return { ...res, isNativeAndroid: true };
+    return { ...res, isNativeAndroid: true, pluginAvailable: true };
   } catch {
     return null;
   }
@@ -223,6 +235,15 @@ export async function stopNativeAdhan(): Promise<boolean> {
   }
 }
 
+export async function refreshAdhanPermissions(): Promise<AdhanPermissions | null> {
+  if (!isNativeAndroidAdhan()) return null;
+  try {
+    return await NativeAdhan.getPermissions();
+  } catch {
+    return null;
+  }
+}
+
 export async function requestNativeAdhanPermissions(): Promise<AdhanPermissions | null> {
   if (!isNativeAndroidAdhan()) return null;
   try {
@@ -232,29 +253,42 @@ export async function requestNativeAdhanPermissions(): Promise<AdhanPermissions 
   }
 }
 
-export async function openAndroidExactAlarmSettings(): Promise<void> {
-  if (!isNativeAndroidAdhan()) return;
+export async function openAndroidExactAlarmSettings(): Promise<boolean> {
+  if (!isNativeAndroidAdhan()) return false;
   try {
     await NativeAdhan.openExactAlarmSettings();
+    return true;
   } catch {
-    // ignore
+    return false;
   }
 }
 
-export async function openAndroidBatterySettings(): Promise<void> {
-  if (!isNativeAndroidAdhan()) return;
+export async function openAndroidBatterySettings(): Promise<boolean> {
+  if (!isNativeAndroidAdhan()) return false;
   try {
     await NativeAdhan.openBatteryOptimizationSettings();
+    return true;
   } catch {
-    // ignore
+    return false;
   }
 }
 
-export async function openAndroidNotificationSettings(): Promise<void> {
-  if (!isNativeAndroidAdhan()) return;
+export async function openAndroidNotificationSettings(): Promise<boolean> {
+  if (!isNativeAndroidAdhan()) return false;
   try {
     await NativeAdhan.openNotificationSettings();
+    return true;
   } catch {
-    // ignore
+    return false;
+  }
+}
+
+export async function openAndroidAppDetailsSettings(): Promise<boolean> {
+  if (!isNativeAndroidAdhan()) return false;
+  try {
+    await NativeAdhan.openAppDetailsSettings();
+    return true;
+  } catch {
+    return false;
   }
 }

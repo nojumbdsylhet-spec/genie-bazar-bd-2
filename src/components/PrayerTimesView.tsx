@@ -1,28 +1,30 @@
+import { App as CapApp } from '@capacitor/app';
 import {
   AlertCircle,
   ArrowLeft,
   Bell,
   BellRing,
-  CheckCircle2,
   Clock,
   LocateFixed,
   MapPin,
   ShieldCheck,
-  Smartphone,
   Square,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  countGrantedAdhanPermissions,
   getAdhanState,
   isNativeAndroidAdhan,
+  openAndroidAppDetailsSettings,
   openAndroidBatterySettings,
   openAndroidExactAlarmSettings,
   openAndroidNotificationSettings,
   readLastPlayedAdhanKey,
   readPersistedAdhanEnabled,
   readPersistedAdhanVolume,
+  refreshAdhanPermissions,
   requestNativeAdhanPermissions,
   setNativeAdhanEnabled,
   setNativeAdhanVolume,
@@ -44,6 +46,7 @@ import {
   type AsrSchool,
   type PrayerWaqt,
 } from '../lib/prayerTimes.ts';
+import { AdhanPermissionSetup } from './AdhanPermissionSetup.tsx';
 import { ShareModalTrigger } from './UniversalShare.tsx';
 
 interface PrayerTimesViewProps {
@@ -129,12 +132,18 @@ export function PrayerTimesView({
   const [playingLabel, setPlayingLabel] = useState('');
   const [audioNote, setAudioNote] = useState('');
   const [nativeNextSummary, setNativeNextSummary] = useState('');
-  const [androidPermissions, setAndroidPermissions] = useState<AdhanPermissions>({
-    notifications: false,
-    exactAlarms: true,
-    batteryOptimizationIgnored: true,
+  const [pluginAvailable, setPluginAvailable] = useState(false);
+  const [checkingPermissions, setCheckingPermissions] = useState(false);
+  const [showPermissionModal, setShowPermissionModal] = useState(false);
+  const [androidPermissions, setAndroidPermissions] = useState<AdhanPermissions>(() => ({
+    notifications:
+      typeof window !== 'undefined' &&
+      'Notification' in window &&
+      Notification.permission === 'granted',
+    exactAlarms: !isAndroidNative,
+    batteryOptimizationIgnored: !isAndroidNative,
     sdkInt: 0,
-  });
+  }));
 
   const [browserNotifPermission, setBrowserNotifPermission] = useState<
     NotificationPermission | 'unsupported'
@@ -171,37 +180,75 @@ export function PrayerTimesView({
     }
   }, [school]);
 
-  // Load initial native Android Adhan state & poll playback status while open
+  const refreshAdhanStateNow = useCallback(
+    async (showSpinner = false) => {
+      if (showSpinner) setCheckingPermissions(true);
+      try {
+        const state = await getAdhanState();
+        setAutoAdhanEnabled(state.enabled);
+        setVolume(state.volume);
+        setPluginAvailable(state.pluginAvailable);
+        if (state.isNativeAndroid && state.pluginAvailable) {
+          setAzanPlaying(state.playing);
+          setPlayingLabel(state.playingLabel);
+          setNativeNextSummary(state.nextSummary);
+          setAndroidPermissions(state.permissions);
+        } else if (!state.isNativeAndroid) {
+          setAndroidPermissions((prev) => ({
+            ...prev,
+            notifications:
+              typeof window !== 'undefined' &&
+              'Notification' in window &&
+              Notification.permission === 'granted',
+          }));
+        }
+      } finally {
+        if (showSpinner) setCheckingPermissions(false);
+      }
+    },
+    []
+  );
+
+  // Load initial Adhan state, poll native playback status, and auto re-check permissions on resume
   useEffect(() => {
-    let active = true;
-    const loadState = async () => {
-      const state = await getAdhanState();
-      if (!active) return;
-      setAutoAdhanEnabled(state.enabled);
-      setVolume(state.volume);
-      if (state.isNativeAndroid) {
-        setAzanPlaying(state.playing);
-        setPlayingLabel(state.playingLabel);
-        setNativeNextSummary(state.nextSummary);
-        setAndroidPermissions(state.permissions);
+    void refreshAdhanStateNow(false);
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshAdhanStateNow(false);
       }
     };
-    void loadState();
+    document.addEventListener('visibilitychange', onVisibility);
 
-    if (!isAndroidNative) {
-      return () => {
-        active = false;
-      };
+    let removeCapListener: (() => void) | null = null;
+    if (isAndroidNative) {
+      void CapApp.addListener('appStateChange', ({ isActive }) => {
+        if (isActive) {
+          void refreshAdhanStateNow(false);
+        }
+      })
+        .then((handle) => {
+          removeCapListener = () => {
+            void handle.remove();
+          };
+        })
+        .catch(() => {
+          // ignore if unavailable
+        });
     }
 
-    const pollId = window.setInterval(() => {
-      void loadState();
-    }, 3000);
+    const pollId = isAndroidNative
+      ? window.setInterval(() => {
+          void refreshAdhanStateNow(false);
+        }, 4000)
+      : null;
+
     return () => {
-      active = false;
-      window.clearInterval(pollId);
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (removeCapListener) removeCapListener();
+      if (pollId !== null) window.clearInterval(pollId);
     };
-  }, [isAndroidNative]);
+  }, [isAndroidNative, refreshAdhanStateNow]);
 
   // Keep native Android AlarmManager schedule synchronized whenever settings change
   useEffect(() => {
@@ -825,108 +872,148 @@ export function PrayerTimesView({
           </div>
         ) : null}
 
-        {/* Permission & Background Playback Status */}
-        <div className="rounded-xl bg-[#F4FAF4] border border-[#003B24]/10 p-3.5 space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#003B24]">
-              {isAndroidNative ? (
-                <Smartphone className="w-4 h-4 text-[#008A2E]" aria-hidden="true" />
-              ) : (
-                <ShieldCheck className="w-4 h-4 text-[#008A2E]" aria-hidden="true" />
-              )}
-              <span>
-                {isAndroidNative
-                  ? 'Android Background Adhan Permissions'
-                  : 'Notification & Playback Status'}
-              </span>
+        {/* Compact Permission Summary Bar + Full Permission Setup Screen Button */}
+        {(() => {
+          const readyCount = countGrantedAdhanPermissions(androidPermissions);
+          const allReady = readyCount === 3;
+          const handleOpenNotifications = async () => {
+            if (isAndroidNative && pluginAvailable) {
+              const perms = await requestNativeAdhanPermissions();
+              if (perms) {
+                setAndroidPermissions(perms);
+                if (!perms.notifications) {
+                  await openAndroidNotificationSettings();
+                }
+              } else {
+                await openAndroidNotificationSettings();
+              }
+              return;
+            }
+            await handleRequestNotifications();
+          };
+          const handleOpenExactAlarm = async () => {
+            if (isAndroidNative && pluginAvailable) {
+              await openAndroidExactAlarmSettings();
+              const latest = await refreshAdhanPermissions();
+              if (latest) setAndroidPermissions(latest);
+            } else {
+              setShowPermissionModal(true);
+            }
+          };
+          const handleOpenBattery = async () => {
+            if (isAndroidNative && pluginAvailable) {
+              await openAndroidBatterySettings();
+              const latest = await refreshAdhanPermissions();
+              if (latest) setAndroidPermissions(latest);
+            } else {
+              setShowPermissionModal(true);
+            }
+          };
+          const handleOpenAppInfo = async () => {
+            if (isAndroidNative && pluginAvailable) {
+              await openAndroidAppDetailsSettings();
+            } else {
+              setShowPermissionModal(true);
+            }
+          };
+
+          return (
+            <div className="space-y-3">
+              {/* Alert Banner if on Android APK and any required permission is missing */}
+              {isAndroidNative && (!pluginAvailable || !allReady) ? (
+                <div className="rounded-xl bg-[#FFF8E1] border border-[#FFD43B] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2 text-xs text-[#003B24]">
+                    <AlertCircle className="w-4 h-4 text-[#B45309] shrink-0" aria-hidden="true" />
+                    <span>
+                      {pluginAvailable
+                        ? `Automatic Adhan setup: ${readyCount}/3 permissions ready. Missing permissions may block background Adhan.`
+                        : 'Update to the latest GENIE BAZAR Android APK to activate native background Adhan alarms.'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowPermissionModal(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#008A2E] text-white text-xs font-bold hover:bg-[#003B24] cursor-pointer"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Permission Setup</span>
+                  </button>
+                </div>
+              ) : null}
+
+              {/* Embedded Permission Status Screen */}
+              <AdhanPermissionSetup
+                isAndroidNative={isAndroidNative}
+                pluginAvailable={pluginAvailable}
+                permissions={androidPermissions}
+                checking={checkingPermissions}
+                nextSummary={nativeNextSummary}
+                onRefresh={() => void refreshAdhanStateNow(true)}
+                onRequestNotifications={() => void handleOpenNotifications()}
+                onOpenExactAlarmSettings={() => void handleOpenExactAlarm()}
+                onOpenBatterySettings={() => void handleOpenBattery()}
+                onOpenAppDetailsSettings={() => void handleOpenAppInfo()}
+                mode="panel"
+              />
+
+              {/* Quick web notification toggle when running in a standard browser */}
+              {!isAndroidNative && browserNotifPermission !== 'unsupported' ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+                  <span className="text-[11px] text-[#003B24]/70">
+                    ব্রাউজার নোটিফিকেশন:{' '}
+                    <strong className="text-[#003B24]">
+                      {browserNotifPermission === 'granted' ? 'চালু আছে' : 'চালু নেই'}
+                    </strong>
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleRequestNotifications()}
+                      disabled={browserNotifPermission === 'granted'}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${
+                        browserNotifPermission === 'granted'
+                          ? 'bg-[#EAF7E8] text-[#008A2E] border-[#008A2E]/30'
+                          : 'bg-white text-[#003B24] border-[#003B24]/20 hover:bg-[#EAF7E8]'
+                      }`}
+                    >
+                      <Bell className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>
+                        {browserNotifPermission === 'granted'
+                          ? 'নোটিফিকেশন চালু আছে'
+                          : 'নোটিফিকেশন চালু করুন'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowPermissionModal(true)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#003B24]/20 bg-white text-xs font-semibold text-[#003B24] hover:bg-[#EAF7E8] cursor-pointer"
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5 text-[#008A2E]" aria-hidden="true" />
+                      <span>Full Setup Guide</span>
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+
+              {showPermissionModal ? (
+                <AdhanPermissionSetup
+                  isAndroidNative={isAndroidNative}
+                  pluginAvailable={pluginAvailable}
+                  permissions={androidPermissions}
+                  checking={checkingPermissions}
+                  nextSummary={nativeNextSummary}
+                  onRefresh={() => void refreshAdhanStateNow(true)}
+                  onRequestNotifications={() => void handleOpenNotifications()}
+                  onOpenExactAlarmSettings={() => void handleOpenExactAlarm()}
+                  onOpenBatterySettings={() => void handleOpenBattery()}
+                  onOpenAppDetailsSettings={() => void handleOpenAppInfo()}
+                  onClose={() => setShowPermissionModal(false)}
+                  mode="modal"
+                />
+              ) : null}
             </div>
-
-            {isAndroidNative ? (
-              <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
-                <button
-                  type="button"
-                  onClick={() => void handleRequestNotifications()}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border cursor-pointer ${
-                    androidPermissions.notifications
-                      ? 'bg-[#EAF7E8] text-[#008A2E] border-[#008A2E]/30'
-                      : 'bg-white text-[#B45309] border-[#FFD43B]'
-                  }`}
-                >
-                  {androidPermissions.notifications ? (
-                    <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                  ) : (
-                    <Bell className="w-3.5 h-3.5" aria-hidden="true" />
-                  )}
-                  <span>
-                    Notifications: {androidPermissions.notifications ? 'Allowed' : 'Allow'}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => void openAndroidExactAlarmSettings()}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border cursor-pointer ${
-                    androidPermissions.exactAlarms
-                      ? 'bg-[#EAF7E8] text-[#008A2E] border-[#008A2E]/30'
-                      : 'bg-white text-[#B45309] border-[#FFD43B]'
-                  }`}
-                >
-                  {androidPermissions.exactAlarms ? (
-                    <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                  ) : (
-                    <AlertCircle className="w-3.5 h-3.5" aria-hidden="true" />
-                  )}
-                  <span>
-                    Exact Alarm: {androidPermissions.exactAlarms ? 'Allowed' : 'Enable'}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => void openAndroidBatterySettings()}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border cursor-pointer ${
-                    androidPermissions.batteryOptimizationIgnored
-                      ? 'bg-[#EAF7E8] text-[#008A2E] border-[#008A2E]/30'
-                      : 'bg-white text-[#B45309] border-[#FFD43B]'
-                  }`}
-                >
-                  {androidPermissions.batteryOptimizationIgnored ? (
-                    <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                  ) : (
-                    <AlertCircle className="w-3.5 h-3.5" aria-hidden="true" />
-                  )}
-                  <span>
-                    Battery: {androidPermissions.batteryOptimizationIgnored ? 'Unrestricted' : 'Fix'}
-                  </span>
-                </button>
-              </div>
-            ) : browserNotifPermission !== 'unsupported' ? (
-              <button
-                type="button"
-                onClick={() => void handleRequestNotifications()}
-                disabled={browserNotifPermission === 'granted'}
-                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border text-xs font-semibold cursor-pointer ${
-                  browserNotifPermission === 'granted'
-                    ? 'bg-[#EAF7E8] text-[#008A2E] border-[#008A2E]/30'
-                    : 'bg-white text-[#003B24] border-[#003B24]/20 hover:bg-[#EAF7E8]'
-                }`}
-              >
-                <Bell className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>
-                  {browserNotifPermission === 'granted'
-                    ? 'নোটিফিকেশন চালু আছে'
-                    : 'নোটিফিকেশন চালু করুন'}
-                </span>
-              </button>
-            ) : null}
-          </div>
-
-          <p className="text-[11px] leading-relaxed text-[#003B24]/70">
-            {isAndroidNative
-              ? 'GENIE BAZAR Android অ্যাপে লক স্ক্রিন, ব্যাকগ্রাউন্ড বা অন্য অ্যাপ ব্যবহারের সময়ও স্বয়ংক্রিয়ভাবে আজান বাজবে এবং ফোন রিস্টার্টের পরও শিডিউল রিসেট হবে। নির্ভুল সময়ের জন্য Notifications, Alarms & Reminders (Exact Alarm) এবং Battery Unrestricted অনুমতি দিন। (মনে রাখবেন: অ্যাপটি Force Stop করলে বা Android OS পারমিশন ব্লক করলে আজান নাও বাজতে পারে।)'
-              : 'ব্রাউজারে পেজ খোলা থাকলে নির্ধারিত ওয়াক্তে স্বয়ংক্রিয়ভাবে আজান বাজবে। ফোন লক স্ক্রিন বা অ্যাপ বন্ধ অবস্থাতেও আজান শোনার জন্য GENIE BAZAR Android অ্যাপ ইনস্টল করে Notifications, Exact Alarm এবং Battery Unrestricted অনুমতি দিন।'}
-          </p>
-        </div>
+          );
+        })()}
       </section>
 
       {/* Five Waqt Prayer Cards */}

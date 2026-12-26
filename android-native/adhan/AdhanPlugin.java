@@ -73,9 +73,20 @@ public class AdhanPlugin extends Plugin {
         return res;
     }
 
+    private void openAppDetailsInternal(Context ctx) {
+        Intent details = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+        details.setData(Uri.parse("package:" + ctx.getPackageName()));
+        details.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        ctx.startActivity(details);
+    }
+
     @PluginMethod
     public void getState(PluginCall call) {
         Context ctx = getContext();
+        // Automatically refresh alarm schedules when user returns with Automatic Adhan ON
+        if (AdhanPreferences.isEnabled(ctx)) {
+            AdhanScheduler.ensureScheduledFromPrefs(ctx);
+        }
         call.resolve(buildStateObject(ctx));
     }
 
@@ -197,7 +208,11 @@ public class AdhanPlugin extends Plugin {
 
     @PluginMethod
     public void getPermissions(PluginCall call) {
-        call.resolve(buildPermissionObject(getContext()));
+        Context ctx = getContext();
+        if (AdhanPreferences.isEnabled(ctx)) {
+            AdhanScheduler.ensureScheduledFromPrefs(ctx);
+        }
+        call.resolve(buildPermissionObject(ctx));
     }
 
     @PluginMethod
@@ -213,26 +228,33 @@ public class AdhanPlugin extends Plugin {
 
     @PermissionCallback
     private void notificationsCallback(PluginCall call) {
-        call.resolve(buildPermissionObject(getContext()));
+        Context ctx = getContext();
+        if (AdhanPreferences.isEnabled(ctx)) {
+            AdhanScheduler.ensureScheduledFromPrefs(ctx);
+        }
+        call.resolve(buildPermissionObject(ctx));
     }
 
     @PluginMethod
     public void openExactAlarmSettings(PluginCall call) {
         Context ctx = getContext();
         try {
-            Intent intent;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                intent = new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM);
+                Intent intent = new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM);
                 intent.setData(Uri.parse("package:" + ctx.getPackageName()));
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(intent);
             } else {
-                intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
-                intent.setData(Uri.parse("package:" + ctx.getPackageName()));
+                openAppDetailsInternal(ctx);
             }
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            ctx.startActivity(intent);
             call.resolve();
         } catch (Throwable t) {
-            call.reject("Unable to open exact alarm settings: " + t.getMessage());
+            try {
+                openAppDetailsInternal(ctx);
+                call.resolve();
+            } catch (Throwable t2) {
+                call.reject("Unable to open exact alarm settings: " + t2.getMessage());
+            }
         }
     }
 
@@ -240,16 +262,14 @@ public class AdhanPlugin extends Plugin {
     public void openBatteryOptimizationSettings(PluginCall call) {
         Context ctx = getContext();
         try {
-            Intent intent;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
                 intent.setData(Uri.parse("package:" + ctx.getPackageName()));
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(intent);
             } else {
-                intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
-                intent.setData(Uri.parse("package:" + ctx.getPackageName()));
+                openAppDetailsInternal(ctx);
             }
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            ctx.startActivity(intent);
             call.resolve();
         } catch (Throwable t) {
             try {
@@ -258,7 +278,12 @@ public class AdhanPlugin extends Plugin {
                 ctx.startActivity(fallback);
                 call.resolve();
             } catch (Throwable t2) {
-                call.reject("Unable to open battery settings: " + t2.getMessage());
+                try {
+                    openAppDetailsInternal(ctx);
+                    call.resolve();
+                } catch (Throwable t3) {
+                    call.reject("Unable to open battery settings: " + t3.getMessage());
+                }
             }
         }
     }
@@ -267,19 +292,32 @@ public class AdhanPlugin extends Plugin {
     public void openNotificationSettings(PluginCall call) {
         Context ctx = getContext();
         try {
-            Intent intent;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+                Intent intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
                 intent.putExtra(Settings.EXTRA_APP_PACKAGE, ctx.getPackageName());
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(intent);
             } else {
-                intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
-                intent.setData(Uri.parse("package:" + ctx.getPackageName()));
+                openAppDetailsInternal(ctx);
             }
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            ctx.startActivity(intent);
             call.resolve();
         } catch (Throwable t) {
-            call.reject("Unable to open notification settings: " + t.getMessage());
+            try {
+                openAppDetailsInternal(ctx);
+                call.resolve();
+            } catch (Throwable t2) {
+                call.reject("Unable to open notification settings: " + t2.getMessage());
+            }
+        }
+    }
+
+    @PluginMethod
+    public void openAppDetailsSettings(PluginCall call) {
+        try {
+            openAppDetailsInternal(getContext());
+            call.resolve();
+        } catch (Throwable t) {
+            call.reject("Unable to open app settings: " + t.getMessage());
         }
     }
 }
