@@ -145,12 +145,13 @@ public class AdhanPlugin extends Plugin {
                 school
         );
 
-        if (call.hasOption("enabled")) {
+        JSObject data = call.getData();
+        if (data != null && data.has("enabled") && !data.isNull("enabled")) {
             Boolean enabled = call.getBoolean("enabled", true);
             AdhanPreferences.setEnabled(ctx, enabled == null || enabled);
         }
-        if (call.hasOption("volume")) {
-            Double vol = call.getDouble("volume", AdhanPreferences.getVolume(ctx));
+        if (data != null && data.has("volume") && !data.isNull("volume")) {
+            Double vol = call.getDouble("volume", Double.valueOf((double) AdhanPreferences.getVolume(ctx)));
             if (vol != null) {
                 AdhanPreferences.setVolume(ctx, vol.floatValue());
             }
