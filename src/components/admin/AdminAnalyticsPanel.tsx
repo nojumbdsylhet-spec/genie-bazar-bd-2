@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   Activity,
   BarChart3,
@@ -6,6 +7,7 @@ import {
   Lock,
   Monitor,
   RefreshCw,
+  RotateCcw,
   Smartphone,
   Tablet,
   Unlock,
@@ -23,6 +25,8 @@ interface AdminAnalyticsPanelProps {
   gamingZoneLocked?: boolean;
   togglingGamingLock?: boolean;
   onToggleGamingLock?: (locked: boolean) => void;
+  resettingViews?: boolean;
+  onResetViews?: () => void;
 }
 
 function formatViewLabel(view: string): string {
@@ -57,7 +61,11 @@ export function AdminAnalyticsPanel({
   gamingZoneLocked = false,
   togglingGamingLock = false,
   onToggleGamingLock,
+  resettingViews = false,
+  onResetViews,
 }: AdminAnalyticsPanelProps) {
+  const [confirmingReset, setConfirmingReset] = useState(false);
+
   if (loading && !analytics) {
     return (
       <div className="bg-white border border-[#003B24]/12 rounded-xl p-12 flex items-center justify-center">
@@ -104,17 +112,61 @@ export function AdminAnalyticsPanel({
           <p className="text-xs text-[#003B24]/65 mt-1">
             Real-time session heartbeats, daily/weekly/monthly visitor counts, page views, and HTML5 arcade statistics (updates every 10s).
           </p>
+          {analytics.reset_at ? (
+            <p className="text-[11px] font-medium text-[#008A2E] mt-1 font-mono-num">
+              Counting views from: {formatDateTime(analytics.reset_at)}
+            </p>
+          ) : null}
         </div>
 
-        <button
-          type="button"
-          onClick={onRefresh}
-          disabled={loading}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#008A2E] text-white text-xs font-semibold hover:bg-[#003B24] disabled:opacity-60 cursor-pointer shrink-0"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
-          <span>{loading ? 'Refreshing...' : 'Refresh Live'}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {onResetViews ? (
+            confirmingReset ? (
+              <div className="inline-flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmingReset(false);
+                    onResetViews();
+                  }}
+                  disabled={resettingViews}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-red-600 text-white text-xs font-semibold hover:bg-red-700 disabled:opacity-60 cursor-pointer"
+                >
+                  <RotateCcw className={`w-3.5 h-3.5 ${resettingViews ? 'animate-spin' : ''}`} aria-hidden="true" />
+                  <span>{resettingViews ? 'Resetting...' : 'Confirm Reset'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmingReset(false)}
+                  disabled={resettingViews}
+                  className="px-3 py-2 rounded-lg border border-[#003B24]/20 text-[#003B24] text-xs font-semibold hover:bg-[#EAF7E8] cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmingReset(true)}
+                disabled={resettingViews}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#003B24]/20 text-[#003B24] text-xs font-semibold hover:bg-[#EAF7E8] disabled:opacity-60 cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Reset Counter</span>
+              </button>
+            )
+          ) : null}
+
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#008A2E] text-white text-xs font-semibold hover:bg-[#003B24] disabled:opacity-60 cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+            <span>{loading ? 'Refreshing...' : 'Refresh Live'}</span>
+          </button>
+        </div>
       </div>
 
       {/* Quick Admin Gaming Zone Lock / Unlock Bar */}

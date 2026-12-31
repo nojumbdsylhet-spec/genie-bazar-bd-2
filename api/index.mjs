@@ -396,6 +396,45 @@ import Database from "better-sqlite3";
 import fs from "fs";
 import path from "path";
 import zlib from "zlib";
+
+// server/standardCategories.ts
+var STANDARD_ECOMMERCE_CATEGORIES = [
+  { name: "Electronics & Gadgets", slug: "electronics-gadgets", description: "Smart devices, everyday electronics, and tech essentials." },
+  { name: "Smartphones & Tablets", slug: "smartphones-tablets", description: "Mobile phones, tablets, and feature phones." },
+  { name: "Mobile Accessories", slug: "mobile-accessories", description: "Chargers, cables, power banks, cases, and screen protectors." },
+  { name: "Computers & Laptops", slug: "computers-laptops", description: "Laptops, desktops, monitors, keyboards, and storage." },
+  { name: "Audio & Headphones", slug: "audio-headphones", description: "Earbuds, wireless headphones, speakers, and microphones." },
+  { name: "Watches & Wearables", slug: "watches-wearables", description: "Smartwatches, fitness bands, and classic wristwatches." },
+  { name: "Cameras & Photography", slug: "cameras-photography", description: "DSLR cameras, tripods, gimbals, and studio lighting." },
+  { name: "Gaming & Consoles", slug: "gaming-consoles", description: "Controllers, headsets, gaming chairs, and accessories." },
+  { name: "Men's Fashion", slug: "mens-fashion", description: "Shirts, t-shirts, jeans, trousers, and men\u2019s apparel." },
+  { name: "Women's Fashion", slug: "womens-fashion", description: "Sarees, kurtis, dresses, tops, and everyday wear." },
+  { name: "Traditional & Ethnic Wear", slug: "traditional-ethnic-wear", description: "Panjabi, fatua, salwar kameez, and festive collections." },
+  { name: "Shoes & Footwear", slug: "shoes-footwear", description: "Sneakers, formal shoes, sandals, and casual footwear." },
+  { name: "Bags & Luggage", slug: "bags-luggage", description: "Backpacks, handbags, wallets, and travel luggage." },
+  { name: "Jewellery & Accessories", slug: "jewellery-accessories", description: "Necklaces, earrings, bracelets, belts, and sunglasses." },
+  { name: "Health & Beauty", slug: "health-beauty", description: "Personal care, wellness devices, and beauty essentials." },
+  { name: "Skincare & Haircare", slug: "skincare-haircare", description: "Cleansers, serums, shampoos, oils, and daily care." },
+  { name: "Perfumes & Fragrances", slug: "perfumes-fragrances", description: "Perfumes, body sprays, attar, and gift sets." },
+  { name: "Groceries & Daily Essentials", slug: "groceries-essentials", description: "Pantry staples, oil, rice, spices, and household goods." },
+  { name: "Food & Beverages", slug: "food-beverages", description: "Snacks, tea, coffee, honey, organic foods, and drinks." },
+  { name: "Home & Kitchen", slug: "home-kitchen", description: "Cookware, dining, organizers, bedding, and kitchen tools." },
+  { name: "Home Appliances", slug: "home-appliances", description: "Blenders, kettles, irons, fans, rice cookers, and more." },
+  { name: "Furniture & Decor", slug: "furniture-decor", description: "Racks, lamps, wall art, curtains, and living space decor." },
+  { name: "Baby, Kids & Maternity", slug: "baby-kids-maternity", description: "Baby care, diapers, kids clothing, and maternity items." },
+  { name: "Toys & Hobbies", slug: "toys-hobbies", description: "Educational toys, puzzles, RC toys, and collectibles." },
+  { name: "Sports & Fitness", slug: "sports-fitness", description: "Gym gear, yoga mats, sportswear, and outdoor games." },
+  { name: "Books & Stationery", slug: "books-stationery", description: "Books, notebooks, pens, art supplies, and office tools." },
+  { name: "Automotive & Motorbike", slug: "automotive-motorbike", description: "Helmets, car care, tools, and riding accessories." },
+  { name: "Tools & Hardware", slug: "tools-hardware", description: "Hand tools, power tools, electricals, and home repair." },
+  { name: "Pet Supplies", slug: "pet-supplies", description: "Pet food, grooming, bowls, litter, and accessories." },
+  { name: "Islamic & Lifestyle", slug: "islamic-lifestyle", description: "Prayer mats, tasbih, caps, Islamic books, and attar." },
+  { name: "Gifts & Occasions", slug: "gifts-occasions", description: "Gift boxes, flowers, Eid/wedding gifts, and party items." },
+  { name: "Garden & Outdoor", slug: "garden-outdoor", description: "Planters, seeds, gardening tools, and patio items." }
+];
+var STANDARD_CATEGORIES_SEED_KEY = "_standard_categories_seeded_v1";
+
+// server/db.ts
 var DATA_DIR = process.env.VERCEL ? path.resolve("/tmp", "geniebazar-data") : path.resolve(process.cwd(), "data");
 var UPLOADS_DIR = path.resolve(DATA_DIR, "uploads");
 if (!fs.existsSync(DATA_DIR)) {
@@ -736,6 +775,22 @@ function seedDefaults(database = db) {
       upsertSetting.run("_demo_shop_cleaned", "true");
     }
     upsertSetting.run("_initial_seed_done", "true");
+    const stdCatFlag = database.prepare("SELECT value FROM settings WHERE key = ?").get(STANDARD_CATEGORIES_SEED_KEY);
+    if (stdCatFlag?.value !== "true") {
+      const existingCats = database.prepare("SELECT slug, name, sort_order FROM categories").all();
+      const existingSlugs = new Set(existingCats.map((r) => r.slug.toLowerCase().trim()));
+      const existingNames = new Set(existingCats.map((r) => r.name.toLowerCase().trim()));
+      let nextOrder = existingCats.reduce((max, r) => Math.max(max, Number(r.sort_order || 0)), 0) + 1;
+      const insCat = database.prepare(
+        "INSERT OR IGNORE INTO categories (name, slug, description, sort_order, is_active) VALUES (?, ?, ?, ?, 1)"
+      );
+      for (const c of STANDARD_ECOMMERCE_CATEGORIES) {
+        if (!existingSlugs.has(c.slug.toLowerCase()) && !existingNames.has(c.name.toLowerCase())) {
+          insCat.run(c.name, c.slug, c.description, nextOrder++);
+        }
+      }
+      database.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").run(STANDARD_CATEGORIES_SEED_KEY, "true");
+    }
   });
   seedTx();
 }
@@ -1187,9 +1242,39 @@ function formatVisitorCode(visitorId) {
   const hash = crypto.createHash("sha256").update(visitorId).digest("hex").slice(0, 6).toUpperCase();
   return `GB-${hash}`;
 }
-function getAnalyticsBoundaries() {
+var ANALYTICS_RESET_KEY = "analytics_reset_at";
+var DEFAULT_ANALYTICS_RESET_AT = "2026-12-31T16:22:27.000Z";
+function resolveEffectiveResetAt(raw) {
+  if (raw && typeof raw === "string") {
+    const parsed = Date.parse(raw);
+    if (Number.isFinite(parsed)) {
+      return new Date(parsed).toISOString();
+    }
+  }
+  return DEFAULT_ANALYTICS_RESET_AT;
+}
+function maxIso(a, b) {
+  return a >= b ? a : b;
+}
+function getAnalyticsResetAt() {
+  try {
+    const row = db.prepare("SELECT value FROM settings WHERE key = ?").get(ANALYTICS_RESET_KEY);
+    return resolveEffectiveResetAt(row?.value);
+  } catch {
+    return DEFAULT_ANALYTICS_RESET_AT;
+  }
+}
+function resetViewCounter() {
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  db.prepare(
+    `INSERT INTO settings (key, value) VALUES (?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`
+  ).run(ANALYTICS_RESET_KEY, nowIso);
+  return nowIso;
+}
+function getAnalyticsBoundaries(resetAt) {
   const now = /* @__PURE__ */ new Date();
-  const onlineCutoff = new Date(now.getTime() - 60 * 1e3).toISOString();
+  const rawOnlineCutoff = new Date(now.getTime() - 60 * 1e3).toISOString();
   const bstOffsetMs = 6 * 60 * 60 * 1e3;
   const bstNow = new Date(now.getTime() + bstOffsetMs);
   const bstMidnight = Date.UTC(
@@ -1197,10 +1282,16 @@ function getAnalyticsBoundaries() {
     bstNow.getUTCMonth(),
     bstNow.getUTCDate()
   );
-  const todayStart = new Date(bstMidnight - bstOffsetMs).toISOString();
-  const weekStart = new Date(bstMidnight - 6 * 24 * 60 * 60 * 1e3 - bstOffsetMs).toISOString();
-  const monthStart = new Date(bstMidnight - 29 * 24 * 60 * 60 * 1e3 - bstOffsetMs).toISOString();
-  return { onlineCutoff, todayStart, weekStart, monthStart };
+  const rawTodayStart = new Date(bstMidnight - bstOffsetMs).toISOString();
+  const rawWeekStart = new Date(bstMidnight - 6 * 24 * 60 * 60 * 1e3 - bstOffsetMs).toISOString();
+  const rawMonthStart = new Date(bstMidnight - 29 * 24 * 60 * 60 * 1e3 - bstOffsetMs).toISOString();
+  const effectiveReset = resolveEffectiveResetAt(resetAt);
+  return {
+    onlineCutoff: maxIso(rawOnlineCutoff, effectiveReset),
+    todayStart: maxIso(rawTodayStart, effectiveReset),
+    weekStart: maxIso(rawWeekStart, effectiveReset),
+    monthStart: maxIso(rawMonthStart, effectiveReset)
+  };
 }
 function recordVisitorHeartbeat(params) {
   const now = (/* @__PURE__ */ new Date()).toISOString();
@@ -1272,13 +1363,14 @@ function recordGamePlay(params) {
   tx();
 }
 function getPublicAnalyticsSummary() {
-  const { onlineCutoff, todayStart, weekStart, monthStart } = getAnalyticsBoundaries();
+  const resetAt = getAnalyticsResetAt();
+  const { onlineCutoff, todayStart, weekStart, monthStart } = getAnalyticsBoundaries(resetAt);
   const onlineRow = db.prepare(
     `SELECT COUNT(DISTINCT visitor_id) AS c
        FROM visitor_sessions
        WHERE is_online = 1 AND last_seen_at >= ?`
   ).get(onlineCutoff);
-  const totalUniqueRow = db.prepare("SELECT COUNT(DISTINCT visitor_id) AS c FROM visitor_sessions").get();
+  const totalUniqueRow = db.prepare("SELECT COUNT(DISTINCT visitor_id) AS c FROM visitor_sessions WHERE last_seen_at >= ?").get(resetAt);
   const todayRow = db.prepare(
     "SELECT COUNT(DISTINCT visitor_id) AS c FROM visitor_sessions WHERE last_seen_at >= ?"
   ).get(todayStart);
@@ -1288,7 +1380,7 @@ function getPublicAnalyticsSummary() {
   const monthRow = db.prepare(
     "SELECT COUNT(DISTINCT visitor_id) AS c FROM visitor_sessions WHERE last_seen_at >= ?"
   ).get(monthStart);
-  const totalViewsRow = db.prepare("SELECT COUNT(*) AS c FROM page_views").get();
+  const totalViewsRow = db.prepare("SELECT COUNT(*) AS c FROM page_views WHERE created_at >= ?").get(resetAt);
   const todayViewsRow = db.prepare("SELECT COUNT(*) AS c FROM page_views WHERE created_at >= ?").get(todayStart);
   const totalGamesRow = db.prepare("SELECT COUNT(*) AS c FROM game_plays").get();
   return {
@@ -1303,8 +1395,9 @@ function getPublicAnalyticsSummary() {
   };
 }
 function getAdminAnalytics() {
+  const resetAt = getAnalyticsResetAt();
   const summary = getPublicAnalyticsSummary();
-  const { onlineCutoff } = getAnalyticsBoundaries();
+  const { onlineCutoff } = getAnalyticsBoundaries(resetAt);
   const activeRows = db.prepare(
     `SELECT session_id, visitor_id, current_view, current_game, device_type, first_seen_at, last_seen_at
        FROM visitor_sessions
@@ -1365,9 +1458,10 @@ function getAdminAnalytics() {
          COUNT(*) AS views,
          COUNT(DISTINCT visitor_id) AS unique_visitors
        FROM page_views
+       WHERE created_at >= ?
        GROUP BY view_name
        ORDER BY views DESC`
-  ).all();
+  ).all(resetAt);
   const page_breakdown = pageRows.map((r) => ({
     view_name: String(r.view_name),
     views: Number(r.views || 0),
@@ -1385,12 +1479,13 @@ function getAdminAnalytics() {
     const dayStart = new Date(dayUtc - bstOffsetMs).toISOString();
     const dayEnd = new Date(dayUtc + 24 * 60 * 60 * 1e3 - bstOffsetMs).toISOString();
     const labelDate = new Date(dayUtc).toISOString().slice(0, 10);
+    const effectiveDayStart = maxIso(dayStart, resetAt);
     const vRow = db.prepare(
       "SELECT COUNT(DISTINCT visitor_id) AS c FROM visitor_sessions WHERE last_seen_at >= ? AND last_seen_at < ?"
-    ).get(dayStart, dayEnd);
+    ).get(effectiveDayStart, dayEnd);
     const pvRow = db.prepare(
       "SELECT COUNT(*) AS c FROM page_views WHERE created_at >= ? AND created_at < ?"
-    ).get(dayStart, dayEnd);
+    ).get(effectiveDayStart, dayEnd);
     const gpRow = db.prepare(
       "SELECT COUNT(*) AS c FROM game_plays WHERE played_at >= ? AND played_at < ?"
     ).get(dayStart, dayEnd);
@@ -1422,7 +1517,8 @@ function getAdminAnalytics() {
     game_stats,
     page_breakdown,
     daily_traffic,
-    recent_game_plays
+    recent_game_plays,
+    reset_at: resetAt
   };
 }
 
@@ -1919,7 +2015,7 @@ async function getRawSettingsMap2(includePrivate = false) {
   const client = includePrivate ? getSupabaseAdmin() : getSupabaseReader();
   let query = client.from("store_settings").select("key, value");
   if (!includePrivate) {
-    query = query.neq("key", "whatsapp_number").neq("key", "_initial_seed_done");
+    query = query.neq("key", "whatsapp_number").neq("key", "_initial_seed_done").neq("key", "analytics_reset_at");
   }
   const { data, error } = await query;
   if (error) throwSupabaseError("getRawSettingsMap", error);
@@ -2021,7 +2117,63 @@ async function updateSettings2(updates) {
   }
   return getAdminSettings2();
 }
+var standardCategoriesPromise = null;
+var standardCategoriesSeededMem = false;
+async function ensureStandardCategories() {
+  if (standardCategoriesSeededMem) return;
+  if (!hasSupabaseServiceRole()) return;
+  if (standardCategoriesPromise) return standardCategoriesPromise;
+  standardCategoriesPromise = (async () => {
+    try {
+      const client = getSupabaseAdmin();
+      const { data: flag } = await client.from("store_settings").select("value").eq("key", STANDARD_CATEGORIES_SEED_KEY).maybeSingle();
+      if (flag?.value === "true") {
+        standardCategoriesSeededMem = true;
+        return;
+      }
+      const { data: existingRows, error: fetchErr } = await client.from("categories").select("slug, name, sort_order");
+      if (fetchErr) return;
+      const existingSlugs = new Set(
+        (existingRows || []).map((r) => String(r.slug || "").toLowerCase().trim())
+      );
+      const existingNames = new Set(
+        (existingRows || []).map((r) => String(r.name || "").toLowerCase().trim())
+      );
+      let nextOrder = (existingRows || []).reduce(
+        (max, r) => Math.max(max, Number(r.sort_order || 0)),
+        0
+      ) + 1;
+      const toInsert = STANDARD_ECOMMERCE_CATEGORIES.filter(
+        (c) => !existingSlugs.has(c.slug.toLowerCase()) && !existingNames.has(c.name.toLowerCase())
+      ).map((c) => ({
+        name: c.name,
+        slug: c.slug,
+        description: c.description,
+        sort_order: nextOrder++,
+        is_active: true
+      }));
+      if (toInsert.length > 0) {
+        const { error: insErr } = await client.from("categories").insert(toInsert);
+        if (insErr) return;
+      }
+      await client.from("store_settings").upsert(
+        {
+          key: STANDARD_CATEGORIES_SEED_KEY,
+          value: "true",
+          updated_at: (/* @__PURE__ */ new Date()).toISOString()
+        },
+        { onConflict: "key" }
+      );
+      standardCategoriesSeededMem = true;
+    } catch {
+    } finally {
+      standardCategoriesPromise = null;
+    }
+  })();
+  return standardCategoriesPromise;
+}
 async function listCategories2(onlyActive = false) {
+  await ensureStandardCategories();
   const client = onlyActive ? getSupabaseReader() : getSupabaseAdmin();
   let query = client.from("categories").select("*").order("sort_order", { ascending: true }).order("id", { ascending: true });
   if (onlyActive) {
@@ -2897,9 +3049,43 @@ function formatVisitorCode2(visitorId) {
   const hash = crypto3.createHash("sha256").update(visitorId).digest("hex").slice(0, 6).toUpperCase();
   return `GB-${hash}`;
 }
-function getAnalyticsBoundaries2() {
+var ANALYTICS_RESET_KEY2 = "analytics_reset_at";
+var DEFAULT_ANALYTICS_RESET_AT2 = "2026-12-31T16:22:27.000Z";
+function resolveEffectiveResetAt2(raw) {
+  if (raw && typeof raw === "string") {
+    const parsed = Date.parse(raw);
+    if (Number.isFinite(parsed)) {
+      return new Date(parsed).toISOString();
+    }
+  }
+  return DEFAULT_ANALYTICS_RESET_AT2;
+}
+function maxIso2(a, b) {
+  return a >= b ? a : b;
+}
+async function getAnalyticsResetAt2(client) {
+  try {
+    const { data, error } = await client.from("store_settings").select("value").eq("key", ANALYTICS_RESET_KEY2).maybeSingle();
+    if (error || !data?.value) return DEFAULT_ANALYTICS_RESET_AT2;
+    return resolveEffectiveResetAt2(String(data.value));
+  } catch {
+    return DEFAULT_ANALYTICS_RESET_AT2;
+  }
+}
+async function resetViewCounter2() {
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  if (!hasSupabaseServiceRole()) return nowIso;
+  const client = getSupabaseAdmin();
+  const { error } = await client.from("store_settings").upsert(
+    { key: ANALYTICS_RESET_KEY2, value: nowIso, updated_at: nowIso },
+    { onConflict: "key" }
+  );
+  if (error) throwSupabaseError("resetViewCounter", error);
+  return nowIso;
+}
+function getAnalyticsBoundaries2(resetAt) {
   const now = /* @__PURE__ */ new Date();
-  const onlineCutoff = new Date(now.getTime() - 60 * 1e3).toISOString();
+  const rawOnlineCutoff = new Date(now.getTime() - 60 * 1e3).toISOString();
   const bstOffsetMs = 6 * 60 * 60 * 1e3;
   const bstNow = new Date(now.getTime() + bstOffsetMs);
   const bstMidnight = Date.UTC(
@@ -2907,10 +3093,16 @@ function getAnalyticsBoundaries2() {
     bstNow.getUTCMonth(),
     bstNow.getUTCDate()
   );
-  const todayStart = new Date(bstMidnight - bstOffsetMs).toISOString();
-  const weekStart = new Date(bstMidnight - 6 * 24 * 60 * 60 * 1e3 - bstOffsetMs).toISOString();
-  const monthStart = new Date(bstMidnight - 29 * 24 * 60 * 60 * 1e3 - bstOffsetMs).toISOString();
-  return { onlineCutoff, todayStart, weekStart, monthStart };
+  const rawTodayStart = new Date(bstMidnight - bstOffsetMs).toISOString();
+  const rawWeekStart = new Date(bstMidnight - 6 * 24 * 60 * 60 * 1e3 - bstOffsetMs).toISOString();
+  const rawMonthStart = new Date(bstMidnight - 29 * 24 * 60 * 60 * 1e3 - bstOffsetMs).toISOString();
+  const effectiveReset = resolveEffectiveResetAt2(resetAt);
+  return {
+    onlineCutoff: maxIso2(rawOnlineCutoff, effectiveReset),
+    todayStart: maxIso2(rawTodayStart, effectiveReset),
+    weekStart: maxIso2(rawWeekStart, effectiveReset),
+    monthStart: maxIso2(rawMonthStart, effectiveReset)
+  };
 }
 async function recordVisitorHeartbeat2(params) {
   if (!hasSupabaseServiceRole()) return;
@@ -2993,10 +3185,11 @@ async function getPublicAnalyticsSummary2() {
     };
   }
   const client = getSupabaseAdmin();
-  const { onlineCutoff, todayStart, weekStart, monthStart } = getAnalyticsBoundaries2();
+  const resetAt = await getAnalyticsResetAt2(client);
+  const { onlineCutoff, todayStart, weekStart, monthStart } = getAnalyticsBoundaries2(resetAt);
   const [sessionsRes, totalViewsRes, todayViewsRes, totalGamesRes] = await Promise.all([
-    client.from("visitor_sessions").select("visitor_id, last_seen_at, is_online"),
-    client.from("page_views").select("id", { count: "exact", head: true }),
+    client.from("visitor_sessions").select("visitor_id, last_seen_at, is_online").gte("last_seen_at", resetAt),
+    client.from("page_views").select("id", { count: "exact", head: true }).gte("created_at", resetAt),
     client.from("page_views").select("id", { count: "exact", head: true }).gte("created_at", todayStart),
     client.from("game_plays").select("id", { count: "exact", head: true })
   ]);
@@ -3028,11 +3221,12 @@ async function getPublicAnalyticsSummary2() {
 }
 async function getAdminAnalytics2() {
   const client = getSupabaseAdmin();
+  const resetAt = await getAnalyticsResetAt2(client);
   const summary = await getPublicAnalyticsSummary2();
-  const { onlineCutoff } = getAnalyticsBoundaries2();
+  const { onlineCutoff } = getAnalyticsBoundaries2(resetAt);
   const [sessionsRes, pageViewsRes, gamePlaysRes] = await Promise.all([
-    client.from("visitor_sessions").select("*").order("last_seen_at", { ascending: false }),
-    client.from("page_views").select("visitor_id, view_name, created_at"),
+    client.from("visitor_sessions").select("*").gte("last_seen_at", resetAt).order("last_seen_at", { ascending: false }),
+    client.from("page_views").select("visitor_id, view_name, created_at").gte("created_at", resetAt),
     client.from("game_plays").select("*").order("id", { ascending: false })
   ]);
   const allSessions = sessionsRes.data || [];
@@ -3115,11 +3309,12 @@ async function getAdminAnalytics2() {
     const dayStart = new Date(dayUtc - bstOffsetMs).toISOString();
     const dayEnd = new Date(dayUtc + 24 * 60 * 60 * 1e3 - bstOffsetMs).toISOString();
     const labelDate = new Date(dayUtc).toISOString().slice(0, 10);
+    const effectiveDayStart = maxIso2(dayStart, resetAt);
     const dayVisitors = new Set(
-      allSessions.filter((s) => String(s.last_seen_at) >= dayStart && String(s.last_seen_at) < dayEnd).map((s) => String(s.visitor_id))
+      allSessions.filter((s) => String(s.last_seen_at) >= effectiveDayStart && String(s.last_seen_at) < dayEnd).map((s) => String(s.visitor_id))
     );
     const dayViews = allPageViews.filter(
-      (pv) => String(pv.created_at) >= dayStart && String(pv.created_at) < dayEnd
+      (pv) => String(pv.created_at) >= effectiveDayStart && String(pv.created_at) < dayEnd
     ).length;
     const dayPlays = allGamePlays.filter(
       (gp) => String(gp.played_at) >= dayStart && String(gp.played_at) < dayEnd
@@ -3146,7 +3341,8 @@ async function getAdminAnalytics2() {
     game_stats,
     page_breakdown,
     daily_traffic,
-    recent_game_plays
+    recent_game_plays,
+    reset_at: resetAt
   };
 }
 
@@ -3712,6 +3908,12 @@ async function getAdminAnalytics3() {
   if (await canUseSupabase()) return getAdminAnalytics2();
   return getAdminAnalytics();
 }
+async function resetViewCounter3() {
+  if (await canUseSupabase()) return resetViewCounter2();
+  const resetAt = resetViewCounter();
+  await persistDbAfterWrite();
+  return resetAt;
+}
 
 // server/communityStore.ts
 var RETENTION_DAYS = 3;
@@ -3787,6 +3989,9 @@ async function readExtJson(key, fallback) {
   }
 }
 async function writeExtJson(key, value) {
+  if (key === EXT_KEYS.news || key === EXT_KEYS.flags) {
+    newsPublicCache = null;
+  }
   const serialized = JSON.stringify(value);
   if (await canUseSupabase()) {
     const client = getSupabaseAdmin();
@@ -5014,51 +5219,94 @@ function toPublicNewsArticle(a) {
     expires_at: a.expires_at
   };
 }
-async function getPublicDailyNews() {
-  const flags = await getFeatureFlags();
-  let state = await readExtJson(EXT_KEYS.news, DEFAULT_NEWS_STATE);
-  state = await ensureNewsSeeded(state);
-  if (flags.daily_news_enabled && state.config?.auto_collect && state.sources?.some((s) => s.is_active)) {
-    const res = await collectApprovedNews(false);
-    state = res.state;
-  } else {
-    const lifecycle = runNewsLifecycle(state);
-    state = lifecycle.state;
-    if (lifecycle.changed) {
-      await writeExtJson(EXT_KEYS.news, state);
-    }
-  }
+var NEWS_PUBLIC_CACHE_TTL_MS = 6e4;
+var newsPublicCache = null;
+var newsBackgroundRefreshRunning = false;
+function buildPublicNewsPayload(state, enabled) {
   const now = Date.now();
-  const expiryHours = Math.min(24, Math.max(1, Number(state.config?.expiry_hours) || DEFAULT_NEWS_EXPIRY_HOURS));
-  const retryCutoffMs = now - 6 * 60 * 60 * 1e3;
-  const backfillTargets = (state.articles || []).filter(
-    (a) => a.status === "published" && Date.parse(a.expires_at) > now && !a.image_url && a.link && (!a.image_checked_at || Date.parse(a.image_checked_at) < retryCutoffMs)
-  ).slice(0, 12);
-  if (backfillTargets.length > 0) {
-    const checkedIso = (/* @__PURE__ */ new Date()).toISOString();
-    let updatedAny = false;
-    await Promise.all(
-      backfillTargets.map(async (article) => {
-        const img = await fetchArticleOgImage(article.link);
-        article.image_checked_at = checkedIso;
-        if (img) {
-          article.image_url = img;
-          article.image_alt = article.title.slice(0, 140);
-        }
-        updatedAny = true;
-      })
-    );
-    if (updatedAny) {
-      await writeExtJson(EXT_KEYS.news, state);
-    }
-  }
+  const expiryHours = Math.min(
+    24,
+    Math.max(1, Number(state.config?.expiry_hours) || DEFAULT_NEWS_EXPIRY_HOURS)
+  );
   const latest = (state.articles || []).filter((a) => a.status === "published" && Date.parse(a.expires_at) > now).sort((a, b) => Date.parse(b.published_at) - Date.parse(a.published_at)).map(toPublicNewsArticle);
   return {
-    enabled: flags.daily_news_enabled,
+    enabled,
     latest,
     expiryHours,
     lastUpdatedAt: state.lastCollectedAt || null
   };
+}
+function scheduleNewsBackgroundRefresh(enabled) {
+  if (newsBackgroundRefreshRunning) return;
+  newsBackgroundRefreshRunning = true;
+  void (async () => {
+    try {
+      let state = await readExtJson(EXT_KEYS.news, DEFAULT_NEWS_STATE);
+      state = await ensureNewsSeeded(state);
+      if (enabled && state.config?.auto_collect && state.sources?.some((s) => s.is_active)) {
+        const res = await collectApprovedNews(false);
+        state = res.state;
+      } else {
+        const lifecycle = runNewsLifecycle(state);
+        state = lifecycle.state;
+        if (lifecycle.changed) {
+          await writeExtJson(EXT_KEYS.news, state);
+        }
+      }
+      const now = Date.now();
+      const retryCutoffMs = now - 6 * 60 * 60 * 1e3;
+      const backfillTargets = (state.articles || []).filter(
+        (a) => a.status === "published" && Date.parse(a.expires_at) > now && !a.image_url && a.link && (!a.image_checked_at || Date.parse(a.image_checked_at) < retryCutoffMs)
+      ).slice(0, 12);
+      if (backfillTargets.length > 0) {
+        const checkedIso = (/* @__PURE__ */ new Date()).toISOString();
+        await Promise.all(
+          backfillTargets.map(async (article) => {
+            const img = await fetchArticleOgImage(article.link);
+            article.image_checked_at = checkedIso;
+            if (img) {
+              article.image_url = img;
+              article.image_alt = article.title.slice(0, 140);
+            }
+          })
+        );
+        await writeExtJson(EXT_KEYS.news, state);
+      }
+      newsPublicCache = {
+        payload: buildPublicNewsPayload(state, enabled),
+        cachedAt: Date.now()
+      };
+    } catch {
+    } finally {
+      newsBackgroundRefreshRunning = false;
+    }
+  })();
+}
+async function getPublicDailyNews() {
+  const now = Date.now();
+  if (newsPublicCache && now - newsPublicCache.cachedAt < NEWS_PUBLIC_CACHE_TTL_MS) {
+    return newsPublicCache.payload;
+  }
+  const flags = await getFeatureFlags();
+  let state = await readExtJson(EXT_KEYS.news, DEFAULT_NEWS_STATE);
+  state = await ensureNewsSeeded(state);
+  const lifecycle = runNewsLifecycle(state);
+  state = lifecycle.state;
+  if (lifecycle.changed) {
+    void writeExtJson(EXT_KEYS.news, state).catch(() => {
+    });
+  }
+  const payload = buildPublicNewsPayload(state, flags.daily_news_enabled);
+  if (payload.latest.length === 0 && flags.daily_news_enabled && state.config?.auto_collect && state.sources?.some((s) => s.is_active)) {
+    const res = await collectApprovedNews(false);
+    const freshPayload = buildPublicNewsPayload(res.state, flags.daily_news_enabled);
+    newsPublicCache = { payload: freshPayload, cachedAt: Date.now() };
+    scheduleNewsBackgroundRefresh(flags.daily_news_enabled);
+    return freshPayload;
+  }
+  newsPublicCache = { payload, cachedAt: Date.now() };
+  scheduleNewsBackgroundRefresh(flags.daily_news_enabled);
+  return payload;
 }
 async function getPublishedNewsArticleById(articleId) {
   const cleanId = String(articleId || "").trim();
@@ -5655,6 +5903,7 @@ function isHttpsRequest(req) {
   if (req.secure) return true;
   const proto = String(req.headers["x-forwarded-proto"] || "").toLowerCase();
   if (proto.includes("https")) return true;
+  if (process.env.VERCEL) return true;
   const appUrl = String(process.env.APP_URL || "").toLowerCase();
   if (appUrl.startsWith("https://")) return true;
   const origin = String(req.headers.origin || "").toLowerCase();
@@ -10392,22 +10641,49 @@ import crypto8 from "node:crypto";
 var STATE_TTL_MS = 10 * 60 * 1e3;
 var MAX_PENDING_STATES = 1e3;
 var globalStore = globalThis;
-var pendingStates = globalStore.__gbOAuthPendingStates ??= /* @__PURE__ */ new Map();
+var usedStates = globalStore.__gbOAuthUsedStates ??= /* @__PURE__ */ new Map();
 var OAUTH_STATE_COOKIE_NAME = "oauth_state_nonce";
+function getOAuthStateSecret() {
+  const candidates = [
+    process.env["SESSION_SECRET"],
+    process.env["SUPABASE_SERVICE_ROLE_KEY"],
+    process.env["GOOGLE_CLIENT_SECRET"],
+    process.env["FACEBOOK_CLIENT_SECRET"]
+  ];
+  for (const c of candidates) {
+    if (c && c.trim().length >= 8) {
+      return crypto8.createHmac("sha256", "genie-bazar-oauth-state-v1").update(c.trim(), "utf8").digest("hex");
+    }
+  }
+  if (!globalStore.__gbOAuthRuntimeSecret) {
+    globalStore.__gbOAuthRuntimeSecret = crypto8.randomBytes(32).toString("hex");
+  }
+  return globalStore.__gbOAuthRuntimeSecret;
+}
+function hmacHex(value) {
+  return crypto8.createHmac("sha256", getOAuthStateSecret()).update(value, "utf8").digest("hex");
+}
 function getOAuthAppUrl() {
-  const raw = process.env["APP_URL"] || "http://localhost:3000";
-  return raw.replace(/\/+$/, "");
+  const explicit = process.env["APP_URL"]?.trim();
+  if (explicit) return explicit.replace(/\/+$/, "");
+  const vercelProd = process.env["VERCEL_PROJECT_PRODUCTION_URL"]?.trim();
+  if (vercelProd) {
+    return vercelProd.startsWith("http") ? vercelProd.replace(/\/+$/, "") : `https://${vercelProd.replace(/\/+$/, "")}`;
+  }
+  const vercelUrl = process.env["VERCEL_URL"]?.trim();
+  if (vercelUrl) {
+    return vercelUrl.startsWith("http") ? vercelUrl.replace(/\/+$/, "") : `https://${vercelUrl.replace(/\/+$/, "")}`;
+  }
+  return "http://localhost:3000";
 }
 function getOAuthRedirectUri(provider) {
   return `${getOAuthAppUrl()}/auth/${provider}/callback`;
-}
-function sha256Hex2(value) {
-  return crypto8.createHash("sha256").update(value, "utf8").digest("hex");
 }
 function isHttpsOAuthRequest(req) {
   if (req.secure) return true;
   const proto = String(req.headers["x-forwarded-proto"] || "").toLowerCase();
   if (proto.includes("https")) return true;
+  if (process.env["VERCEL"]) return true;
   return getOAuthAppUrl().startsWith("https://");
 }
 function parseCookieValue(cookieHeader, name) {
@@ -10455,34 +10731,39 @@ function clearOAuthStateCookie(req, res, provider) {
   res.append("Set-Cookie", attrs.join("; "));
 }
 function createOAuthState(provider) {
-  const now = Date.now();
-  for (const [key, entry] of pendingStates.entries()) {
-    if (entry.expiresAt <= now) pendingStates.delete(key);
-  }
-  while (pendingStates.size >= MAX_PENDING_STATES) {
-    const oldestKey = pendingStates.keys().next().value;
-    if (!oldestKey) break;
-    pendingStates.delete(oldestKey);
-  }
-  const state = crypto8.randomBytes(32).toString("hex");
-  const nonce = crypto8.randomBytes(32).toString("hex");
-  pendingStates.set(state, {
-    nonceHash: sha256Hex2(nonce),
-    provider,
-    expiresAt: now + STATE_TTL_MS
-  });
+  const expiresAt = Date.now() + STATE_TTL_MS;
+  const randomId = crypto8.randomBytes(16).toString("hex");
+  const nonce = crypto8.randomBytes(24).toString("hex");
+  const sig = hmacHex(`${provider}|${expiresAt}|${randomId}|${nonce}`);
+  const state = `${expiresAt}.${randomId}.${sig}`;
   return { state, nonce };
 }
 function consumeOAuthState(incomingState, cookieNonce, expectedProvider) {
   if (!incomingState || !cookieNonce) return false;
-  const entry = pendingStates.get(incomingState);
-  if (!entry) return false;
-  pendingStates.delete(incomingState);
-  if (entry.expiresAt <= Date.now()) return false;
-  if (entry.provider !== expectedProvider) return false;
-  const expectedBuf = Buffer.from(entry.nonceHash, "utf8");
-  const actualBuf = Buffer.from(sha256Hex2(cookieNonce), "utf8");
-  return expectedBuf.length === actualBuf.length && crypto8.timingSafeEqual(expectedBuf, actualBuf);
+  const now = Date.now();
+  for (const [key, exp] of usedStates.entries()) {
+    if (exp <= now) usedStates.delete(key);
+  }
+  if (usedStates.has(incomingState)) return false;
+  const parts = incomingState.split(".");
+  if (parts.length !== 3) return false;
+  const [expRaw, randomId, sig] = parts;
+  const expiresAt = Number(expRaw);
+  if (!Number.isFinite(expiresAt) || expiresAt <= now) return false;
+  if (!/^[a-f0-9]{32}$/.test(randomId) || !/^[a-f0-9]{64}$/.test(sig)) return false;
+  const expectedSig = hmacHex(`${expectedProvider}|${expRaw}|${randomId}|${cookieNonce}`);
+  const expectedBuf = Buffer.from(expectedSig, "utf8");
+  const actualBuf = Buffer.from(sig, "utf8");
+  if (expectedBuf.length !== actualBuf.length || !crypto8.timingSafeEqual(expectedBuf, actualBuf)) {
+    return false;
+  }
+  while (usedStates.size >= MAX_PENDING_STATES) {
+    const oldestKey = usedStates.keys().next().value;
+    if (!oldestKey) break;
+    usedStates.delete(oldestKey);
+  }
+  usedStates.set(incomingState, expiresAt);
+  return true;
 }
 function getOAuthProviderStatus() {
   return {
@@ -11342,6 +11623,16 @@ ${itemLines}`,
     asyncHandler2(async (_req, res) => {
       const payload = await getAdminAnalytics3();
       res.json(payload);
+    })
+  );
+  app2.post(
+    "/api/admin/analytics/reset-views",
+    requireAdmin2,
+    asyncHandler2(async (_req, res) => {
+      const resetAt = await resetViewCounter3();
+      void broadcastAnalytics();
+      const analytics = await getAdminAnalytics3();
+      res.json({ reset_at: resetAt, analytics });
     })
   );
   app2.get(

@@ -21,3 +21,13 @@ export function isLegacyBrokenLogoUrl(rawLogo?: string | null): boolean {
   const trimmed = typeof rawLogo === 'string' ? rawLogo.trim() : '';
   return Boolean(trimmed && LEGACY_BROKEN_LOGO_PATHS.has(trimmed));
 }
+
+export function navigateHomeWithReload(): void {
+  if (typeof window === 'undefined') return;
+  if (window.location.pathname === '/' && !window.location.search && !window.location.hash) {
+    window.location.reload();
+  } else {
+    window.location.assign('/');
+  }
+}
+

@@ -27,6 +27,7 @@ import type {
   RegisteredCustomer,
 } from '../types.ts';
 import { CategoriesModal } from './CategoriesModal.tsx';
+import { PWAInstallButton } from './PWAInstallBanner.tsx';
 import { SmartSearchBox } from './SmartSearchBox.tsx';
 import { ShareModalTrigger } from './UniversalShare.tsx';
 
@@ -127,12 +128,15 @@ export function Header({
     <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-[#003B24]/10">
       <div className="max-w-[1360px] mx-auto px-3 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between gap-2 sm:gap-4 h-14 sm:h-16">
-          {/* Logo navigates in-app to homepage */}
-          <button
-            type="button"
-            onClick={() => {
+          {/* Logo navigates directly to root domain homepage with a fresh reload */}
+          <a
+            href="/"
+            onClick={(e) => {
               setMobileMenuOpen(false);
-              onLogoClick();
+              if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                e.preventDefault();
+                onLogoClick();
+              }
             }}
             className="flex items-center gap-2 text-left min-w-0 shrink group cursor-pointer focus-visible:outline-2 focus-visible:outline-[#008A2E] rounded-md"
             aria-label={`${settings.site_name} home`}
@@ -155,7 +159,7 @@ export function Header({
                 </span>
               </>
             )}
-          </button>
+          </a>
 
           {/* Search Bar (Tablet & Desktop) */}
           <div className="hidden md:flex flex-1 max-w-sm lg:max-w-lg mx-2 lg:mx-4">
@@ -653,6 +657,7 @@ export function Header({
           >
             Contact &amp; Support
           </button>
+          <PWAInstallButton compact className="w-full" />
           <button
             type="button"
             onClick={() => handleNavClick('download')}

@@ -41,9 +41,14 @@ export function Footer({
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-10">
           {/* Brand & About */}
           <div className="space-y-4">
-            <button
-              type="button"
-              onClick={onLogoClick}
+            <a
+              href="/"
+              onClick={(e) => {
+                if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                  e.preventDefault();
+                  onLogoClick();
+                }
+              }}
               className="inline-flex items-center gap-2.5 text-left cursor-pointer"
               aria-label={`${settings.site_name} home`}
             >
@@ -65,7 +70,7 @@ export function Footer({
                   </span>
                 </>
               )}
-            </button>
+            </a>
             <p className="text-sm text-white/80 leading-relaxed">
               {settings.about_text}
             </p>

@@ -128,6 +128,9 @@ async function readExtJson<T>(key: string, fallback: T): Promise<T> {
 }
 
 async function writeExtJson<T>(key: string, value: T): Promise<void> {
+  if (key === EXT_KEYS.news || key === EXT_KEYS.flags) {
+    newsPublicCache = null;
+  }
   const serialized = JSON.stringify(value);
   if (await dataStore.canUseSupabase()) {
     const client = getSupabaseAdmin();
@@ -1652,68 +1655,127 @@ function toPublicNewsArticle(a: NewsArticle): PublicNewsArticle {
   };
 }
 
-export async function getPublicDailyNews(): Promise<PublicDailyNewsPayload> {
-  const flags = await getFeatureFlags();
-  let state = await readExtJson<NewsStoreState>(EXT_KEYS.news, DEFAULT_NEWS_STATE);
-  state = await ensureNewsSeeded(state);
+const NEWS_PUBLIC_CACHE_TTL_MS = 60_000;
+let newsPublicCache: { payload: PublicDailyNewsPayload; cachedAt: number } | null = null;
+let newsBackgroundRefreshRunning = false;
 
-  if (flags.daily_news_enabled && state.config?.auto_collect && state.sources?.some((s) => s.is_active)) {
-    const res = await collectApprovedNews(false);
-    state = res.state;
-  } else {
-    const lifecycle = runNewsLifecycle(state);
-    state = lifecycle.state;
-    if (lifecycle.changed) {
-      await writeExtJson(EXT_KEYS.news, state);
-    }
-  }
-
+function buildPublicNewsPayload(
+  state: NewsStoreState,
+  enabled: boolean
+): PublicDailyNewsPayload {
   const now = Date.now();
-  const expiryHours = Math.min(24, Math.max(1, Number(state.config?.expiry_hours) || DEFAULT_NEWS_EXPIRY_HOURS));
-
-  // Opportunistically backfill missing source images for existing live articles (bounded per request)
-  const retryCutoffMs = now - 6 * 60 * 60 * 1000;
-  const backfillTargets = (state.articles || [])
-    .filter(
-      (a) =>
-        a.status === 'published' &&
-        Date.parse(a.expires_at) > now &&
-        !a.image_url &&
-        a.link &&
-        (!a.image_checked_at || Date.parse(a.image_checked_at) < retryCutoffMs)
-    )
-    .slice(0, 12);
-
-  if (backfillTargets.length > 0) {
-    const checkedIso = new Date().toISOString();
-    let updatedAny = false;
-    await Promise.all(
-      backfillTargets.map(async (article) => {
-        const img = await fetchArticleOgImage(article.link);
-        article.image_checked_at = checkedIso;
-        if (img) {
-          article.image_url = img;
-          article.image_alt = article.title.slice(0, 140);
-        }
-        updatedAny = true;
-      })
-    );
-    if (updatedAny) {
-      await writeExtJson(EXT_KEYS.news, state);
-    }
-  }
-
+  const expiryHours = Math.min(
+    24,
+    Math.max(1, Number(state.config?.expiry_hours) || DEFAULT_NEWS_EXPIRY_HOURS)
+  );
   const latest: PublicNewsArticle[] = (state.articles || [])
     .filter((a) => a.status === 'published' && Date.parse(a.expires_at) > now)
     .sort((a, b) => Date.parse(b.published_at) - Date.parse(a.published_at))
     .map(toPublicNewsArticle);
 
   return {
-    enabled: flags.daily_news_enabled,
+    enabled,
     latest,
     expiryHours,
     lastUpdatedAt: state.lastCollectedAt || null,
   };
+}
+
+function scheduleNewsBackgroundRefresh(enabled: boolean): void {
+  if (newsBackgroundRefreshRunning) return;
+  newsBackgroundRefreshRunning = true;
+
+  void (async () => {
+    try {
+      let state = await readExtJson<NewsStoreState>(EXT_KEYS.news, DEFAULT_NEWS_STATE);
+      state = await ensureNewsSeeded(state);
+
+      if (enabled && state.config?.auto_collect && state.sources?.some((s) => s.is_active)) {
+        const res = await collectApprovedNews(false);
+        state = res.state;
+      } else {
+        const lifecycle = runNewsLifecycle(state);
+        state = lifecycle.state;
+        if (lifecycle.changed) {
+          await writeExtJson(EXT_KEYS.news, state);
+        }
+      }
+
+      const now = Date.now();
+      const retryCutoffMs = now - 6 * 60 * 60 * 1000;
+      const backfillTargets = (state.articles || [])
+        .filter(
+          (a) =>
+            a.status === 'published' &&
+            Date.parse(a.expires_at) > now &&
+            !a.image_url &&
+            a.link &&
+            (!a.image_checked_at || Date.parse(a.image_checked_at) < retryCutoffMs)
+        )
+        .slice(0, 12);
+
+      if (backfillTargets.length > 0) {
+        const checkedIso = new Date().toISOString();
+        await Promise.all(
+          backfillTargets.map(async (article) => {
+            const img = await fetchArticleOgImage(article.link);
+            article.image_checked_at = checkedIso;
+            if (img) {
+              article.image_url = img;
+              article.image_alt = article.title.slice(0, 140);
+            }
+          })
+        );
+        await writeExtJson(EXT_KEYS.news, state);
+      }
+
+      newsPublicCache = {
+        payload: buildPublicNewsPayload(state, enabled),
+        cachedAt: Date.now(),
+      };
+    } catch {
+      // ignore background refresh error; keep serving stored articles
+    } finally {
+      newsBackgroundRefreshRunning = false;
+    }
+  })();
+}
+
+export async function getPublicDailyNews(): Promise<PublicDailyNewsPayload> {
+  const now = Date.now();
+  if (newsPublicCache && now - newsPublicCache.cachedAt < NEWS_PUBLIC_CACHE_TTL_MS) {
+    return newsPublicCache.payload;
+  }
+
+  const flags = await getFeatureFlags();
+  let state = await readExtJson<NewsStoreState>(EXT_KEYS.news, DEFAULT_NEWS_STATE);
+  state = await ensureNewsSeeded(state);
+
+  const lifecycle = runNewsLifecycle(state);
+  state = lifecycle.state;
+  if (lifecycle.changed) {
+    void writeExtJson(EXT_KEYS.news, state).catch(() => {});
+  }
+
+  const payload = buildPublicNewsPayload(state, flags.daily_news_enabled);
+
+  // Only block on initial cold load when zero published articles exist yet
+  if (
+    payload.latest.length === 0 &&
+    flags.daily_news_enabled &&
+    state.config?.auto_collect &&
+    state.sources?.some((s) => s.is_active)
+  ) {
+    const res = await collectApprovedNews(false);
+    const freshPayload = buildPublicNewsPayload(res.state, flags.daily_news_enabled);
+    newsPublicCache = { payload: freshPayload, cachedAt: Date.now() };
+    scheduleNewsBackgroundRefresh(flags.daily_news_enabled);
+    return freshPayload;
+  }
+
+  newsPublicCache = { payload, cachedAt: Date.now() };
+  scheduleNewsBackgroundRefresh(flags.daily_news_enabled);
+  return payload;
 }
 
 export async function getPublishedNewsArticleById(

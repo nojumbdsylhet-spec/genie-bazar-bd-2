@@ -495,6 +495,7 @@ export interface AdminAnalyticsPayload {
   page_breakdown: PageViewBreakdownItem[];
   daily_traffic: DailyTrafficPoint[];
   recent_game_plays: RecentGamePlayItem[];
+  reset_at?: string;
 }
 
 export interface CommunityFeatureFlags {

@@ -1043,6 +1043,17 @@ export function createApp(): express.Express {
     })
   );
 
+  app.post(
+    '/api/admin/analytics/reset-views',
+    dataStore.requireAdmin,
+    asyncHandler(async (_req, res) => {
+      const resetAt = await dataStore.resetViewCounter();
+      void broadcastAnalytics();
+      const analytics = await dataStore.getAdminAnalytics();
+      res.json({ reset_at: resetAt, analytics });
+    })
+  );
+
   app.get(
     '/api/admin/settings',
     dataStore.requireAdmin,

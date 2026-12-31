@@ -1,4 +1,4 @@
-const CACHE_NAME = 'genie-bazar-static-v2';
+const CACHE_NAME = 'genie-bazar-static-v3';
 const PRECACHE_URLS = [
   '/manifest.json',
   '/brand/genie-bazar-logo.png',
@@ -43,7 +43,8 @@ self.addEventListener('fetch', (event) => {
   // Never cache API calls, uploads, auth, or SSE streams — always keep Supabase/backend live.
   if (
     url.pathname.startsWith('/api/') ||
-    url.pathname.startsWith('/uploads/')
+    url.pathname.startsWith('/uploads/') ||
+    url.pathname.startsWith('/auth/')
   ) {
     return;
   }

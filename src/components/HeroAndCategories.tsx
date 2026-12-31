@@ -41,6 +41,7 @@ export function HeroAndCategories({
     if (catId === null) return products.length;
     return products.filter((p) => p.category_id === catId).length;
   };
+  const visibleCategories = categories.filter((c) => countForCategory(c.id) > 0);
 
   return (
     <section
@@ -64,7 +65,7 @@ export function HeroAndCategories({
               </div>
               <div className="flex items-center gap-2">
                 <span className="text-xs font-mono-num text-[#003B24]/60">
-                  {categories.length}
+                  {visibleCategories.length}
                 </span>
                 <ShareModalTrigger
                   url={buildShareUrl({
@@ -102,7 +103,7 @@ export function HeroAndCategories({
                 </span>
               </button>
 
-              {categories.map((cat) => {
+              {visibleCategories.map((cat) => {
                 const isSelected = selectedCategoryId === cat.id;
                 return (
                   <button

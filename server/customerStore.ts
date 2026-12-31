@@ -163,6 +163,7 @@ function isHttpsRequest(req: Request): boolean {
   if (req.secure) return true;
   const proto = String(req.headers['x-forwarded-proto'] || '').toLowerCase();
   if (proto.includes('https')) return true;
+  if (process.env.VERCEL) return true;
   const appUrl = String(process.env.APP_URL || '').toLowerCase();
   if (appUrl.startsWith('https://')) return true;
   const origin = String(req.headers.origin || '').toLowerCase();

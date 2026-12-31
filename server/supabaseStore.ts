@@ -22,6 +22,10 @@ import {
   type RecentGamePlayItem,
 } from '../src/types.ts';
 import {
+  STANDARD_CATEGORIES_SEED_KEY,
+  STANDARD_ECOMMERCE_CATEGORIES,
+} from './standardCategories.ts';
+import {
   generateRecoveryKey,
   hashSecret,
   isEnvAdminConfigured,
@@ -183,7 +187,10 @@ export async function getRawSettingsMap(includePrivate = false): Promise<Record<
   const client = includePrivate ? getSupabaseAdmin() : getSupabaseReader();
   let query = client.from('store_settings').select('key, value');
   if (!includePrivate) {
-    query = query.neq('key', 'whatsapp_number').neq('key', '_initial_seed_done');
+    query = query
+      .neq('key', 'whatsapp_number')
+      .neq('key', '_initial_seed_done')
+      .neq('key', 'analytics_reset_at');
   }
   const { data, error } = await query;
   if (error) throwSupabaseError('getRawSettingsMap', error);
@@ -309,7 +316,83 @@ export async function updateSettings(updates: Partial<AdminSettings>): Promise<A
 
 // ================= CATEGORIES =================
 
+let standardCategoriesPromise: Promise<void> | null = null;
+let standardCategoriesSeededMem = false;
+
+async function ensureStandardCategories(): Promise<void> {
+  if (standardCategoriesSeededMem) return;
+  if (!hasSupabaseServiceRole()) return;
+  if (standardCategoriesPromise) return standardCategoriesPromise;
+
+  standardCategoriesPromise = (async () => {
+    try {
+      const client = getSupabaseAdmin();
+      const { data: flag } = await client
+        .from('store_settings')
+        .select('value')
+        .eq('key', STANDARD_CATEGORIES_SEED_KEY)
+        .maybeSingle();
+
+      if (flag?.value === 'true') {
+        standardCategoriesSeededMem = true;
+        return;
+      }
+
+      const { data: existingRows, error: fetchErr } = await client
+        .from('categories')
+        .select('slug, name, sort_order');
+      if (fetchErr) return;
+
+      const existingSlugs = new Set(
+        (existingRows || []).map((r) => String(r.slug || '').toLowerCase().trim())
+      );
+      const existingNames = new Set(
+        (existingRows || []).map((r) => String(r.name || '').toLowerCase().trim())
+      );
+      let nextOrder =
+        (existingRows || []).reduce(
+          (max, r) => Math.max(max, Number(r.sort_order || 0)),
+          0
+        ) + 1;
+
+      const toInsert = STANDARD_ECOMMERCE_CATEGORIES.filter(
+        (c) =>
+          !existingSlugs.has(c.slug.toLowerCase()) &&
+          !existingNames.has(c.name.toLowerCase())
+      ).map((c) => ({
+        name: c.name,
+        slug: c.slug,
+        description: c.description,
+        sort_order: nextOrder++,
+        is_active: true,
+      }));
+
+      if (toInsert.length > 0) {
+        const { error: insErr } = await client.from('categories').insert(toInsert);
+        if (insErr) return;
+      }
+
+      await client.from('store_settings').upsert(
+        {
+          key: STANDARD_CATEGORIES_SEED_KEY,
+          value: 'true',
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'key' }
+      );
+      standardCategoriesSeededMem = true;
+    } catch {
+      // Never block storefront if seeding fails transiently
+    } finally {
+      standardCategoriesPromise = null;
+    }
+  })();
+
+  return standardCategoriesPromise;
+}
+
 export async function listCategories(onlyActive = false): Promise<Category[]> {
+  await ensureStandardCategories();
   const client = onlyActive ? getSupabaseReader() : getSupabaseAdmin();
   let query = client
     .from('categories')
@@ -1694,14 +1777,61 @@ function formatVisitorCode(visitorId: string): string {
   return `GB-${hash}`;
 }
 
-function getAnalyticsBoundaries(): {
+const ANALYTICS_RESET_KEY = 'analytics_reset_at';
+const DEFAULT_ANALYTICS_RESET_AT = '2026-12-31T16:22:27.000Z';
+
+function resolveEffectiveResetAt(raw?: string | null): string {
+  if (raw && typeof raw === 'string') {
+    const parsed = Date.parse(raw);
+    if (Number.isFinite(parsed)) {
+      return new Date(parsed).toISOString();
+    }
+  }
+  return DEFAULT_ANALYTICS_RESET_AT;
+}
+
+function maxIso(a: string, b: string): string {
+  return a >= b ? a : b;
+}
+
+async function getAnalyticsResetAt(
+  client: ReturnType<typeof getSupabaseAdmin>
+): Promise<string> {
+  try {
+    const { data, error } = await client
+      .from('store_settings')
+      .select('value')
+      .eq('key', ANALYTICS_RESET_KEY)
+      .maybeSingle();
+    if (error || !data?.value) return DEFAULT_ANALYTICS_RESET_AT;
+    return resolveEffectiveResetAt(String(data.value));
+  } catch {
+    return DEFAULT_ANALYTICS_RESET_AT;
+  }
+}
+
+export async function resetViewCounter(): Promise<string> {
+  const nowIso = new Date().toISOString();
+  if (!hasSupabaseServiceRole()) return nowIso;
+  const client = getSupabaseAdmin();
+  const { error } = await client
+    .from('store_settings')
+    .upsert(
+      { key: ANALYTICS_RESET_KEY, value: nowIso, updated_at: nowIso },
+      { onConflict: 'key' }
+    );
+  if (error) throwSupabaseError('resetViewCounter', error);
+  return nowIso;
+}
+
+function getAnalyticsBoundaries(resetAt?: string): {
   onlineCutoff: string;
   todayStart: string;
   weekStart: string;
   monthStart: string;
 } {
   const now = new Date();
-  const onlineCutoff = new Date(now.getTime() - 60 * 1000).toISOString();
+  const rawOnlineCutoff = new Date(now.getTime() - 60 * 1000).toISOString();
 
   const bstOffsetMs = 6 * 60 * 60 * 1000;
   const bstNow = new Date(now.getTime() + bstOffsetMs);
@@ -1710,11 +1840,17 @@ function getAnalyticsBoundaries(): {
     bstNow.getUTCMonth(),
     bstNow.getUTCDate()
   );
-  const todayStart = new Date(bstMidnight - bstOffsetMs).toISOString();
-  const weekStart = new Date(bstMidnight - 6 * 24 * 60 * 60 * 1000 - bstOffsetMs).toISOString();
-  const monthStart = new Date(bstMidnight - 29 * 24 * 60 * 60 * 1000 - bstOffsetMs).toISOString();
+  const rawTodayStart = new Date(bstMidnight - bstOffsetMs).toISOString();
+  const rawWeekStart = new Date(bstMidnight - 6 * 24 * 60 * 60 * 1000 - bstOffsetMs).toISOString();
+  const rawMonthStart = new Date(bstMidnight - 29 * 24 * 60 * 60 * 1000 - bstOffsetMs).toISOString();
 
-  return { onlineCutoff, todayStart, weekStart, monthStart };
+  const effectiveReset = resolveEffectiveResetAt(resetAt);
+  return {
+    onlineCutoff: maxIso(rawOnlineCutoff, effectiveReset),
+    todayStart: maxIso(rawTodayStart, effectiveReset),
+    weekStart: maxIso(rawWeekStart, effectiveReset),
+    monthStart: maxIso(rawMonthStart, effectiveReset),
+  };
 }
 
 export async function recordVisitorHeartbeat(params: {
@@ -1835,13 +1971,18 @@ export async function getPublicAnalyticsSummary(): Promise<PublicAnalyticsSummar
   }
 
   const client = getSupabaseAdmin();
-  const { onlineCutoff, todayStart, weekStart, monthStart } = getAnalyticsBoundaries();
+  const resetAt = await getAnalyticsResetAt(client);
+  const { onlineCutoff, todayStart, weekStart, monthStart } = getAnalyticsBoundaries(resetAt);
 
   const [sessionsRes, totalViewsRes, todayViewsRes, totalGamesRes] = await Promise.all([
     client
       .from('visitor_sessions')
-      .select('visitor_id, last_seen_at, is_online'),
-    client.from('page_views').select('id', { count: 'exact', head: true }),
+      .select('visitor_id, last_seen_at, is_online')
+      .gte('last_seen_at', resetAt),
+    client
+      .from('page_views')
+      .select('id', { count: 'exact', head: true })
+      .gte('created_at', resetAt),
     client
       .from('page_views')
       .select('id', { count: 'exact', head: true })
@@ -1880,15 +2021,20 @@ export async function getPublicAnalyticsSummary(): Promise<PublicAnalyticsSummar
 
 export async function getAdminAnalytics(): Promise<AdminAnalyticsPayload> {
   const client = getSupabaseAdmin();
+  const resetAt = await getAnalyticsResetAt(client);
   const summary = await getPublicAnalyticsSummary();
-  const { onlineCutoff } = getAnalyticsBoundaries();
+  const { onlineCutoff } = getAnalyticsBoundaries(resetAt);
 
   const [sessionsRes, pageViewsRes, gamePlaysRes] = await Promise.all([
     client
       .from('visitor_sessions')
       .select('*')
+      .gte('last_seen_at', resetAt)
       .order('last_seen_at', { ascending: false }),
-    client.from('page_views').select('visitor_id, view_name, created_at'),
+    client
+      .from('page_views')
+      .select('visitor_id, view_name, created_at')
+      .gte('created_at', resetAt),
     client.from('game_plays').select('*').order('id', { ascending: false }),
   ]);
 
@@ -1997,13 +2143,14 @@ export async function getAdminAnalytics(): Promise<AdminAnalyticsPayload> {
     const dayEnd = new Date(dayUtc + 24 * 60 * 60 * 1000 - bstOffsetMs).toISOString();
     const labelDate = new Date(dayUtc).toISOString().slice(0, 10);
 
+    const effectiveDayStart = maxIso(dayStart, resetAt);
     const dayVisitors = new Set(
       allSessions
-        .filter((s) => String(s.last_seen_at) >= dayStart && String(s.last_seen_at) < dayEnd)
+        .filter((s) => String(s.last_seen_at) >= effectiveDayStart && String(s.last_seen_at) < dayEnd)
         .map((s) => String(s.visitor_id))
     );
     const dayViews = allPageViews.filter(
-      (pv) => String(pv.created_at) >= dayStart && String(pv.created_at) < dayEnd
+      (pv) => String(pv.created_at) >= effectiveDayStart && String(pv.created_at) < dayEnd
     ).length;
     const dayPlays = allGamePlays.filter(
       (gp) => String(gp.played_at) >= dayStart && String(gp.played_at) < dayEnd
@@ -2034,5 +2181,6 @@ export async function getAdminAnalytics(): Promise<AdminAnalyticsPayload> {
     page_breakdown,
     daily_traffic,
     recent_game_plays,
+    reset_at: resetAt,
   };
 }

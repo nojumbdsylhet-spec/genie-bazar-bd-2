@@ -60,6 +60,10 @@
       "destination": "/api"
     },
     {
+      "source": "/auth/(.*)",
+      "destination": "/api"
+    },
+    {
       "source": "/api/(.*)",
       "destination": "/api"
     },
@@ -68,7 +72,7 @@
       "destination": "/api"
     },
     {
-      "source": "/((?!api/|uploads/|p/|news/).*)",
+      "source": "/((?!api/|uploads/|auth/|p/|news/).*)",
       "destination": "/index.html"
     }
   ]

@@ -15,6 +15,7 @@ import { AppUpdateBanner } from './components/AppUpdateBanner.tsx';
 import { DownloadAppView } from './components/DownloadAppView.tsx';
 import { NewsletterSubscribeSection } from './components/NewsletterSubscribeSection.tsx';
 import { OfflineBanner } from './components/OfflineBanner.tsx';
+import { PWAInstallBanner } from './components/PWAInstallBanner.tsx';
 import { TrackOrderView } from './components/TrackOrderView.tsx';
 import { UnsubscribeView } from './components/UnsubscribeView.tsx';
 import { AdminAuthView } from './components/admin/AdminAuthView.tsx';
@@ -629,24 +630,24 @@ export default function App() {
   }, []);
 
   // Logo Click Rule:
-  // - If on any other page: navigate to homepage
-  // - If already on homepage: refresh the homepage
-  const handleLogoClick = () => {
-    if (typeof window !== 'undefined' && (window.location.search || window.location.pathname !== '/')) {
-      window.history.replaceState(null, '', '/');
+  // Always navigate directly to the current domain root homepage (/) with a fresh reload.
+  const handleLogoClick = useCallback(() => {
+    if (typeof window !== 'undefined') {
+      if (window.location.pathname === '/' && !window.location.search && !window.location.hash) {
+        window.location.reload();
+      } else {
+        window.location.assign('/');
+      }
+      return;
     }
     setInitialGameId(null);
-    if (activeView !== 'home') {
-      setActiveView('home');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    } else {
-      setSelectedCategoryId(null);
-      setSearchQuery('');
-      setSortBy('featured');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-      fetchStorefront();
-    }
-  };
+    setInitialNewsArticleId(null);
+    setSelectedProductId(null);
+    setSelectedCategoryId(null);
+    setSearchQuery('');
+    setSortBy('featured');
+    setActiveView('home');
+  }, []);
 
   const handleSlideLink = (link: string) => {
     if (!isSafeHttpOrLocalUrl(link)) return;
@@ -810,6 +811,18 @@ export default function App() {
     [filteredProducts]
   );
 
+  const visibleCategories = useMemo(() => {
+    if (!storefront) return [];
+    const productCatIds = new Set(
+      storefront.products
+        .map((p) => p.category_id)
+        .filter((id): id is number => id !== null && id !== undefined)
+    );
+    return storefront.categories.filter(
+      (c) => c.is_active !== false && productCatIds.has(c.id)
+    );
+  }, [storefront]);
+
   const selectedCategoryName = useMemo(() => {
     if (!storefront || selectedCategoryId === null) return null;
     return storefront.categories.find((c) => c.id === selectedCategoryId)?.name || null;
@@ -928,7 +941,7 @@ export default function App() {
           handleNavigate('home', 'featured-products');
         }}
         products={storefront.products}
-        categories={storefront.categories}
+        categories={visibleCategories}
         onSelectProduct={(product) => {
           setSelectedProductId(product.id);
           handleNavigate('product');
@@ -958,7 +971,7 @@ export default function App() {
           <main>
             {/* 4 & 5. Category Section / Sidebar + Main Hero Slider */}
             <HeroAndCategories
-              categories={storefront.categories}
+              categories={visibleCategories}
               products={storefront.products}
               selectedCategoryId={selectedCategoryId}
               onSelectCategory={(id) => {
@@ -974,7 +987,7 @@ export default function App() {
               <ProductGrid
                 sectionId="featured-products"
                 products={[]}
-                categories={storefront.categories}
+                categories={visibleCategories}
                 selectedCategoryId={selectedCategoryId}
                 onSelectCategory={setSelectedCategoryId}
                 searchQuery={searchQuery}
@@ -1000,7 +1013,7 @@ export default function App() {
                 subtitle="GENIE BAZAR Direct Delivery"
                 accent="order"
                 products={orderNowProducts}
-                categories={storefront.categories}
+                categories={visibleCategories}
                 selectedCategoryId={selectedCategoryId}
                 onSelectCategory={setSelectedCategoryId}
                 searchQuery={searchQuery}
@@ -1040,7 +1053,7 @@ export default function App() {
                 subtitle="Partner Store & Direct Order Options"
                 accent="shop"
                 products={shopNowProducts}
-                categories={storefront.categories}
+                categories={visibleCategories}
                 selectedCategoryId={selectedCategoryId}
                 onSelectCategory={setSelectedCategoryId}
                 searchQuery={searchQuery}
@@ -1197,6 +1210,13 @@ export default function App() {
         {activeView === 'news' ? (
           <DailyNewsView
             initialArticleId={initialNewsArticleId}
+            products={storefront.products}
+            currencySymbol={storefront.settings.currency_symbol}
+            onOpenProduct={(product) => {
+              setSelectedProductId(product.id);
+              handleNavigate('product');
+            }}
+            onOrderNow={(product) => handleAddToCart(product, 1, true)}
             onBackToStore={() => handleNavigate('home', 'featured-products')}
           />
         ) : null}
@@ -1260,6 +1280,7 @@ export default function App() {
       <AppUpdateBanner
         onOpenDownloadPage={() => handleNavigate('download')}
       />
+      <PWAInstallBanner />
       <OfflineBanner />
     </div>
   );

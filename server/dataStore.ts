@@ -912,3 +912,10 @@ export async function getAdminAnalytics(): Promise<AdminAnalyticsPayload> {
   if (await canUseSupabase()) return supa.getAdminAnalytics();
   return localDb.getAdminAnalytics();
 }
+
+export async function resetViewCounter(): Promise<string> {
+  if (await canUseSupabase()) return supa.resetViewCounter();
+  const resetAt = localDb.resetViewCounter();
+  await localDb.persistDbAfterWrite();
+  return resetAt;
+}

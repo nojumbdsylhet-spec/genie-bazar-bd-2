@@ -6,37 +6,70 @@ export type OAuthProvider = 'google' | 'facebook';
 const STATE_TTL_MS = 10 * 60 * 1000;
 const MAX_PENDING_STATES = 1000;
 
-interface PendingOAuthState {
-  nonceHash: string;
-  provider: OAuthProvider;
-  expiresAt: number;
-}
-
 const globalStore = globalThis as typeof globalThis & {
-  __gbOAuthPendingStates?: Map<string, PendingOAuthState>;
+  __gbOAuthUsedStates?: Map<string, number>;
+  __gbOAuthRuntimeSecret?: string;
 };
 
-const pendingStates = (globalStore.__gbOAuthPendingStates ??= new Map());
+const usedStates = (globalStore.__gbOAuthUsedStates ??= new Map());
 
 export const OAUTH_STATE_COOKIE_NAME = 'oauth_state_nonce';
 
+function getOAuthStateSecret(): string {
+  const candidates = [
+    process.env['SESSION_SECRET'],
+    process.env['SUPABASE_SERVICE_ROLE_KEY'],
+    process.env['GOOGLE_CLIENT_SECRET'],
+    process.env['FACEBOOK_CLIENT_SECRET'],
+  ];
+  for (const c of candidates) {
+    if (c && c.trim().length >= 8) {
+      return crypto
+        .createHmac('sha256', 'genie-bazar-oauth-state-v1')
+        .update(c.trim(), 'utf8')
+        .digest('hex');
+    }
+  }
+  if (!globalStore.__gbOAuthRuntimeSecret) {
+    globalStore.__gbOAuthRuntimeSecret = crypto.randomBytes(32).toString('hex');
+  }
+  return globalStore.__gbOAuthRuntimeSecret;
+}
+
+function hmacHex(value: string): string {
+  return crypto
+    .createHmac('sha256', getOAuthStateSecret())
+    .update(value, 'utf8')
+    .digest('hex');
+}
+
 export function getOAuthAppUrl(): string {
-  const raw = process.env['APP_URL'] || 'http://localhost:3000';
-  return raw.replace(/\/+$/, '');
+  const explicit = process.env['APP_URL']?.trim();
+  if (explicit) return explicit.replace(/\/+$/, '');
+  const vercelProd = process.env['VERCEL_PROJECT_PRODUCTION_URL']?.trim();
+  if (vercelProd) {
+    return vercelProd.startsWith('http')
+      ? vercelProd.replace(/\/+$/, '')
+      : `https://${vercelProd.replace(/\/+$/, '')}`;
+  }
+  const vercelUrl = process.env['VERCEL_URL']?.trim();
+  if (vercelUrl) {
+    return vercelUrl.startsWith('http')
+      ? vercelUrl.replace(/\/+$/, '')
+      : `https://${vercelUrl.replace(/\/+$/, '')}`;
+  }
+  return 'http://localhost:3000';
 }
 
 export function getOAuthRedirectUri(provider: OAuthProvider): string {
   return `${getOAuthAppUrl()}/auth/${provider}/callback`;
 }
 
-function sha256Hex(value: string): string {
-  return crypto.createHash('sha256').update(value, 'utf8').digest('hex');
-}
-
 function isHttpsOAuthRequest(req: Request): boolean {
   if (req.secure) return true;
   const proto = String(req.headers['x-forwarded-proto'] || '').toLowerCase();
   if (proto.includes('https')) return true;
+  if (process.env['VERCEL']) return true;
   return getOAuthAppUrl().startsWith('https://');
 }
 
@@ -103,23 +136,11 @@ export function createOAuthState(provider: OAuthProvider): {
   state: string;
   nonce: string;
 } {
-  const now = Date.now();
-  for (const [key, entry] of pendingStates.entries()) {
-    if (entry.expiresAt <= now) pendingStates.delete(key);
-  }
-  while (pendingStates.size >= MAX_PENDING_STATES) {
-    const oldestKey = pendingStates.keys().next().value;
-    if (!oldestKey) break;
-    pendingStates.delete(oldestKey);
-  }
-
-  const state = crypto.randomBytes(32).toString('hex');
-  const nonce = crypto.randomBytes(32).toString('hex');
-  pendingStates.set(state, {
-    nonceHash: sha256Hex(nonce),
-    provider,
-    expiresAt: now + STATE_TTL_MS,
-  });
+  const expiresAt = Date.now() + STATE_TTL_MS;
+  const randomId = crypto.randomBytes(16).toString('hex');
+  const nonce = crypto.randomBytes(24).toString('hex');
+  const sig = hmacHex(`${provider}|${expiresAt}|${randomId}|${nonce}`);
+  const state = `${expiresAt}.${randomId}.${sig}`;
   return { state, nonce };
 }
 
@@ -129,18 +150,37 @@ export function consumeOAuthState(
   expectedProvider: OAuthProvider
 ): boolean {
   if (!incomingState || !cookieNonce) return false;
-  const entry = pendingStates.get(incomingState);
-  if (!entry) return false;
-  pendingStates.delete(incomingState); // Single-use
-  if (entry.expiresAt <= Date.now()) return false;
-  if (entry.provider !== expectedProvider) return false;
 
-  const expectedBuf = Buffer.from(entry.nonceHash, 'utf8');
-  const actualBuf = Buffer.from(sha256Hex(cookieNonce), 'utf8');
-  return (
-    expectedBuf.length === actualBuf.length &&
-    crypto.timingSafeEqual(expectedBuf, actualBuf)
-  );
+  const now = Date.now();
+  for (const [key, exp] of usedStates.entries()) {
+    if (exp <= now) usedStates.delete(key);
+  }
+  if (usedStates.has(incomingState)) return false;
+
+  const parts = incomingState.split('.');
+  if (parts.length !== 3) return false;
+  const [expRaw, randomId, sig] = parts;
+  const expiresAt = Number(expRaw);
+  if (!Number.isFinite(expiresAt) || expiresAt <= now) return false;
+  if (!/^[a-f0-9]{32}$/.test(randomId) || !/^[a-f0-9]{64}$/.test(sig)) return false;
+
+  const expectedSig = hmacHex(`${expectedProvider}|${expRaw}|${randomId}|${cookieNonce}`);
+  const expectedBuf = Buffer.from(expectedSig, 'utf8');
+  const actualBuf = Buffer.from(sig, 'utf8');
+  if (
+    expectedBuf.length !== actualBuf.length ||
+    !crypto.timingSafeEqual(expectedBuf, actualBuf)
+  ) {
+    return false;
+  }
+
+  while (usedStates.size >= MAX_PENDING_STATES) {
+    const oldestKey = usedStates.keys().next().value;
+    if (!oldestKey) break;
+    usedStates.delete(oldestKey);
+  }
+  usedStates.set(incomingState, expiresAt);
+  return true;
 }
 
 export function getOAuthProviderStatus(): {

@@ -233,11 +233,27 @@ export function AdminAuthView({
             <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Back to GENIE BAZAR</span>
           </button>
-          <img
-            src="/brand/genie-bazar-logo.png"
-            alt="GENIE BAZAR"
-            className="h-9 w-auto max-w-[155px] object-contain shrink-0"
-          />
+          <a
+            href="/"
+            onClick={(e) => {
+              if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                e.preventDefault();
+                if (window.location.pathname === '/' && !window.location.search && !window.location.hash) {
+                  window.location.reload();
+                } else {
+                  window.location.assign('/');
+                }
+              }
+            }}
+            aria-label="GENIE BAZAR home"
+            className="shrink-0 cursor-pointer"
+          >
+            <img
+              src="/brand/genie-bazar-logo.png"
+              alt="GENIE BAZAR"
+              className="h-9 w-auto max-w-[155px] object-contain shrink-0"
+            />
+          </a>
         </div>
 
         {screen === 'bootstrap' ? (

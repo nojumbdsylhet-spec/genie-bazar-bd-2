@@ -38,7 +38,14 @@ export function CategoriesModal({
 
   if (!open) return null;
 
-  const activeCategories = categories.filter((c) => c.is_active !== false);
+  const productCatIds = new Set(
+    products
+      .map((p) => p.category_id)
+      .filter((id): id is number => id !== null && id !== undefined)
+  );
+  const activeCategories = categories.filter(
+    (c) => c.is_active !== false && productCatIds.has(c.id)
+  );
   const orderNowCount = products.filter((p) => p.product_type !== 'external').length;
   const shopNowCount = products.filter(
     (p) => p.product_type === 'external' || isSafeHttpOrLocalUrl(p.external_url)

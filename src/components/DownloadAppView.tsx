@@ -244,13 +244,27 @@ export function DownloadAppView({ onBackToStore }: DownloadAppViewProps) {
       <section className="rounded-2xl border border-[#003B24]/12 bg-gradient-to-br from-[#003B24] via-[#004D2F] to-[#006B26] text-white p-6 sm:p-10 shadow-sm">
         <div className="grid grid-cols-1 md:grid-cols-[1.25fr_0.75fr] gap-8 items-center">
           <div className="space-y-5">
-            <div className="inline-flex items-center gap-2 rounded-lg bg-white px-3 py-1.5 shadow-sm">
+            <a
+              href="/"
+              onClick={(e) => {
+                if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                  e.preventDefault();
+                  if (window.location.pathname === '/' && !window.location.search && !window.location.hash) {
+                    window.location.reload();
+                  } else {
+                    window.location.assign('/');
+                  }
+                }
+              }}
+              aria-label="GENIE BAZAR home"
+              className="inline-flex items-center gap-2 rounded-lg bg-white px-3 py-1.5 shadow-sm hover:opacity-95 transition-opacity cursor-pointer"
+            >
               <img
                 src={DEFAULT_BRAND_LOGO}
                 alt="GENIE BAZAR"
                 className="h-9 sm:h-10 w-auto object-contain"
               />
-            </div>
+            </a>
 
             <div className="space-y-2">
               <h1 className="font-display text-2xl sm:text-4xl font-bold tracking-tight">

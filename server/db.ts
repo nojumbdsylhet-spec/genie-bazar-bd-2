@@ -25,6 +25,10 @@ import {
   type PublicSettings,
   type RecentGamePlayItem,
 } from '../src/types.ts';
+import {
+  STANDARD_CATEGORIES_SEED_KEY,
+  STANDARD_ECOMMERCE_CATEGORIES,
+} from './standardCategories.ts';
 
 const DATA_DIR = process.env.VERCEL
   ? path.resolve('/tmp', 'geniebazar-data')
@@ -389,6 +393,34 @@ function seedDefaults(database: Database.Database = db): void {
     }
 
     upsertSetting.run('_initial_seed_done', 'true');
+    const stdCatFlag = database
+      .prepare('SELECT value FROM settings WHERE key = ?')
+      .get(STANDARD_CATEGORIES_SEED_KEY) as { value: string } | undefined;
+
+    if (stdCatFlag?.value !== 'true') {
+      const existingCats = database
+        .prepare('SELECT slug, name, sort_order FROM categories')
+        .all() as Array<{ slug: string; name: string; sort_order: number }>;
+      const existingSlugs = new Set(existingCats.map((r) => r.slug.toLowerCase().trim()));
+      const existingNames = new Set(existingCats.map((r) => r.name.toLowerCase().trim()));
+      let nextOrder =
+        existingCats.reduce((max, r) => Math.max(max, Number(r.sort_order || 0)), 0) + 1;
+
+      const insCat = database.prepare(
+        'INSERT OR IGNORE INTO categories (name, slug, description, sort_order, is_active) VALUES (?, ?, ?, ?, 1)'
+      );
+      for (const c of STANDARD_ECOMMERCE_CATEGORIES) {
+        if (
+          !existingSlugs.has(c.slug.toLowerCase()) &&
+          !existingNames.has(c.name.toLowerCase())
+        ) {
+          insCat.run(c.name, c.slug, c.description, nextOrder++);
+        }
+      }
+      database
+        .prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)')
+        .run(STANDARD_CATEGORIES_SEED_KEY, 'true');
+    }
   });
 
   seedTx();
@@ -979,14 +1011,51 @@ function formatVisitorCode(visitorId: string): string {
   return `GB-${hash}`;
 }
 
-function getAnalyticsBoundaries(): {
+const ANALYTICS_RESET_KEY = 'analytics_reset_at';
+const DEFAULT_ANALYTICS_RESET_AT = '2026-12-31T16:22:27.000Z';
+
+function resolveEffectiveResetAt(raw?: string | null): string {
+  if (raw && typeof raw === 'string') {
+    const parsed = Date.parse(raw);
+    if (Number.isFinite(parsed)) {
+      return new Date(parsed).toISOString();
+    }
+  }
+  return DEFAULT_ANALYTICS_RESET_AT;
+}
+
+function maxIso(a: string, b: string): string {
+  return a >= b ? a : b;
+}
+
+export function getAnalyticsResetAt(): string {
+  try {
+    const row = db
+      .prepare('SELECT value FROM settings WHERE key = ?')
+      .get(ANALYTICS_RESET_KEY) as { value?: string } | undefined;
+    return resolveEffectiveResetAt(row?.value);
+  } catch {
+    return DEFAULT_ANALYTICS_RESET_AT;
+  }
+}
+
+export function resetViewCounter(): string {
+  const nowIso = new Date().toISOString();
+  db.prepare(
+    `INSERT INTO settings (key, value) VALUES (?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`
+  ).run(ANALYTICS_RESET_KEY, nowIso);
+  return nowIso;
+}
+
+function getAnalyticsBoundaries(resetAt?: string): {
   onlineCutoff: string;
   todayStart: string;
   weekStart: string;
   monthStart: string;
 } {
   const now = new Date();
-  const onlineCutoff = new Date(now.getTime() - 60 * 1000).toISOString();
+  const rawOnlineCutoff = new Date(now.getTime() - 60 * 1000).toISOString();
 
   // Compute midnight in Bangladesh Standard Time (UTC+6)
   const bstOffsetMs = 6 * 60 * 60 * 1000;
@@ -996,11 +1065,17 @@ function getAnalyticsBoundaries(): {
     bstNow.getUTCMonth(),
     bstNow.getUTCDate()
   );
-  const todayStart = new Date(bstMidnight - bstOffsetMs).toISOString();
-  const weekStart = new Date(bstMidnight - 6 * 24 * 60 * 60 * 1000 - bstOffsetMs).toISOString();
-  const monthStart = new Date(bstMidnight - 29 * 24 * 60 * 60 * 1000 - bstOffsetMs).toISOString();
+  const rawTodayStart = new Date(bstMidnight - bstOffsetMs).toISOString();
+  const rawWeekStart = new Date(bstMidnight - 6 * 24 * 60 * 60 * 1000 - bstOffsetMs).toISOString();
+  const rawMonthStart = new Date(bstMidnight - 29 * 24 * 60 * 60 * 1000 - bstOffsetMs).toISOString();
 
-  return { onlineCutoff, todayStart, weekStart, monthStart };
+  const effectiveReset = resolveEffectiveResetAt(resetAt);
+  return {
+    onlineCutoff: maxIso(rawOnlineCutoff, effectiveReset),
+    todayStart: maxIso(rawTodayStart, effectiveReset),
+    weekStart: maxIso(rawWeekStart, effectiveReset),
+    monthStart: maxIso(rawMonthStart, effectiveReset),
+  };
 }
 
 export function recordVisitorHeartbeat(params: {
@@ -1098,7 +1173,8 @@ export function recordGamePlay(params: {
 }
 
 export function getPublicAnalyticsSummary(): PublicAnalyticsSummary {
-  const { onlineCutoff, todayStart, weekStart, monthStart } = getAnalyticsBoundaries();
+  const resetAt = getAnalyticsResetAt();
+  const { onlineCutoff, todayStart, weekStart, monthStart } = getAnalyticsBoundaries(resetAt);
 
   const onlineRow = db
     .prepare(
@@ -1109,8 +1185,8 @@ export function getPublicAnalyticsSummary(): PublicAnalyticsSummary {
     .get(onlineCutoff) as { c: number };
 
   const totalUniqueRow = db
-    .prepare('SELECT COUNT(DISTINCT visitor_id) AS c FROM visitor_sessions')
-    .get() as { c: number };
+    .prepare('SELECT COUNT(DISTINCT visitor_id) AS c FROM visitor_sessions WHERE last_seen_at >= ?')
+    .get(resetAt) as { c: number };
 
   const todayRow = db
     .prepare(
@@ -1131,8 +1207,8 @@ export function getPublicAnalyticsSummary(): PublicAnalyticsSummary {
     .get(monthStart) as { c: number };
 
   const totalViewsRow = db
-    .prepare('SELECT COUNT(*) AS c FROM page_views')
-    .get() as { c: number };
+    .prepare('SELECT COUNT(*) AS c FROM page_views WHERE created_at >= ?')
+    .get(resetAt) as { c: number };
 
   const todayViewsRow = db
     .prepare('SELECT COUNT(*) AS c FROM page_views WHERE created_at >= ?')
@@ -1155,8 +1231,9 @@ export function getPublicAnalyticsSummary(): PublicAnalyticsSummary {
 }
 
 export function getAdminAnalytics(): AdminAnalyticsPayload {
+  const resetAt = getAnalyticsResetAt();
   const summary = getPublicAnalyticsSummary();
-  const { onlineCutoff } = getAnalyticsBoundaries();
+  const { onlineCutoff } = getAnalyticsBoundaries(resetAt);
 
   const activeRows = db
     .prepare(
@@ -1232,10 +1309,11 @@ export function getAdminAnalytics(): AdminAnalyticsPayload {
          COUNT(*) AS views,
          COUNT(DISTINCT visitor_id) AS unique_visitors
        FROM page_views
+       WHERE created_at >= ?
        GROUP BY view_name
        ORDER BY views DESC`
     )
-    .all() as Array<Record<string, unknown>>;
+    .all(resetAt) as Array<Record<string, unknown>>;
 
   const page_breakdown: PageViewBreakdownItem[] = pageRows.map((r) => ({
     view_name: String(r.view_name),
@@ -1257,16 +1335,17 @@ export function getAdminAnalytics(): AdminAnalyticsPayload {
     const dayEnd = new Date(dayUtc + 24 * 60 * 60 * 1000 - bstOffsetMs).toISOString();
     const labelDate = new Date(dayUtc).toISOString().slice(0, 10);
 
+    const effectiveDayStart = maxIso(dayStart, resetAt);
     const vRow = db
       .prepare(
         'SELECT COUNT(DISTINCT visitor_id) AS c FROM visitor_sessions WHERE last_seen_at >= ? AND last_seen_at < ?'
       )
-      .get(dayStart, dayEnd) as { c: number };
+      .get(effectiveDayStart, dayEnd) as { c: number };
     const pvRow = db
       .prepare(
         'SELECT COUNT(*) AS c FROM page_views WHERE created_at >= ? AND created_at < ?'
       )
-      .get(dayStart, dayEnd) as { c: number };
+      .get(effectiveDayStart, dayEnd) as { c: number };
     const gpRow = db
       .prepare(
         'SELECT COUNT(*) AS c FROM game_plays WHERE played_at >= ? AND played_at < ?'
@@ -1307,6 +1386,7 @@ export function getAdminAnalytics(): AdminAnalyticsPayload {
     page_breakdown,
     daily_traffic,
     recent_game_plays,
+    reset_at: resetAt,
   };
 }
 

@@ -145,6 +145,7 @@ export function AdminDashboard({
   const [analyticsData, setAnalyticsData] =
     useState<AdminAnalyticsPayload | null>(null);
   const [analyticsLoading, setAnalyticsLoading] = useState(false);
+  const [resettingViews, setResettingViews] = useState(false);
 
   // Order filters & selected detail
   const [orderSearch, setOrderSearch] = useState('');
@@ -316,6 +317,24 @@ export function AdminDashboard({
     },
     [apiFetch]
   );
+
+  const handleResetViews = async () => {
+    setResettingViews(true);
+    try {
+      const data = (await apiFetch('/api/admin/analytics/reset-views', {
+        method: 'POST',
+      })) as { reset_at: string; analytics: AdminAnalyticsPayload };
+      if (data.analytics) {
+        setAnalyticsData(data.analytics);
+        setAnalyticsSummary(data.analytics.summary);
+      }
+      showMsg('ok', 'ভিউ কাউন্টার রিসেট হয়েছে — এখন থেকে ১ থেকে শুরু হবে।');
+    } catch (err) {
+      showMsg('err', err instanceof Error ? err.message : 'Failed to reset view counter.');
+    } finally {
+      setResettingViews(false);
+    }
+  };
 
   const loadedTokenRef = useRef<string>('');
   useEffect(() => {
@@ -1140,6 +1159,8 @@ export function AdminDashboard({
               gamingZoneLocked={Boolean(settings?.gaming_zone_locked)}
               togglingGamingLock={togglingGamingLock}
               onToggleGamingLock={handleToggleGamingZoneLock}
+              resettingViews={resettingViews}
+              onResetViews={handleResetViews}
             />
           ) : null}
 
